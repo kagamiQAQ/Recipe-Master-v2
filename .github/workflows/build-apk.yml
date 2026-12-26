@@ -8,6 +8,8 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -242,6 +244,15 @@ jobs:
       - name: Rename APK to 配方大师.apk
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/配方大师.apk
+
+      - name: Publish APK directly to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 配方大师 最新版 (v2.0.1)
+          body: 自动构建发布的配方大师 Android 安装包，可直接下载安装。
+          files: android/app/build/outputs/apk/debug/配方大师.apk
+          overwrite: true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
