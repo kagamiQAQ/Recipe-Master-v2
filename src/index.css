@@ -1,8 +1,23 @@
 @import "tailwindcss";
 
-html, body {
+html, body, #root {
   margin: 0;
   padding: 0;
   background-color: #F7F1E5;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* Global disable of native long-press text selection / copy-paste callout */
+html, body, #root, #root * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Re-enable selection inside editable inputs / textareas only */
+input, textarea, [contenteditable="true"], [data-allow-select="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
 }

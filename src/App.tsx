@@ -2102,14 +2102,97 @@ export default function App() {
           navActive: '#2B6A60',
         };
 
+  // Globally prevent text selection, dragging selection, and long-press copy/paste menu (works in Canvas & Android WebView)
+  useEffect(() => {
+    const styleId = 'rm-no-select-style';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        html, body, #root, #root * {
+          -webkit-user-select: none !important;
+          -moz-user-select: none !important;
+          -ms-user-select: none !important;
+          user-select: none !important;
+          -webkit-touch-callout: none !important;
+        }
+        input, textarea, [contenteditable="true"], [data-allow-select="true"] {
+          -webkit-user-select: text !important;
+          -moz-user-select: text !important;
+          -ms-user-select: text !important;
+          user-select: text !important;
+          -webkit-touch-callout: default !important;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    const isEditable = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(target.closest('input, textarea, [contenteditable="true"], [data-allow-select="true"]'));
+
+    const blockEvent = (e: Event) => {
+      if (!isEditable(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('contextmenu', blockEvent, true);
+    document.addEventListener('selectstart', blockEvent, true);
+    document.addEventListener('dragstart', blockEvent, true);
+
+    return () => {
+      document.removeEventListener('contextmenu', blockEvent, true);
+      document.removeEventListener('selectstart', blockEvent, true);
+      document.removeEventListener('dragstart', blockEvent, true);
+      styleEl?.remove();
+    };
+  }, []);
+
+  // Sync status bar / theme-color with active page background & dark scroll-down sticky bar
+  useEffect(() => {
+    const topColor = showStickyBar ? theme.heroBg : theme.pageBg;
+    document.documentElement.style.backgroundColor = theme.pageBg;
+    document.body.style.backgroundColor = theme.pageBg;
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', topColor);
+    const bridge = (
+      window as unknown as {
+        AndroidSystemBars?: { setLightBars?: (isLight: boolean) => void };
+      }
+    ).AndroidSystemBars;
+    if (bridge?.setLightBars) {
+      try {
+        bridge.setLightBars(!showStickyBar);
+      } catch {
+        // ignore native bridge errors
+      }
+    }
+  }, [showStickyBar, theme.heroBg, theme.pageBg]);
+
   return (
     <div
-      style={{ backgroundColor: theme.pageBg }}
-      className="min-h-screen text-[#2E2821] font-sans antialiased transition-colors duration-200"
+      style={{
+        backgroundColor: theme.pageBg,
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      }}
+      className="min-h-screen text-[#2E2821] font-sans antialiased transition-colors duration-200 select-none"
     >
       {/* ---------------- SCROLL-DOWN STICKY TOP SUMMARY BAR ---------------- */}
       <div
-        style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
+        style={{
+          backgroundColor: theme.heroBg,
+          color: theme.heroText,
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+        }}
         className={`fixed left-0 right-0 top-0 z-30 border-b border-white/10 shadow-lg transition-transform duration-200 ${
           showStickyBar ? 'translate-y-0' : '-translate-y-full pointer-events-none'
         }`}
@@ -2149,7 +2232,14 @@ export default function App() {
         </div>
       </div>
 
-      <div style={{ backgroundColor: theme.pageBg }} className="mx-auto flex min-h-screen max-w-xl flex-col pb-24 transition-colors duration-200">
+      <div
+        style={{
+          backgroundColor: theme.pageBg,
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))',
+        }}
+        className="mx-auto flex min-h-screen max-w-xl flex-col transition-colors duration-200"
+      >
         {/* Scrollable Content */}
         <main className="flex-1 space-y-3 p-3">
           {/* ---------------- TAB: RECIPE ---------------- */}
@@ -4161,7 +4251,12 @@ export default function App() {
 
         {/* ---------------- SOLID OPAQUE SYMMETRIC 5-COLUMN BOTTOM NAV ---------------- */}
         <nav
-          style={{ backgroundColor: theme.navBg, borderColor: theme.navBorder }} className="fixed bottom-0 left-0 right-0 z-30 border-t shadow-[0_-4px_16px_rgba(23,50,46,0.08)] transition-colors duration-200"
+          style={{
+            backgroundColor: theme.navBg,
+            borderColor: theme.navBorder,
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          }}
+          className="fixed bottom-0 left-0 right-0 z-30 border-t shadow-[0_-4px_16px_rgba(23,50,46,0.08)] transition-colors duration-200"
         >
           <div className="mx-auto grid max-w-xl grid-cols-5 h-16">
             {(
