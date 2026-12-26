@@ -2001,18 +2001,34 @@ export default function App() {
   };
 
   const handleExportBackupFile = () => {
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const fileName = `配方大师备份_${dateStr}.json`;
     try {
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const fileBridge = (
+        window as unknown as {
+          AndroidFileIO?: { saveJson?: (name: string, content: string) => string };
+        }
+      ).AndroidFileIO;
+      if (fileBridge?.saveJson) {
+        const res = String(fileBridge.saveJson(fileName, exportJsonStr) || '');
+        if (res.startsWith('OK:')) {
+          showToast(`已导出到下载目录：${fileName}`);
+          return;
+        }
+        showToast(res ? `导出失败：${res}` : '导出备份文件失败，请重试');
+        return;
+      }
+
       const blob = new Blob([exportJsonStr], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `配方大师备份_${dateStr}.json`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast('已触发导出备份文件');
+      showToast(`已导出备份文件：${fileName}`);
     } catch {
       showToast('导出备份文件失败，请重试');
     }
