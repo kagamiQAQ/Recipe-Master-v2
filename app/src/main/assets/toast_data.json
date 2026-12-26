@@ -1,0 +1,1913 @@
+{
+  "LIB": {
+    "water": {
+      "water": 100,
+      "fat": 0,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 0
+    },
+    "breadflour": {
+      "water": 0,
+      "fat": 1.2,
+      "carb": 73,
+      "protein": 12.5,
+      "kcal": 350,
+      "flour": true
+    },
+    "cakeflour": {
+      "water": 0,
+      "fat": 0.9,
+      "carb": 77,
+      "protein": 8.5,
+      "kcal": 352,
+      "flour": true
+    },
+    "wholewheat": {
+      "water": 0,
+      "fat": 2.5,
+      "carb": 68,
+      "protein": 13.5,
+      "kcal": 340,
+      "flour": true
+    },
+    "glutflour": {
+      "water": 12.5,
+      "fat": 1,
+      "carb": 81,
+      "protein": 6.5,
+      "kcal": 355,
+      "flour": true
+    },
+    "riceflour": {
+      "water": 11.5,
+      "fat": 1,
+      "carb": 80,
+      "protein": 6.5,
+      "kcal": 356,
+      "flour": true
+    },
+    "ricepremix": {
+      "water": 10,
+      "fat": 2.6,
+      "carb": 62.7,
+      "protein": 24.8,
+      "kcal": 378,
+      "flour": true
+    },
+    "milkpowder": {
+      "water": 3,
+      "fat": 28,
+      "carb": 38.3,
+      "protein": 25.2,
+      "kcal": 506
+    },
+    "milk": {
+      "water": 87.7,
+      "fat": 4.5,
+      "carb": 5.5,
+      "protein": 4,
+      "kcal": 78.5
+    },
+    "cream": {
+      "water": 64.9,
+      "fat": 35,
+      "carb": 3,
+      "protein": 2.1,
+      "kcal": 340
+    },
+    "coconutmilk": {
+      "water": 90.1,
+      "fat": 35,
+      "carb": 5.4,
+      "protein": 2.3,
+      "kcal": 346
+    },
+    "egg": {
+      "water": 75.2,
+      "fat": 10,
+      "carb": 0.7,
+      "protein": 12.6,
+      "kcal": 144
+    },
+    "yolk": {
+      "water": 50,
+      "fat": 30,
+      "carb": 3.6,
+      "protein": 15.9,
+      "kcal": 348
+    },
+    "white": {
+      "water": 84.7,
+      "fat": 0.2,
+      "carb": 0.7,
+      "protein": 11,
+      "kcal": 49
+    },
+    "sugar": {
+      "water": 0,
+      "fat": 0,
+      "carb": 100,
+      "protein": 0,
+      "kcal": 400,
+      "addedSugar": true
+    },
+    "icingsugar": {
+      "water": 0,
+      "fat": 0,
+      "carb": 100,
+      "protein": 0,
+      "kcal": 400,
+      "addedSugar": true
+    },
+    "honey": {
+      "water": 20,
+      "fat": 0,
+      "carb": 80,
+      "protein": 0.3,
+      "kcal": 321,
+      "addedSugar": true
+    },
+    "lianru": {
+      "water": 26,
+      "fat": 8,
+      "carb": 56.5,
+      "protein": 7.7,
+      "kcal": 328,
+      "addedSugar": true
+    },
+    "maltose": {
+      "water": 15,
+      "fat": 0,
+      "carb": 80,
+      "protein": 0.2,
+      "kcal": 320,
+      "addedSugar": true
+    },
+    "erythritol": {
+      "water": 0,
+      "fat": 0,
+      "carb": 100,
+      "protein": 0,
+      "kcal": 0,
+      "addedSugar": true
+    },
+    "allulose": {
+      "water": 0,
+      "fat": 0,
+      "carb": 98,
+      "protein": 0,
+      "kcal": 40,
+      "addedSugar": true,
+      "sweet": 0.7
+    },
+    "allulose45": {
+      "water": 0,
+      "fat": 0,
+      "carb": 98,
+      "protein": 0,
+      "kcal": 40,
+      "addedSugar": true,
+      "sweet": 4.5
+    },
+    "butter": {
+      "water": 17,
+      "fat": 83,
+      "carb": 0.1,
+      "protein": 0.5,
+      "kcal": 717
+    },
+    "oil": {
+      "water": 0,
+      "fat": 100,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 884
+    },
+    "coconutoil": {
+      "water": 0,
+      "fat": 100,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 892
+    },
+    "salt": {
+      "water": 0,
+      "fat": 0,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 0,
+      "salt": true
+    },
+    "yeastFresh": {
+      "water": 0,
+      "fat": 0,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 105,
+      "yeast": true,
+      "dryFactor": 0.333
+    },
+    "yeastDry": {
+      "water": 0,
+      "fat": 0,
+      "carb": 0,
+      "protein": 0,
+      "kcal": 105,
+      "yeast": true,
+      "dryFactor": 1
+    }
+  },
+  "UV": {
+    "glutflour": {
+      "src": "日本食品成分数据库 白玉粉 / USDA glutinous rice flour / 中国疾控 糯米[江米]均值",
+      "na": "6~15mg",
+      "remark": "支链淀粉≈98%，糊化后强保水、黏糯；属隐性吸水材料，水当量低但要靠液体供给，不可因粉体水分低而少给液体。"
+    },
+    "riceflour": {
+      "src": "USDA Rice flour / 日本食品成分库 米粉 / 法国 Ciqual 米粉均值",
+      "na": "5~15mg",
+      "remark": "非面筋粉（无麸质），持气性弱于高筋粉，占总粉比例不宜过高；糊化后黏糯，属隐性吸水材料。"
+    },
+    "ricepremix": {
+      "src": "【未核实·保守估算】品牌不详；取新良焙食尚大米面包预拌粉（1565kJ≈374kcal、蛋白20.8、脂肪2.0、碳水66.9、钠410mg）与雪枣高蛋白大米面包粉（1599kJ≈382kcal、蛋白28.7、脂肪3.2、碳水58.4、钠163mg）两表均值；水分标签未标，按 100−蛋白−脂肪−碳水−灰分 反推约 10%",
+      "na": "160~410mg",
+      "remark": "大米粉复配谷朊蛋白/淀粉/少量糖盐的面包专用粉，配方内通常已补谷朊粉，持气性优于纯米粉；不同品牌蛋白（20~29%）与碳水（58~67%）差异大，务必以罐身营养表为准后重算。"
+    },
+    "wholewheat": {
+      "src": "USDA 全麦粉 / 中国食物成分表（全麦粉）",
+      "na": "2~5mg",
+      "remark": "麸皮纤维强吸水，通常比白面粉多吸水 5~8%；替代高筋粉时建议增加 5% 液体并延长水合 20 分钟。"
+    },
+    "coconutmilk": {
+      "src": "罐身营养成分表（脂肪≈35%）/ USDA coconut milk",
+      "na": "10~30mg",
+      "remark": "脂肪以饱和脂肪为主，香气强；含水≈90% 但脂肪高，等量替换牛奶会显著增加油脂与热量。"
+    },
+    "maltose": {
+      "src": "麦芽糖浆（水分 15~20%、碳水 78~82%）",
+      "na": "—",
+      "remark": "保湿强、甜度低（约蔗糖 1/3），上色明显；替换白砂糖需按碳水折算，并注意面团黏度上升。"
+    },
+    "allulose": {
+      "src": "国家卫健委《关于D-阿洛酮糖等20种“三新食品”的公告》（2025年第4号，能量系数 1.67 kJ/g）+《中国食品学报》D-阿洛酮糖科学共识（甜度 70% 蔗糖、纯度≥98%）",
+      "na": "<5mg",
+      "remark": "按 0.4 kcal/g（40 kcal/100g）、碳水 98% 计；<b>甜度系数 0.70</b>，即 10g ≈ 7g 白糖的甜度，添加糖按甜度折算而非按克数。可参与美拉德反应会正常上色，但不被酵母发酵，全量替代需延长发酵并保留 10~20% 真糖。中国限量 ≤20g/日，婴幼儿/孕妇/哺乳期不宜。"
+    },
+    "allulose45": {
+      "src": "4.5 倍甜复配阿洛酮糖（阿洛酮糖基底 + 高倍甜味剂，甜度按标签 4.5× 蔗糖；热量按基底 0.4 kcal/g）",
+      "na": "<5mg",
+      "remark": "<b>甜度系数 4.5</b>：11g ≈ 50g 白糖的甜度，热量仍只有 4.4 kcal（真糖 200 kcal），这正是它的价值；但配方表里的「添加糖」按甜度当量计，11g 就会记 49.5g，占比很容易冲过 15%。若你的标签写的是「4.5 倍阿洛酮糖甜度」，实际相当于 3.15× 蔗糖，参数表里把甜度改成 3.15 即可。"
+    },
+    "erythritol": {
+      "src": "赤藓糖醇标签（碳水 100%、能量 0 kcal）",
+      "na": "0",
+      "remark": "不被酵母利用、不参与美拉德上色，甜度约蔗糖 70%；全量替代会发酵变慢、上色极浅，建议保留 20~30% 真糖。"
+    }
+  },
+  "PRESETS": {
+    "straight": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 500,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "g": 320,
+          "p": "water"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 40,
+          "p": "sugar"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 9,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 5,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "g": 30,
+          "p": "butter"
+        }
+      ],
+      "prefs": []
+    },
+    "sticky": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 490,
+          "p": "breadflour"
+        },
+        {
+          "cat": "粉类",
+          "name": "糯米粉",
+          "note": "主面另加",
+          "g": 50,
+          "p": "glutflour",
+          "unverified": {
+            "src": "日本食品成分数据库 白玉粉 / USDA glutinous rice flour / 中国疾控 糯米[江米]均值",
+            "na": "6~15mg",
+            "remark": "支链淀粉≈98%，糊化后强保水、黏糯；属隐性吸水材料，水当量低但要靠液体供给，不可因粉体水分低而少给液体。"
+          }
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "先加一部分，预留后加",
+          "g": 110,
+          "p": "milk"
+        },
+        {
+          "cat": "液体",
+          "name": "全蛋液",
+          "note": "常温",
+          "g": 50,
+          "p": "egg"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 50,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐",
+          "g": 24,
+          "p": "lianru"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "note": "主面 7g + 汤种内 1g",
+          "g": 8,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 5,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "室温软化",
+          "g": 40,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "糯米汤种",
+          "flourKey": "glutflour",
+          "liquidKey": "milk",
+          "yeastKey": "",
+          "pct": 8.4746,
+          "hydro": 6
+        }
+      ]
+    },
+    "doublePref": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 350,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "主面用，预留 10g 后加",
+          "g": 80,
+          "p": "water"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "后加",
+          "g": 60,
+          "p": "milk"
+        },
+        {
+          "cat": "液体",
+          "name": "全蛋液",
+          "note": "常温",
+          "g": 50,
+          "p": "egg"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 40,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "蜂蜜",
+          "note": "增湿防老化",
+          "g": 15,
+          "p": "honey",
+          "unverified": null
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 9,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 4,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "室温软化，后油法",
+          "g": 35,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "yudane",
+          "name": "烫种",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 10,
+          "hydro": 2
+        },
+        {
+          "kind": "pool",
+          "name": "波兰种",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "yeastDry",
+          "pct": 20,
+          "hydro": 1
+        }
+      ]
+    },
+    "waterWave": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 200,
+          "p": "breadflour",
+          "note": "主面部分"
+        },
+        {
+          "cat": "粉类",
+          "name": "全脂奶粉",
+          "g": 10,
+          "p": "milkpowder",
+          "note": "增香上色"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "预留 20g 分次加（含烫种共 225g）",
+          "g": 175,
+          "p": "water"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 15,
+          "p": "sugar",
+          "note": "主面用，烫种里另有 5g"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 3,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "g": 15,
+          "p": "butter",
+          "note": "后油法，软化分次加"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "yudane",
+          "name": "凯萨琳烫种",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 20,
+          "hydro": 1,
+          "extras": [
+            {
+              "key": "sugar",
+              "g": 5
+            },
+            {
+              "key": "salt",
+              "g": 4
+            }
+          ]
+        }
+      ]
+    },
+    "ginza": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 230,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "冷藏后加",
+          "g": 90,
+          "p": "milk"
+        },
+        {
+          "cat": "液体",
+          "name": "淡奶油",
+          "note": "冷藏",
+          "g": 25,
+          "p": "cream"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 25,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "蜂蜜",
+          "note": "银座风格用蜂蜜",
+          "g": 15,
+          "p": "honey"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐",
+          "g": 10,
+          "p": "lianru"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 3,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 3,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，分次加",
+          "g": 20,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "牛奶汤种",
+          "flourKey": "breadflour",
+          "liquidKey": "milk",
+          "yeastKey": "",
+          "pct": 8,
+          "hydro": 5
+        }
+      ]
+    },
+    "linyuwei": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 500,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "冰水",
+          "g": 280,
+          "p": "water"
+        },
+        {
+          "cat": "液体",
+          "name": "淡奶油",
+          "note": "冷藏/冰茬",
+          "g": 100,
+          "p": "cream"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 50,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐",
+          "g": 25,
+          "p": "lianru"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 7.5,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 5.3,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 45,
+          "p": "butter"
+        }
+      ],
+      "prefs": []
+    },
+    "nuomi": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 250,
+          "p": "breadflour"
+        },
+        {
+          "cat": "粉类",
+          "name": "糯米粉",
+          "note": "主面另加；支链淀粉高，强保水黏糯",
+          "g": 25,
+          "p": "glutflour",
+          "unverified": {
+            "src": "日本食品成分数据库 白玉粉 / USDA glutinous rice flour / 中国疾控 糯米[江米]均值",
+            "na": "6~15mg",
+            "remark": "支链淀粉≈98%，糊化后强保水、黏糯；属隐性吸水材料，水当量低但要靠液体供给，不可因粉体水分低而少给液体。"
+          }
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 30,
+          "p": "sugar"
+        },
+        {
+          "cat": "液体",
+          "name": "全蛋液",
+          "note": "常温",
+          "g": 28,
+          "p": "egg"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "预留 20g 后加；高湿天分次加",
+          "g": 83,
+          "p": "milk"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 2.5,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "note": "主面团；汤种内另有 0.5g",
+          "g": 4,
+          "p": "salt"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 17,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "糯米汤种（前一晚）",
+          "flourKey": "glutflour",
+          "liquidKey": "milk",
+          "yeastKey": "",
+          "pct": 9.24,
+          "hydro": 5.43,
+          "lockF": true,
+          "fg": 28,
+          "lockL": true,
+          "lg": 152,
+          "lockY": true,
+          "yg": 0,
+          "extras": [
+            {
+              "key": "salt",
+              "g": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    "wukeji": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 212,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "冰水",
+          "note": "主面用，冰水",
+          "g": 100,
+          "p": "water"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 60,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐",
+          "g": 27,
+          "p": "lianru"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "note": "主面团；中种内另有 1g",
+          "g": 8,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "note": "≈鲜酵母 3.3g",
+          "g": 1.1,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 27,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "biga",
+          "name": "中种面团",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "yeastDry",
+          "pct": 57.82,
+          "hydro": 0.57,
+          "lockF": true,
+          "fg": 318,
+          "lockL": true,
+          "lg": 180,
+          "lockY": true,
+          "yg": 3,
+          "extras": [
+            {
+              "key": "salt",
+              "g": 1
+            }
+          ]
+        },
+        {
+          "kind": "tang",
+          "name": "汤种面团",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 3.64,
+          "hydro": 5,
+          "lockF": true,
+          "fg": 20,
+          "lockL": true,
+          "lg": 100,
+          "lockY": true,
+          "yg": 0
+        }
+      ]
+    },
+    "dacong": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 30,
+          "p": "breadflour"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐",
+          "g": 10,
+          "p": "lianru"
+        },
+        {
+          "cat": "粉类",
+          "name": "全脂奶粉",
+          "g": 10,
+          "p": "milkpowder",
+          "note": "完达山全脂"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 3,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "冷藏",
+          "g": 40,
+          "p": "milk"
+        },
+        {
+          "cat": "液体",
+          "name": "全蛋液",
+          "note": "常温",
+          "g": 10,
+          "p": "egg"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 20,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "温泉汤种（前一晚）",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 89.29,
+          "hydro": 0.56,
+          "lockF": true,
+          "fg": 250,
+          "lockL": true,
+          "lg": 140,
+          "lockY": true,
+          "yg": 0,
+          "extras": [
+            {
+              "key": "sugar",
+              "g": 25
+            },
+            {
+              "key": "salt",
+              "g": 1
+            }
+          ]
+        }
+      ]
+    },
+    "juhao": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 400,
+          "p": "breadflour"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 40,
+          "p": "sugar"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 7,
+          "p": "salt"
+        },
+        {
+          "cat": "液体",
+          "name": "淡奶油",
+          "note": "冷藏",
+          "g": 96,
+          "p": "cream"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "蜂蜜",
+          "g": 16,
+          "p": "honey"
+        },
+        {
+          "cat": "粉类",
+          "name": "全脂奶粉",
+          "g": 16,
+          "p": "milkpowder",
+          "note": "完达山全脂"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "冷藏",
+          "g": 180,
+          "p": "milk"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 4.3,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "发酵黄油",
+          "note": "后油法，软化后加",
+          "g": 45,
+          "p": "butter"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "棉花汤种（前一晚）",
+          "flourKey": "breadflour",
+          "liquidKey": "milk",
+          "yeastKey": "",
+          "pct": 11.11,
+          "hydro": 5.4,
+          "lockF": true,
+          "fg": 50,
+          "lockL": true,
+          "lg": 270,
+          "lockY": true,
+          "yg": 0
+        }
+      ]
+    },
+    "leno": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "note": "主面部分",
+          "g": 212,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "按面粉吸水性增减，预留分次加",
+          "g": 150,
+          "p": "water"
+        },
+        {
+          "cat": "液体",
+          "name": "淡奶油",
+          "note": "冷藏",
+          "g": 27,
+          "p": "cream"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 50,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "洋槐花蜜",
+          "note": "按蜂蜜口径：含水20%/碳水80%",
+          "g": 30,
+          "p": "honey"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "北海道炼乳，罐身参数未明，暂按雀巢鹰唛口径：含水26%/脂8.0%/碳水56.5%",
+          "g": 27,
+          "p": "lianru"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 35,
+          "p": "butter"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "note": "主面团；中种 2g + 烫种 3g 另计",
+          "g": 4,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "note": "主面；中种另加 2.7g；高糖方建议耐高糖干酵母",
+          "g": 1,
+          "p": "yeastDry"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "biga",
+          "name": "冷藏中种（前一晚）",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "yeastDry",
+          "pct": 53.9,
+          "hydro": 0.566,
+          "lockF": true,
+          "fg": 318,
+          "lockL": true,
+          "lg": 180,
+          "lockY": true,
+          "yg": 2.7,
+          "extras": [
+            {
+              "key": "salt",
+              "g": 2
+            }
+          ]
+        },
+        {
+          "kind": "yudane",
+          "name": "粘米粉烫种",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 10.17,
+          "hydro": 2.67,
+          "lockF": true,
+          "fg": 30,
+          "lockL": true,
+          "lg": 80,
+          "lockY": true,
+          "yg": 0,
+          "extras": [
+            {
+              "key": "riceflour",
+              "g": 30,
+              "unverified": {
+                "src": "USDA Rice flour / 日本食品成分库 米粉 / 法国 Ciqual 米粉均值",
+                "na": "5~15mg",
+                "remark": "非面筋粉（无麸质），持气性弱于高筋粉，占总粉比例不宜过高；糊化后黏糯，属隐性吸水材料。"
+              }
+            },
+            {
+              "key": "sugar",
+              "g": 3
+            },
+            {
+              "key": "salt",
+              "g": 3
+            }
+          ]
+        }
+      ]
+    },
+    "ricepremix": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "大米预拌粉",
+          "note": "面包专用米预拌粉，含谷朊蛋白",
+          "g": 250,
+          "p": "ricepremix",
+          "unverified": {
+            "src": "【未核实·保守估算】品牌不详；取新良焙食尚大米面包预拌粉（1565kJ≈374kcal、蛋白20.8、脂肪2.0、碳水66.9、钠410mg）与雪枣高蛋白大米面包粉（1599kJ≈382kcal、蛋白28.7、脂肪3.2、碳水58.4、钠163mg）两表均值；水分标签未标，按 100−蛋白−脂肪−碳水−灰分 反推约 10%",
+            "na": "160~410mg",
+            "remark": "大米粉复配谷朊蛋白/淀粉/少量糖盐的面包专用粉，配方内通常已补谷朊粉，持气性优于纯米粉；不同品牌蛋白（20~29%）与碳水（58~67%）差异大，务必以罐身营养表为准后重算。"
+          }
+        },
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "g": 250,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "按面粉吸水性增减，预留分次加",
+          "g": 300,
+          "p": "water"
+        },
+        {
+          "cat": "液体",
+          "name": "全蛋液",
+          "note": "常温；一颗约 50g",
+          "g": 50,
+          "p": "egg"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 50,
+          "p": "sugar"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 3,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 6,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 60,
+          "p": "butter"
+        }
+      ],
+      "prefs": []
+    },
+    "even": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "高筋面粉",
+          "note": "原方500g已扣波兰种100g；总粉520g（含汤种20g）",
+          "g": 400,
+          "p": "breadflour"
+        },
+        {
+          "cat": "液体",
+          "name": "水",
+          "note": "原方320g-波兰种100g；含后加水60g，高湿天预留约13g分次补",
+          "g": 280,
+          "p": "water"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "g": 35,
+          "p": "sugar"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "炼乳",
+          "note": "雀巢鹰唛白罐：含水26%/脂8.0%/碳水56.5%",
+          "g": 30,
+          "p": "lianru"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化至手指可轻松按下",
+          "g": 30,
+          "p": "butter"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "note": "标准下沿；建议补到10~11g（1.8~2.0%）",
+          "g": 8,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "g": 4,
+          "p": "yeastDry"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "tang",
+          "name": "汤种（冷藏2h以上）",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "",
+          "pct": 3.85,
+          "hydro": 5,
+          "lockF": true,
+          "fg": 20,
+          "lockL": true,
+          "lg": 100,
+          "lockY": true,
+          "yg": 0
+        },
+        {
+          "kind": "pool",
+          "name": "波兰种（发至两倍大）",
+          "flourKey": "breadflour",
+          "liquidKey": "water",
+          "yeastKey": "yeastDry",
+          "pct": 19.23,
+          "hydro": 1,
+          "lockF": true,
+          "fg": 100,
+          "lockL": true,
+          "lg": 100,
+          "lockY": true,
+          "yg": 1
+        }
+      ]
+    },
+    "hokkaido511": {
+      "items": [
+        {
+          "cat": "粉类",
+          "name": "全脂奶粉",
+          "g": 30,
+          "p": "milkpowder",
+          "note": "完达山全脂"
+        },
+        {
+          "cat": "糖与甜味",
+          "name": "细砂糖",
+          "note": "主面用；中种内另有 15g",
+          "g": 75,
+          "p": "sugar"
+        },
+        {
+          "cat": "油脂",
+          "name": "黄油",
+          "note": "后油法，软化后加",
+          "g": 20,
+          "p": "butter"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "盐",
+          "g": 7,
+          "p": "salt"
+        },
+        {
+          "cat": "盐与酵母",
+          "name": "干酵母",
+          "note": "主面；中种另有 3g；高糖方建议耐高糖干酵母",
+          "g": 2,
+          "p": "yeastDry"
+        },
+        {
+          "cat": "液体",
+          "name": "蛋白",
+          "note": "主面用；中种另有 35g",
+          "g": 40,
+          "p": "white"
+        },
+        {
+          "cat": "液体",
+          "name": "牛奶",
+          "note": "可预留调整；中种另有 200g",
+          "g": 25,
+          "p": "milk"
+        }
+      ],
+      "prefs": [
+        {
+          "kind": "biga",
+          "name": "中种面团（冷藏12h以上）",
+          "flourKey": "breadflour",
+          "liquidKey": "milk",
+          "yeastKey": "yeastDry",
+          "pct": 100,
+          "hydro": 0.75,
+          "lockF": true,
+          "fg": 500,
+          "lockL": true,
+          "lg": 200,
+          "lockY": true,
+          "yg": 3,
+          "extras": [
+            {
+              "key": "cream",
+              "g": 140
+            },
+            {
+              "key": "white",
+              "g": 35
+            },
+            {
+              "key": "sugar",
+              "g": 15
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "PANTRY": [
+    {
+      "k": "粉类",
+      "items": [
+        {
+          "name": "高筋面粉",
+          "p": "breadflour",
+          "g": 500
+        },
+        {
+          "name": "低筋面粉",
+          "p": "cakeflour",
+          "g": 500
+        },
+        {
+          "name": "全麦粉",
+          "p": "wholewheat",
+          "g": 500,
+          "uv": true
+        },
+        {
+          "name": "糯米粉",
+          "p": "glutflour",
+          "g": 50,
+          "uv": true
+        },
+        {
+          "name": "粘米粉",
+          "p": "riceflour",
+          "g": 50,
+          "uv": true
+        },
+        {
+          "name": "大米预拌粉",
+          "p": "ricepremix",
+          "g": 250,
+          "uv": true
+        },
+        {
+          "name": "全脂奶粉",
+          "p": "milkpowder",
+          "g": 20,
+          "note": "完达山纯全脂"
+        }
+      ]
+    },
+    {
+      "k": "液体",
+      "items": [
+        {
+          "name": "水",
+          "p": "water",
+          "g": 320
+        },
+        {
+          "name": "牛奶",
+          "p": "milk",
+          "g": 320
+        },
+        {
+          "name": "淡奶油",
+          "p": "cream",
+          "g": 50
+        },
+        {
+          "name": "全蛋液",
+          "p": "egg",
+          "g": 50
+        },
+        {
+          "name": "蛋黄",
+          "p": "yolk",
+          "g": 20
+        },
+        {
+          "name": "蛋白",
+          "p": "white",
+          "g": 30
+        },
+        {
+          "name": "椰浆",
+          "p": "coconutmilk",
+          "g": 100,
+          "uv": true
+        }
+      ]
+    },
+    {
+      "k": "糖与甜味",
+      "items": [
+        {
+          "name": "细砂糖",
+          "p": "sugar",
+          "g": 50
+        },
+        {
+          "name": "糖粉",
+          "p": "icingsugar",
+          "g": 50
+        },
+        {
+          "name": "蜂蜜",
+          "p": "honey",
+          "g": 40
+        },
+        {
+          "name": "炼乳",
+          "p": "lianru",
+          "g": 24,
+          "note": "雀巢鹰唛白罐"
+        },
+        {
+          "name": "麦芽糖",
+          "p": "maltose",
+          "g": 30,
+          "uv": true
+        },
+        {
+          "name": "赤藓糖醇",
+          "p": "erythritol",
+          "g": 30,
+          "uv": true
+        },
+        {
+          "name": "阿洛酮糖",
+          "p": "allulose",
+          "g": 50,
+          "uv": true
+        },
+        {
+          "name": "阿洛酮糖4.5倍甜",
+          "p": "allulose45",
+          "g": 11,
+          "uv": true
+        }
+      ]
+    },
+    {
+      "k": "油脂",
+      "items": [
+        {
+          "name": "黄油",
+          "p": "butter",
+          "g": 40
+        },
+        {
+          "name": "植物油",
+          "p": "oil",
+          "g": 35
+        },
+        {
+          "name": "椰子油",
+          "p": "coconutoil",
+          "g": 35,
+          "uv": true
+        }
+      ]
+    },
+    {
+      "k": "盐与酵母",
+      "items": [
+        {
+          "name": "盐",
+          "p": "salt",
+          "g": 9
+        },
+        {
+          "name": "鲜酵母",
+          "p": "yeastFresh",
+          "g": 15
+        },
+        {
+          "name": "干酵母",
+          "p": "yeastDry",
+          "g": 5
+        }
+      ]
+    }
+  ],
+  "SUBST": {
+    "milk": [
+      "water",
+      "milkpowder",
+      "cream",
+      "coconutmilk",
+      "egg"
+    ],
+    "water": [
+      "milk",
+      "cream",
+      "coconutmilk",
+      "egg"
+    ],
+    "cream": [
+      "milk",
+      "butter",
+      "coconutmilk",
+      "coconutoil"
+    ],
+    "coconutmilk": [
+      "milk",
+      "cream",
+      "water"
+    ],
+    "milkpowder": [
+      "milk"
+    ],
+    "egg": [
+      "yolk",
+      "white",
+      "milk",
+      "cream"
+    ],
+    "yolk": [
+      "egg",
+      "cream"
+    ],
+    "white": [
+      "egg",
+      "water"
+    ],
+    "lianru": [
+      "honey",
+      "sugar",
+      "maltose",
+      "milkpowder"
+    ],
+    "honey": [
+      "lianru",
+      "sugar",
+      "maltose"
+    ],
+    "sugar": [
+      "honey",
+      "lianru",
+      "icingsugar",
+      "maltose",
+      "erythritol",
+      "allulose",
+      "allulose45"
+    ],
+    "allulose": [
+      "sugar",
+      "allulose45",
+      "erythritol"
+    ],
+    "allulose45": [
+      "sugar",
+      "allulose"
+    ],
+    "icingsugar": [
+      "sugar",
+      "honey"
+    ],
+    "maltose": [
+      "honey",
+      "lianru",
+      "sugar"
+    ],
+    "erythritol": [
+      "sugar",
+      "honey"
+    ],
+    "butter": [
+      "oil",
+      "coconutoil",
+      "cream"
+    ],
+    "oil": [
+      "butter",
+      "coconutoil"
+    ],
+    "coconutoil": [
+      "butter",
+      "oil"
+    ],
+    "breadflour": [
+      "cakeflour",
+      "wholewheat",
+      "glutflour",
+      "riceflour",
+      "ricepremix"
+    ],
+    "cakeflour": [
+      "breadflour",
+      "wholewheat"
+    ],
+    "wholewheat": [
+      "breadflour",
+      "cakeflour"
+    ],
+    "glutflour": [
+      "breadflour",
+      "cakeflour",
+      "riceflour"
+    ],
+    "riceflour": [
+      "breadflour",
+      "cakeflour",
+      "glutflour"
+    ],
+    "ricepremix": [
+      "breadflour",
+      "cakeflour",
+      "riceflour"
+    ],
+    "yeastFresh": [
+      "yeastDry"
+    ],
+    "yeastDry": [
+      "yeastFresh"
+    ],
+    "salt": []
+  },
+  "CAT_ORDER": {
+    "粉类": 0,
+    "液体": 1,
+    "糖与甜味": 2,
+    "油脂": 3,
+    "盐与酵母": 4,
+    "种面": 5
+  },
+  "CAT_COLOR": {
+    "粉类": "#40586E",
+    "液体": "#6C7D47",
+    "糖与甜味": "#C06B2D",
+    "油脂": "#B4472E",
+    "盐与酵母": "#8A7A66",
+    "种面": "#9C5218"
+  },
+  "FLOUR_OPTS": [
+    [
+      "breadflour",
+      "高筋面粉"
+    ],
+    [
+      "cakeflour",
+      "低筋面粉"
+    ],
+    [
+      "wholewheat",
+      "全麦粉"
+    ],
+    [
+      "glutflour",
+      "糯米粉"
+    ],
+    [
+      "riceflour",
+      "粘米粉"
+    ],
+    [
+      "ricepremix",
+      "大米预拌粉"
+    ]
+  ],
+  "LIQ_OPTS": [
+    [
+      "water",
+      "水"
+    ],
+    [
+      "milk",
+      "牛奶"
+    ],
+    [
+      "cream",
+      "淡奶油"
+    ],
+    [
+      "coconutmilk",
+      "椰浆"
+    ],
+    [
+      "egg",
+      "全蛋液"
+    ],
+    [
+      "yolk",
+      "蛋黄"
+    ]
+  ],
+  "YEAST_OPTS": [
+    [
+      "",
+      "不加酵母"
+    ],
+    [
+      "yeastFresh",
+      "鲜酵母"
+    ],
+    [
+      "yeastDry",
+      "干酵母"
+    ]
+  ],
+  "KIND_LABEL": {
+    "tang": "汤种",
+    "yudane": "烫种",
+    "pool": "波兰种",
+    "biga": "中种",
+    "custom": "自定义种面"
+  },
+  "CATALOG": [
+    {
+      "id": "loadStraight",
+      "key": "straight",
+      "name": "直接法白吐司",
+      "cat": "direct",
+      "tag": "直接法",
+      "tagCls": "direct",
+      "boxes": 2,
+      "flour": 500,
+      "desc": "基础高筋白吐司，操作简单"
+    },
+    {
+      "id": "loadLinyuwei",
+      "key": "linyuwei",
+      "name": "林育玮绸缎质感生吐司",
+      "cat": "direct",
+      "tag": "直接法",
+      "tagCls": "direct",
+      "boxes": 2,
+      "flour": 500,
+      "desc": "淡奶油 + 黄油，轻盈微甜"
+    },
+    {
+      "id": "loadRicepremix",
+      "key": "ricepremix",
+      "name": "大米预拌粉吐司",
+      "cat": "direct",
+      "tag": "直接法",
+      "tagCls": "direct",
+      "boxes": 2,
+      "flour": 500,
+      "desc": "大米预拌粉与高筋粉 1:1"
+    },
+    {
+      "id": "loadSticky",
+      "key": "sticky",
+      "name": "糯米汤种炼乳吐司",
+      "cat": "tang",
+      "tag": "汤种",
+      "tagCls": "",
+      "boxes": 2,
+      "flour": 540,
+      "desc": "糯米汤种 + 炼乳，软糯保湿"
+    },
+    {
+      "id": "loadNuomi",
+      "key": "nuomi",
+      "name": "糯米汤种吐司（450g单盒）",
+      "cat": "tang",
+      "tag": "汤种",
+      "tagCls": "",
+      "boxes": 1,
+      "flour": 303,
+      "desc": "糯米粉 28g 汤种，强保水"
+    },
+    {
+      "id": "loadWaterWave",
+      "key": "waterWave",
+      "name": "水波吐司（凯萨琳烫种）",
+      "cat": "tang",
+      "tag": "烫种",
+      "tagCls": "",
+      "boxes": 1,
+      "flour": 250,
+      "desc": "烫种 20%，含水约 90%"
+    },
+    {
+      "id": "loadGinza",
+      "key": "ginza",
+      "name": "银座牛奶汤种生吐司（烤箱外的守望者）",
+      "cat": "tang",
+      "tag": "汤种",
+      "tagCls": "",
+      "boxes": 1,
+      "flour": 250,
+      "desc": "全奶汤种 + 蜂蜜炼乳淡奶油"
+    },
+    {
+      "id": "loadDacong",
+      "key": "dacong",
+      "name": "100%温泉汤种吐司（面包大聪）",
+      "cat": "tang",
+      "tag": "100%汤种",
+      "tagCls": "",
+      "boxes": 1,
+      "flour": 280,
+      "desc": "60~65℃ 温泉糊化，超软拉丝"
+    },
+    {
+      "id": "loadJuhao",
+      "key": "juhao",
+      "name": "句号：棉花汤种生吐司",
+      "cat": "tang",
+      "tag": "汤种",
+      "tagCls": "",
+      "boxes": 2,
+      "flour": 450,
+      "desc": "牛奶汤种，约 100% 超高水"
+    },
+    {
+      "id": "loadHokkaido511",
+      "key": "hokkaido511",
+      "name": "100%中种北海道吐司（啊呜511）",
+      "cat": "biga",
+      "tag": "100%中种",
+      "tagCls": "biga",
+      "boxes": 2,
+      "flour": 500,
+      "desc": "全粉冷藏中种，奶香浓郁"
+    },
+    {
+      "id": "loadDoublePref",
+      "key": "doublePref",
+      "name": "烫种波兰种双种面吐司",
+      "cat": "double",
+      "tag": "双种面",
+      "tagCls": "double",
+      "boxes": 2,
+      "flour": 500,
+      "desc": "烫种 10% + 波兰种 20%"
+    },
+    {
+      "id": "loadWukeji",
+      "key": "wukeji",
+      "name": "中种 + 汤种吴克己双种面吐司",
+      "cat": "double",
+      "tag": "双种面",
+      "tagCls": "double",
+      "boxes": 2,
+      "flour": 550,
+      "desc": "冷藏中种 318g + 汤种 20g"
+    },
+    {
+      "id": "loadLeno",
+      "key": "leno",
+      "name": "LENO 95%复刻神户人生吐司",
+      "cat": "double",
+      "tag": "双种面",
+      "tagCls": "double",
+      "boxes": 2,
+      "flour": 590,
+      "desc": "冷藏中种 + 粘米粉烫种"
+    },
+    {
+      "id": "loadEven",
+      "key": "even",
+      "name": "even波兰种汤种95%含水量吐司",
+      "cat": "double",
+      "tag": "双种面",
+      "tagCls": "double",
+      "boxes": 2,
+      "flour": 520,
+      "desc": "汤种 20g + 波兰种 100g"
+    }
+  ]
+}
