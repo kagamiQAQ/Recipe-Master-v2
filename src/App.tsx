@@ -376,8 +376,8 @@ interface SlideRowProps {
   badgeColor: string;
   onChange: (g: number) => void;
   onHudChange: (hud: SlideHud | null) => void;
-  onSwap: () => void;
-  onDelete: () => void;
+  onSwap?: () => void;
+  onDelete?: () => void;
   onEdit: () => void;
   onSlideStart?: () => void;
 }
@@ -521,14 +521,16 @@ function SlideAdjustRow({
         </button>
       )}
 
-      <button
-        type="button"
-        onClick={onDelete}
-        className="shrink-0 rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#fde8e3] hover:text-[#A83A24] transition-colors cursor-pointer"
-        title="删除"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="shrink-0 rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#fde8e3] hover:text-[#A83A24] transition-colors cursor-pointer"
+          title="删除"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }
