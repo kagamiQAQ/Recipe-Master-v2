@@ -1,0 +1,9 @@
+{
+  "appId": "com.recipemaster.app",
+  "appName": "配方大师",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true
+  }
+}
