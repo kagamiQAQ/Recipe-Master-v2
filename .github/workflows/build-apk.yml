@@ -60,10 +60,10 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
-                  <item name="colorPrimary">#F7F1E5</item>
-                  <item name="colorPrimaryDark">#F7F1E5</item>
+                  <item name="colorPrimary">#FAF7F2</item>
+                  <item name="colorPrimaryDark">#FAF7F2</item>
                   <item name="colorAccent">#B0552E</item>
-                  <item name="android:windowBackground">#F7F1E5</item>
+                  <item name="android:windowBackground">#FAF7F2</item>
                   <item name="android:statusBarColor">@android:color/transparent</item>
                   <item name="android:navigationBarColor">@android:color/transparent</item>
                   <item name="android:windowDrawsSystemBarBackgrounds">true</item>
@@ -76,7 +76,7 @@ jobs:
                   <item name="android:background">@null</item>
               </style>
               <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-                  <item name="android:background">#F7F1E5</item>
+                  <item name="android:background">#FAF7F2</item>
               </style>
           </resources>
           XML_EOF
