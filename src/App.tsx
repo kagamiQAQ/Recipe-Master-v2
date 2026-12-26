@@ -483,7 +483,7 @@ function SlideAdjustRow({
             <button
               type="button"
               onClick={onSwap}
-              className="truncate text-left text-sm font-semibold text-[#2E2821] underline decoration-dotted decoration-[#B0552E]/50 underline-offset-4 hover:text-[#3E5A54] transition-colors cursor-pointer"
+              className="truncate text-left text-sm font-semibold text-[#2E2821] underline decoration-dotted decoration-[#B0552E]/50 underline-offset-4 hover:text-[#9E6B06] transition-colors cursor-pointer"
               title="点按替换此食材"
             >
               {label}
@@ -514,7 +514,7 @@ function SlideAdjustRow({
         <button
           type="button"
           onClick={onSwap}
-          className="shrink-0 rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#F0E6D1] hover:text-[#3E5A54] transition-colors cursor-pointer"
+          className="shrink-0 rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#F0E6D1] hover:text-[#9E6B06] transition-colors cursor-pointer"
           title="替换食材"
         >
           <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -2092,30 +2092,30 @@ export default function App() {
   const theme =
     mode === 'cn'
       ? {
-          pageBg: '#F7F1E5',
-          heroBg: '#2C2620',
-          heroText: '#F4EADA',
+          pageBg: '#FAF7F2',
+          heroBg: '#262320',
+          heroText: '#FAF7F2',
           accent: '#B0552E',
           accentDark: '#8C3D1C',
-          softBg: '#F0E6D1',
-          cardBg: '#FFFCF4',
-          border: '#E4DAC3',
-          navBg: '#FFFCF4',
-          navBorder: '#E4DAC3',
+          softBg: '#F3EFE8',
+          cardBg: '#FFFDFA',
+          border: '#E7E0D5',
+          navBg: '#FFFDFA',
+          navBorder: '#E7E0D5',
           navActive: '#B0552E',
         }
       : {
-          pageBg: '#EDF3F1',
-          heroBg: '#17322E',
-          heroText: '#EDF5F3',
-          accent: '#2B6A60',
-          accentDark: '#1F4F48',
-          softBg: '#DCEAE6',
-          cardBg: '#F9FCFB',
-          border: '#CFE0DC',
-          navBg: '#F4FAF8',
-          navBorder: '#CFE0DC',
-          navActive: '#2B6A60',
+          pageBg: '#FFF8E1',
+          heroBg: '#4A3410',
+          heroText: '#FFFDF5',
+          accent: '#D4940A',
+          accentDark: '#9E6B06',
+          softBg: '#FCEFC7',
+          cardBg: '#FFFDF7',
+          border: '#EFDCA3',
+          navBg: '#FFFBF0',
+          navBorder: '#EFDCA3',
+          navActive: '#D4940A',
         };
 
   // Globally prevent text selection, dragging selection, and long-press copy/paste menu (works in Canvas & Android WebView)
@@ -2303,8 +2303,8 @@ export default function App() {
                       }
                       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
                         (mode === 'cn' ? cnRatioLock : toastRatioLock)
-                          ? (mode === 'cn' ? 'bg-[#B0552E] text-white' : 'bg-[#2B6A60] text-white')
-                          : (mode === 'cn' ? 'bg-[#F0E6D1] text-[#7A6A58]' : 'bg-[#DCEAE6] text-[#35544E]')
+                          ? (mode === 'cn' ? 'bg-[#B0552E] text-white' : 'bg-[#D4940A] text-white')
+                          : (mode === 'cn' ? 'bg-[#F0E6D1] text-[#7A6A58]' : 'bg-[#FCEFC7] text-[#7A5205]')
                       }`}
                     >
                       {(mode === 'cn' ? cnRatioLock : toastRatioLock) ? (
@@ -2380,7 +2380,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleTempSaveRecipe}
-                      className="inline-flex items-center justify-center rounded-lg bg-[#3E5A54] p-1.5 text-white hover:bg-[#314843] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center rounded-lg bg-[#9E6B06] p-1.5 text-white hover:bg-[#7A5205] transition-colors cursor-pointer"
                       title="临时保存当前修改"
                       aria-label="临时保存"
                     >
@@ -2409,13 +2409,13 @@ export default function App() {
                   </div>
 
                   {tempCnDraft && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#3E5A54]/35 bg-[#EBF2F0] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#9E6B06]/35 bg-[#FDF4D7] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-[#3E5A54] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
+                          <span className="rounded bg-[#9E6B06] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
                           <span className="truncate text-xs font-bold text-[#142724]">{tempCnDraft.name}</span>
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[#3E5A54]">
+                        <div className="mt-0.5 text-[10px] text-[#9E6B06]">
                           生重 {fmtInt(tempCnDraft.rawW)}g · 约 {fmtInt(tempCnDraft.kcal)} kcal · {new Date(tempCnDraft.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </div>
@@ -2423,7 +2423,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleLoadTempRecipe}
-                          className="rounded-lg bg-[#3E5A54] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                          className="rounded-lg bg-[#9E6B06] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
                         >
                           载入
                         </button>
@@ -2503,32 +2503,32 @@ export default function App() {
               ) : (
                 <>
                   <div className="grid grid-cols-4 gap-2">
-                    <div className="rounded-xl bg-[#DCEAE6] p-2 text-center">
-                      <div className="text-[10px] text-[#3E5A54]">含水率</div>
-                      <div className="text-sm font-bold text-[#17322E]">{fmt01(toastStats.hydrationPct)}%</div>
+                    <div className="rounded-xl bg-[#FCEFC7] p-2 text-center">
+                      <div className="text-[10px] text-[#9E6B06]">含水率</div>
+                      <div className="text-sm font-bold text-[#4A3410]">{fmt01(toastStats.hydrationPct)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DCEAE6] p-2 text-center">
-                      <div className="text-[10px] text-[#3E5A54]">糖比例</div>
-                      <div className="text-sm font-bold text-[#17322E]">{fmt01(toastStats.sugarPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#FCEFC7] p-2 text-center">
+                      <div className="text-[10px] text-[#9E6B06]">糖比例</div>
+                      <div className="text-sm font-bold text-[#4A3410]">{fmt01(toastStats.sugarPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DCEAE6] p-2 text-center">
-                      <div className="text-[10px] text-[#3E5A54]">油脂比例</div>
-                      <div className="text-sm font-bold text-[#17322E]">{fmt01(toastStats.fatPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#FCEFC7] p-2 text-center">
+                      <div className="text-[10px] text-[#9E6B06]">油脂比例</div>
+                      <div className="text-sm font-bold text-[#4A3410]">{fmt01(toastStats.fatPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DCEAE6] p-2 text-center">
-                      <div className="text-[10px] text-[#3E5A54]">盐比例</div>
-                      <div className="text-sm font-bold text-[#17322E]">{fmt01(toastStats.saltPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#FCEFC7] p-2 text-center">
+                      <div className="text-[10px] text-[#9E6B06]">盐比例</div>
+                      <div className="text-sm font-bold text-[#4A3410]">{fmt01(toastStats.saltPctOnFlour)}%</div>
                     </div>
                   </div>
 
                   {tempToastDraft && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#3E5A54]/35 bg-[#EBF2F0] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#9E6B06]/35 bg-[#FDF4D7] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-[#3E5A54] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
+                          <span className="rounded bg-[#9E6B06] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
                           <span className="truncate text-xs font-bold text-[#142724]">{tempToastDraft.name}</span>
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[#3E5A54]">
+                        <div className="mt-0.5 text-[10px] text-[#9E6B06]">
                           生重 {fmtInt(tempToastDraft.doughG)}g · 约 {fmtInt(tempToastDraft.kcal)} kcal · {new Date(tempToastDraft.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </div>
@@ -2536,7 +2536,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleLoadTempRecipe}
-                          className="rounded-lg bg-[#3E5A54] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                          className="rounded-lg bg-[#9E6B06] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
                         >
                           载入
                         </button>
@@ -2553,7 +2553,7 @@ export default function App() {
                   )}
 
                   {/* Toast Baking Yield / Baked Weight / Boxes & Total Slices Editor */}
-                  <div className="rounded-2xl border border-[#CFE0DC] bg-[#F9FCFB] p-3 space-y-2.5">
+                  <div className="rounded-2xl border border-[#EFDCA3] bg-[#FFFDF7] p-3 space-y-2.5">
                     <div className="grid grid-cols-4 gap-2 items-center">
                       <label className="block">
                         <span className="text-[10px] font-medium text-[#7A6A58]">烘烤得率 %</span>
@@ -2584,7 +2584,7 @@ export default function App() {
                               setToastBakedW(0);
                             }
                           }}
-                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#3E5A54] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#9E6B06] focus:outline-none"
                         />
                       </label>
                       <label className="block">
@@ -2594,7 +2594,7 @@ export default function App() {
                           value={toastBakedW > 0 ? toastBakedW : ''}
                           placeholder={fmtInt(toastStats.doughG * 0.88)}
                           onChange={(e) => setToastBakedW(Math.max(0, Number(e.target.value) || 0))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#3E5A54] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#9E6B06] focus:outline-none"
                         />
                       </label>
                       <label className="block">
@@ -2604,7 +2604,7 @@ export default function App() {
                           min={1}
                           value={toastBoxes}
                           onChange={(e) => setToastBoxes(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#3E5A54] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#9E6B06] focus:outline-none"
                         />
                       </label>
                       <label className="block">
@@ -2615,7 +2615,7 @@ export default function App() {
                           step={0.5}
                           value={toastSlices}
                           onChange={(e) => setToastSlices(Math.max(0.5, parseFloat(e.target.value) || 0.5))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#3E5A54] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-sm font-semibold focus:border-[#9E6B06] focus:outline-none"
                         />
                       </label>
                     </div>
@@ -2657,7 +2657,7 @@ export default function App() {
                   <div className="rounded-2xl border border-[#E4DAC3] bg-[#FFFCF4] p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
-                        <span className="h-3.5 w-1 rounded-full bg-[#3E5A54]" />
+                        <span className="h-3.5 w-1 rounded-full bg-[#9E6B06]" />
                         <h3 className="text-xs font-bold text-[#142724]">种面配比</h3>
                         {toastPrefs.length > 0 && (
                           <span className="rounded-full bg-[#D6E4E0] px-2 py-0.5 text-[10px] font-bold text-[#142724]">
@@ -2668,7 +2668,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => addToastPref('tang')}
-                        className="rounded-lg bg-[#3E5A54] px-2.5 py-1 text-[11px] font-bold text-white transition-transform active:scale-95 cursor-pointer"
+                        className="rounded-lg bg-[#9E6B06] px-2.5 py-1 text-[11px] font-bold text-white transition-transform active:scale-95 cursor-pointer"
                       >
                         ＋ 添加种面
                       </button>
@@ -2683,7 +2683,7 @@ export default function App() {
                               key={k}
                               type="button"
                               onClick={() => addToastPref(k)}
-                              className="rounded-full border border-[#3E5A54]/40 bg-white px-2.5 py-1 text-[11px] font-bold text-[#3E5A54] transition-transform active:scale-95 cursor-pointer"
+                              className="rounded-full border border-[#9E6B06]/40 bg-white px-2.5 py-1 text-[11px] font-bold text-[#9E6B06] transition-transform active:scale-95 cursor-pointer"
                             >
                               ＋ {TOAST_KIND_LABEL[k]}
                             </button>
@@ -2705,7 +2705,7 @@ export default function App() {
                               key={i}
                               className={`rounded-xl border p-2.5 transition-colors ${
                                 isEditing
-                                  ? 'border-[#3E5A54] bg-white'
+                                  ? 'border-[#9E6B06] bg-white'
                                   : 'border-[#E4DAC3] bg-[#F7F1E5]/60'
                               }`}
                             >
@@ -2720,7 +2720,7 @@ export default function App() {
                                   </span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1.5">
-                                  <span className="text-[11px] font-bold text-[#3E5A54]">
+                                  <span className="text-[11px] font-bold text-[#9E6B06]">
                                     {fmt01(r.totalG)}g
                                   </span>
                                   <button
@@ -2731,8 +2731,8 @@ export default function App() {
                                     }}
                                     className={`rounded-md px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
                                       isEditing
-                                        ? 'bg-[#3E5A54] text-white'
-                                        : 'bg-[#F0E6D1] text-[#3E5A54]'
+                                        ? 'bg-[#9E6B06] text-white'
+                                        : 'bg-[#F0E6D1] text-[#9E6B06]'
                                     }`}
                                   >
                                     {isEditing ? '完成' : '编辑'}
@@ -2756,7 +2756,7 @@ export default function App() {
                                     subtitle={`种面粉 · 占总粉 ${fmt01(flourSharePct)}%${flourIng ? ` · 约 ${fmtInt((ingKcalPer100(flourIng) * r.flourG) / 100)} kcal` : ''}`}
                                     grams={r.flourG}
                                     badgeText="粉类"
-                                    badgeColor="#3E5A54"
+                                    badgeColor="#9E6B06"
                                     onChange={(g) => updateToastPrefPart(i, 'flour', g)}
                                     onHudChange={setHud}
                                     onSlideStart={() => pushToastUndo(`调整${pf.name || '种面'}粉重`)}
@@ -2777,7 +2777,7 @@ export default function App() {
                                     subtitle={`种面液 · 水合 ${fmt01(r.actualHydroPct)}%${liqIng ? ` · 约 ${fmtInt((ingKcalPer100(liqIng) * r.liquidG) / 100)} kcal` : ''}`}
                                     grams={r.liquidG}
                                     badgeText="液体"
-                                    badgeColor="#3E5A54"
+                                    badgeColor="#9E6B06"
                                     onChange={(g) => updateToastPrefPart(i, 'liquid', g)}
                                     onHudChange={setHud}
                                     onSlideStart={() => pushToastUndo(`调整${pf.name || '种面'}液重`)}
@@ -2799,7 +2799,7 @@ export default function App() {
                                       subtitle={`种面酵母 · 占种面粉 ${r.flourG > 0 ? fmt01((r.yeastG * 100) / r.flourG) : '0.0'}%`}
                                       grams={r.yeastG}
                                       badgeText="酵母"
-                                      badgeColor="#3E5A54"
+                                      badgeColor="#9E6B06"
                                       onChange={(g) => updateToastPrefPart(i, 'yeast', g)}
                                       onHudChange={setHud}
                                       onSlideStart={() => pushToastUndo(`调整${pf.name || '种面'}酵母`)}
@@ -2826,7 +2826,7 @@ export default function App() {
                                         subtitle={`种面附加 · 烘焙百分比 ${fmt01(exPct)}%${exIng && ingKcalPer100(exIng) > 0 ? ` · 约 ${fmtInt((ingKcalPer100(exIng) * ex.g) / 100)} kcal` : ''}`}
                                         grams={ex.g}
                                         badgeText={exIng?.cat || '附加'}
-                                        badgeColor="#6B7A74"
+                                        badgeColor="#8A6F3E"
                                         onChange={(g) => updateToastPrefExtra(i, j, { g })}
                                         onHudChange={setHud}
                                         onSlideStart={() => pushToastUndo(`调整${pf.name || '种面'}${exIng?.n || ex.key}`)}
@@ -2846,8 +2846,8 @@ export default function App() {
                                     );
                                   })}
                                   <div className="flex items-center gap-3 px-1 pt-0.5 text-[10px] text-[#7A6A58]">
-                                    <span>占总粉 <strong className="text-[#3E5A54]">{fmt01(flourSharePct)}%</strong></span>
-                                    <span>水合率 <strong className="text-[#3E5A54]">{fmt01(r.actualHydroPct)}%</strong></span>
+                                    <span>占总粉 <strong className="text-[#9E6B06]">{fmt01(flourSharePct)}%</strong></span>
+                                    <span>水合率 <strong className="text-[#9E6B06]">{fmt01(r.actualHydroPct)}%</strong></span>
                                     <span className="ml-auto text-[10px]">
                                       {pf.lockF ? '固定克重' : '按主粉比例'} · 长按左右滑调克数
                                     </span>
@@ -2865,7 +2865,7 @@ export default function App() {
                                         type="text"
                                         value={pf.name}
                                         onChange={(e) => updateToastPref(i, { name: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-medium focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-medium focus:border-[#9E6B06] focus:outline-none"
                                       />
                                     </label>
                                     <label className="block">
@@ -2873,7 +2873,7 @@ export default function App() {
                                       <select
                                         value={pf.kind}
                                         onChange={(e) => switchToastPrefKind(i, e.target.value)}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs font-medium focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs font-medium focus:border-[#9E6B06] focus:outline-none"
                                       >
                                         {Object.entries(TOAST_KIND_LABEL).map(([k, lbl]) => (
                                           <option key={k} value={k}>{lbl}</option>
@@ -2897,7 +2897,7 @@ export default function App() {
                                       <select
                                         value={pf.flourKey || 'breadflour'}
                                         onChange={(e) => updateToastPref(i, { flourKey: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#9E6B06] focus:outline-none"
                                       >
                                         {flourOpts.map((opt) => (
                                           <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -2918,7 +2918,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPrefPart(i, 'flour', v);
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                                         />
                                       ) : (
                                         <input
@@ -2930,7 +2930,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPref(i, { pct: v, lockF: false });
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                                         />
                                       )}
                                     </label>
@@ -2944,7 +2944,7 @@ export default function App() {
                                             : { lockF: true, fg: trunc01(r.flourG) }
                                         )
                                       }
-                                      className="col-span-3 rounded-lg border border-[#E4DAC3] bg-[#F7F1E5] px-1.5 py-1 text-[10px] font-bold text-[#3E5A54] cursor-pointer"
+                                      className="col-span-3 rounded-lg border border-[#E4DAC3] bg-[#F7F1E5] px-1.5 py-1 text-[10px] font-bold text-[#9E6B06] cursor-pointer"
                                     >
                                       {pf.lockF ? '固定g' : '按比例%'}
                                     </button>
@@ -2964,7 +2964,7 @@ export default function App() {
                                       <select
                                         value={pf.liquidKey || 'water'}
                                         onChange={(e) => updateToastPref(i, { liquidKey: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#9E6B06] focus:outline-none"
                                       >
                                         {liquidOpts.map((opt) => (
                                           <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -2985,7 +2985,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPrefPart(i, 'liquid', v);
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                                         />
                                       ) : (
                                         <input
@@ -2997,7 +2997,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPref(i, { hydro: v, lockL: false });
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                                         />
                                       )}
                                     </label>
@@ -3011,7 +3011,7 @@ export default function App() {
                                             : { lockL: true, lg: trunc01(r.liquidG) }
                                         )
                                       }
-                                      className="col-span-3 rounded-lg border border-[#E4DAC3] bg-[#F7F1E5] px-1.5 py-1 text-[10px] font-bold text-[#3E5A54] cursor-pointer"
+                                      className="col-span-3 rounded-lg border border-[#E4DAC3] bg-[#F7F1E5] px-1.5 py-1 text-[10px] font-bold text-[#9E6B06] cursor-pointer"
                                     >
                                       {pf.lockL ? '固定g' : '按倍率'}
                                     </button>
@@ -3039,7 +3039,7 @@ export default function App() {
                                             lockY: true,
                                           });
                                         }}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#9E6B06] focus:outline-none"
                                       >
                                         <option value="">无酵母</option>
                                         {yeastOpts.map((opt) => (
@@ -3059,7 +3059,7 @@ export default function App() {
                                           const v = Math.max(0, Number(e.target.value) || 0);
                                           updateToastPrefPart(i, 'yeast', v);
                                         }}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold disabled:bg-[#F5F0E6] disabled:text-[#A59889] focus:border-[#3E5A54] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold disabled:bg-[#F5F0E6] disabled:text-[#A59889] focus:border-[#9E6B06] focus:outline-none"
                                       />
                                     </label>
                                     <div className="col-span-3 pb-1 text-right text-[10px] text-[#7A6A58]">
@@ -3076,7 +3076,7 @@ export default function App() {
                                       <button
                                         type="button"
                                         onClick={() => addToastPrefExtra(i)}
-                                        className="rounded-md bg-[#F0E6D1] px-2 py-0.5 text-[10px] font-bold text-[#3E5A54] cursor-pointer"
+                                        className="rounded-md bg-[#F0E6D1] px-2 py-0.5 text-[10px] font-bold text-[#9E6B06] cursor-pointer"
                                       >
                                         ＋ 添加
                                       </button>
@@ -3097,7 +3097,7 @@ export default function App() {
                                           <select
                                             value={ex.key}
                                             onChange={(e) => updateToastPrefExtra(i, j, { key: e.target.value })}
-                                            className="min-w-0 flex-1 rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#3E5A54] focus:outline-none"
+                                            className="min-w-0 flex-1 rounded-lg border border-[#E4DAC3] bg-white px-1.5 py-1 text-xs focus:border-[#9E6B06] focus:outline-none"
                                           >
                                             {allToastOpts.map((opt) => (
                                               <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -3111,7 +3111,7 @@ export default function App() {
                                             onChange={(e) =>
                                               updateToastPrefExtra(i, j, { g: Math.max(0, Number(e.target.value) || 0) })
                                             }
-                                            className="w-20 rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                                            className="w-20 rounded-lg border border-[#E4DAC3] bg-white px-2 py-1 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                                           />
                                           <span className="text-[10px] text-[#7A6A58]">g</span>
                                           <button
@@ -3267,7 +3267,7 @@ export default function App() {
                           subtitle={`烘焙百分比 ${fmt01(pctOnFlour)}%${kcal > 0 ? ` · 约 ${fmtInt(kcal)} kcal` : ''}${item.note ? ` · ${item.note}` : ''}`}
                           grams={item.g}
                           badgeText={item.cat || ing?.cat || '配料'}
-                          badgeColor="#3E5A54"
+                          badgeColor="#9E6B06"
                           onChange={(g) => updateToastGrams(idx, g)}
                           onHudChange={setHud}
                           onSwap={() => {
@@ -3342,7 +3342,7 @@ export default function App() {
                   <div className="rounded-2xl border border-[#E4DAC3] bg-[#FFFCF4] p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
-                        <span className="h-3.5 w-1 rounded-full bg-[#3E5A54]" />
+                        <span className="h-3.5 w-1 rounded-full bg-[#9E6B06]" />
                         <h2 className="text-sm font-bold text-[#2E2821]">配方要点与备注</h2>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -3373,7 +3373,7 @@ export default function App() {
                         value={toastNote}
                         onChange={(e) => setToastNote(e.target.value)}
                         placeholder={matchedToastPreset?.desc || '记录揉面温度、发酵时间、烤温及风味要点...'}
-                        className="w-full rounded-xl border border-[#E4DAC3] bg-white p-2.5 text-xs leading-relaxed focus:border-[#3E5A54] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E4DAC3] bg-white p-2.5 text-xs leading-relaxed focus:border-[#9E6B06] focus:outline-none"
                       />
                     ) : (
                       <p className="rounded-xl bg-[#F7F1E5] px-3 py-2 text-xs leading-relaxed text-[#4A3E32]">
@@ -3384,7 +3384,7 @@ export default function App() {
                       <ul className="space-y-1 border-t border-dashed border-[#E4DAC3] pt-2 text-xs leading-relaxed text-[#4A3E32]">
                         {builtinItemNotes.map((it, i) => (
                           <li key={i} className="flex items-start gap-2">
-                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#3E5A54]" />
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#9E6B06]" />
                             <span>
                               <strong className="text-[#142724]">{it.name || TOAST_LIB[it.key]?.n || it.key}：</strong>
                               {it.note}
@@ -3663,7 +3663,7 @@ export default function App() {
                         f={per100F}
                         saltText={`盐 ${fmt01(saltPct)}%`}
                         sugarText={`糖 ${fmt01(sugarPct)}%`}
-                        accentColor="#3E5A54"
+                        accentColor="#9E6B06"
                         onOpen={() => loadToastRecipe(r)}
                         onEdit={() => {
                           setCatAddKey('');
@@ -3689,7 +3689,7 @@ export default function App() {
               <div className="mt-2 rounded-2xl border border-[#E4DAC3] bg-[#FFFCF4] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="h-3.5 w-1 rounded-full bg-[#3E5A54]" />
+                    <span className="h-3.5 w-1 rounded-full bg-[#9E6B06]" />
                     <h3 className="text-xs font-bold text-[#2E2821]">数据备份与恢复</h3>
                   </div>
 
@@ -3709,7 +3709,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => backupFileInputRef.current?.click()}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3E5A54] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#314843] transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9E6B06] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#7A5205] transition-colors cursor-pointer"
                   >
                     <Upload className="h-4 w-4" />
                     导入备份文件
@@ -4272,7 +4272,7 @@ export default function App() {
             borderColor: theme.navBorder,
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           }}
-          className="fixed bottom-0 left-0 right-0 z-30 border-t shadow-[0_-4px_16px_rgba(23,50,46,0.08)] transition-colors duration-200"
+          className="fixed bottom-0 left-0 right-0 z-30 border-t shadow-[0_-4px_16px_rgba(74,52,16,0.08)] transition-colors duration-200"
         >
           <div className="mx-auto grid max-w-xl grid-cols-5 h-16">
             {(
@@ -4393,16 +4393,10 @@ export default function App() {
               }}
               className="flex flex-col items-center justify-center gap-1 py-1.5 cursor-pointer"
             >
-              <span
-                className="rounded-xl px-3.5 py-0.5"
-                style={{ color: mode === 'cn' ? '#3E5A54' : '#B0552E' }}
-              >
+              <span className="rounded-xl px-3.5 py-0.5 text-[#7A6A58] transition-colors">
                 {mode === 'cn' ? <Croissant className="h-5 w-5" /> : <Soup className="h-5 w-5" />}
               </span>
-              <span
-                className="text-[11px] font-bold leading-none"
-                style={{ color: mode === 'cn' ? '#3E5A54' : '#B0552E' }}
-              >
+              <span className="text-[11px] font-semibold leading-none text-[#7A6A58]">
                 {mode === 'cn' ? '烘焙' : '中餐'}
               </span>
             </button>
@@ -4689,7 +4683,7 @@ export default function App() {
                     type="button"
                     onClick={() => setSwapMode(m)}
                     className={`rounded-full px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                      swapMode === m ? 'bg-[#3E5A54] text-white' : 'bg-[#F0E6D1] text-[#7A6A58]'
+                      swapMode === m ? 'bg-[#9E6B06] text-white' : 'bg-[#F0E6D1] text-[#7A6A58]'
                     }`}
                   >
                     {lbl}
@@ -4742,7 +4736,7 @@ export default function App() {
                           key={ing.k_id}
                           type="button"
                           onClick={() => performSwap(ing.k_id)}
-                          className="w-full rounded-xl border border-[#E4DAC3]/70 bg-white px-3 py-2 text-left hover:border-[#3E5A54] hover:bg-[#FFF3DC] transition-colors cursor-pointer space-y-1"
+                          className="w-full rounded-xl border border-[#E4DAC3]/70 bg-white px-3 py-2 text-left hover:border-[#9E6B06] hover:bg-[#FFF3DC] transition-colors cursor-pointer space-y-1"
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-bold text-[#2E2821]">{ing.n}</span>
@@ -4753,13 +4747,13 @@ export default function App() {
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px]">
                             <span className="text-[#7A6A58]">{ing.cat}</span>
                             {diffs.length === 0 ? (
-                              <span className="text-[#3E5A54] font-medium">与原配方基本一致</span>
+                              <span className="text-[#9E6B06] font-medium">与原配方基本一致</span>
                             ) : (
                               diffs.map((d) => (
                                 <span
                                   key={d.lbl}
                                   className={`font-semibold ${
-                                    d.num > 0 ? 'text-[#B0552E]' : 'text-[#3E5A54]'
+                                    d.num > 0 ? 'text-[#B0552E]' : 'text-[#9E6B06]'
                                   }`}
                                 >
                                   {d.lbl} {d.val}
@@ -4888,7 +4882,7 @@ export default function App() {
                     });
                     setCatAddKey('');
                   }}
-                  className="rounded-lg bg-[#3E5A54] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-lg bg-[#9E6B06] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                 >
                   添加
                 </button>
@@ -5001,7 +4995,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogToast.name}
                     onChange={(e) => setEditingCatalogToast({ ...editingCatalogToast, name: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -5010,7 +5004,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogToast.tag}
                     onChange={(e) => setEditingCatalogToast({ ...editingCatalogToast, tag: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#3E5A54] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg border border-[#E4DAC3] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#9E6B06] focus:outline-none"
                   />
                 </label>
               </div>
@@ -5036,7 +5030,7 @@ export default function App() {
                     });
                     setCatAddKey('');
                   }}
-                  className="rounded-lg bg-[#3E5A54] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-lg bg-[#9E6B06] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                 >
                   添加
                 </button>
@@ -5108,7 +5102,7 @@ export default function App() {
                       showToast(`已保存「${editingCatalogToast.name}」修改`);
                       setEditingCatalogToast(null);
                     }}
-                    className="rounded-lg bg-[#3E5A54] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    className="rounded-lg bg-[#9E6B06] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                   >
                     保存
                   </button>
