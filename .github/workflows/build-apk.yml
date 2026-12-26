@@ -55,7 +55,7 @@ jobs:
 
       - name: Configure Edge-to-Edge Status Bar & Bridge
         run: |
-          mkdir -p android/app/src/main/res/values-v28
+          mkdir -p android/app/src/main/res/values-v28 android/app/src/main/res/values-v31
           cat > android/app/src/main/res/values/styles.xml << 'XML_EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
@@ -88,6 +88,21 @@ jobs:
                   <item name="windowNoTitle">true</item>
                   <item name="android:background">@null</item>
                   <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+              </style>
+          </resources>
+          XML_EOF
+          cat > android/app/src/main/res/values-v31/styles.xml << 'XML_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:windowSplashScreenBackground">#FAF7F2</item>
+                  <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+                  <item name="android:windowSplashScreenAnimationDuration">0</item>
+                  <item name="android:windowBackground">#FAF7F2</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:windowLightStatusBar">true</item>
+                  <item name="android:windowLightNavigationBar">true</item>
               </style>
           </resources>
           XML_EOF
@@ -224,8 +239,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Rename APK to 配方大师.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/配方大师.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 配方大师-v2.0.1-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: 配方大师
+          path: android/app/build/outputs/apk/debug/配方大师.apk
