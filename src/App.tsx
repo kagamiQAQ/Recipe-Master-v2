@@ -25,6 +25,8 @@ import {
   CloudDownload,
   Pencil,
   ArrowUpDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -505,6 +507,52 @@ function b64EncodeUtf8(input: string): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);
+}
+
+function describeSyncError(e: unknown, phase: string): string {
+  const raw = e instanceof Error ? e.message : String(e || '未知错误');
+  const netLike = e instanceof TypeError || /Failed to fetch|NetworkError|Load failed|ERR_[A-Z_]+|network/i.test(raw);
+  if (netLike) {
+    return `${phase}失败：连不上 api.github.com。先确认手机能上网（浏览器打开 github.com 试试）；若手机时间/时区不准，HTTPS 证书会被判无效，去系统设置里开一次自动对时再试。原始错误：${raw.slice(0, 80)}`;
+  }
+  if (/HTTP 409/.test(raw)) {
+    return `${phase}冲突：云端文件刚被别的设备改过（sha 对不上）。点一下「上传」会自动取最新版本重试；还不行就先点「拉取」再上传。`;
+  }
+  if (/HTTP 401/.test(raw)) {
+    return `${phase}失败：令牌无效或已过期，去 GitHub 重新生成后粘贴。`;
+  }
+  if (/HTTP 404/.test(raw)) {
+    return `${phase}失败：令牌看不到这个仓库，或路径/分支写错（私库被拒时 GitHub 也报 404）。`;
+  }
+  return raw;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {
+    /* fall through to legacy path */
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', 'readonly');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
 }
 
 function b64DecodeUtf8(input: string): string {
@@ -1344,6 +1392,8 @@ export default function App() {
   const [importText, setImportText] = useState('');
   const [showCoverModal, setShowCoverModal] = useState(false);
   const [coverTargetId, setCoverTargetId] = useState('');
+  const [coverRenameOpen, setCoverRenameOpen] = useState(false);
+  const [coverRenameInput, setCoverRenameInput] = useState('');
 
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom });
@@ -2253,8 +2303,7 @@ export default function App() {
     showToast('已重置为空白配方');
   };
 
-  const confirmSaveRecipe = () => {
-    const clean = saveNameInput.trim();
+  const saveRecipeAsNew = (clean: string) => {
     if (!clean) return;
     if (mode === 'cn') {
       const rec: CnRecipe = {
@@ -2289,13 +2338,41 @@ export default function App() {
     }
     setCatalogSort('time');
     setCatalogSortDir('desc');
+  };
+
+  const confirmSaveRecipe = () => {
+    const clean = saveNameInput.trim();
+    if (!clean) return;
+    saveRecipeAsNew(clean);
     setShowSaveModal(false);
     showToast(`已保存「${clean}」到目录`);
   };
 
+  // 覆盖老配方：只按「同名」匹配，不再让用户从全局列表里挑
+  const startCoverOldRecipe = () => {
+    const curName = (mode === 'cn' ? cnName : toastName).trim();
+    if (!curName) {
+      showToast('当前配方还没名字，先在标题里起个名再覆盖');
+      return;
+    }
+    const pool =
+      mode === 'cn'
+        ? [...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)]
+        : [...toastCustom, ...TOAST_PRESETS.map((p) => toastPresetEdits[p.id] || p)];
+    const hit = pool.find((r) => (r.name || '').trim() === curName);
+    if (!hit) {
+      showToast(`目录里没有叫「${curName}」的配方；要另存就用「存新配方」`);
+      return;
+    }
+    setCoverTargetId(hit.id);
+    setCoverRenameOpen(false);
+    setCoverRenameInput(`${curName} 副本`);
+    setShowCoverModal(true);
+  };
+
   const confirmCoverOldRecipe = () => {
     const id = coverTargetId;
-    if (!id) { showToast('请先选择要覆盖的配方'); return; }
+    if (!id) { showToast('没找到同名配方，可改用「存新配方」'); return; }
     if (mode === 'cn') {
       const base = [...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)].find((r) => r.id === id);
       if (!base) { showToast('未找到目标配方'); return; }
@@ -2682,6 +2759,8 @@ export default function App() {
   const [syncCfg, setSyncCfg] = useState<SyncCfg>(loadSyncCfg);
   const [syncDraft, setSyncDraft] = useState<SyncCfg>(loadSyncCfg);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const [showToken, setShowToken] = useState(false);
+  const [syncDiag, setSyncDiag] = useState('');
   const [syncState, setSyncState] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'err'; text: string; at: number }>({
     kind: 'idle',
     text: '',
@@ -2802,7 +2881,7 @@ export default function App() {
         applyBackupObject(JSON.parse(remote.text) as Record<string, unknown>);
         setSyncState({ kind: 'ok', text: '已从云端拉取，按修改时间合并', at: Date.now() });
       } catch (e) {
-        setSyncState({ kind: 'err', text: e instanceof Error ? e.message : '拉取失败', at: Date.now() });
+        setSyncState({ kind: 'err', text: describeSyncError(e, '拉取'), at: Date.now() });
       } finally {
         syncBusyRef.current = false;
       }
@@ -2821,23 +2900,101 @@ export default function App() {
       if (!silent) setSyncState({ kind: 'busy', text: '正在上传…', at: Date.now() });
       try {
         const bodyText = JSON.stringify(backupBody());
-        let sha = syncShaRef.current;
-        if (!sha) {
-          const remote = await ghReadRemote(cfg);
-          sha = remote ? remote.sha : null;
-        }
         const payload = JSON.stringify({ exportedAt: new Date().toISOString(), ...backupBody() }, null, 2);
-        const nextSha = await ghWriteRemote(cfg, payload, sha);
+        // 每次都先取云端最新 sha：多设备交替上传时，缓存的 sha 一定会过期并撞 409
+        const fresh = await ghReadRemote(cfg);
+        let sha = fresh ? fresh.sha : null;
+        let nextSha = '';
+        try {
+          nextSha = await ghWriteRemote(cfg, payload, sha);
+        } catch (e1) {
+          const msg = e1 instanceof Error ? e1.message : String(e1);
+          // 409/422：刚取完 sha 又被别的设备抢先写入，再取一次并重试一轮
+          if (!/HTTP (409|422)/.test(msg)) throw e1;
+          const again = await ghReadRemote(cfg);
+          sha = again ? again.sha : null;
+          nextSha = await ghWriteRemote(cfg, payload, sha);
+        }
         syncShaRef.current = nextSha || sha;
         syncLastBodyRef.current = bodyText;
         setSyncState({ kind: 'ok', text: '已上传到云端', at: Date.now() });
       } catch (e) {
-        setSyncState({ kind: 'err', text: e instanceof Error ? e.message : '上传失败', at: Date.now() });
+        setSyncState({ kind: 'err', text: describeSyncError(e, '上传'), at: Date.now() });
       } finally {
         syncBusyRef.current = false;
       }
     },
     [backupBody, ghReadRemote, ghWriteRemote, syncReady]
+  );
+
+  // 自检：一步步探明上传失败的真实原因（令牌形态 → 仓库可读性 → 分支/文件）
+  const runDiag = useCallback(
+    async (cfg: SyncCfg) => {
+      const tok = cfg.token.trim();
+      if (!syncReady(cfg)) {
+        setSyncState({ kind: 'err', text: '自检：仓库、文件路径或 Token 还没填全', at: Date.now() });
+        return;
+      }
+      if (syncBusyRef.current) {
+        setSyncState({ kind: 'err', text: '正在同步中，稍等一下再点自检', at: Date.now() });
+        return;
+      }
+      syncBusyRef.current = true;
+      setSyncDiag('');
+      setSyncState({ kind: 'busy', text: '正在自检…', at: Date.now() });
+      const notes: string[] = [];
+      try {
+        const shape = /^github_pat_/.test(tok) ? 'fine-grained' : /^ghp_/.test(tok) ? 'classic' : '无法识别';
+        notes.push(`令牌 ${tok.length} 字符（${shape}）`);
+        if (/\s/.test(cfg.token.trim()) || tok.length < 40)
+          notes.push('⚠ 令牌疑似不完整（粘贴被截断或夹了空格）');
+
+        const raw = cfg.repo.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+        const matched = raw.match(/^(https?:\/\/[^/]+)\/(.+)$/);
+        const base = matched && !/^https?:\/\/(www\.)?github\.com$/i.test(matched[1]) ? `${matched[1]}/api/v3` : 'https://api.github.com';
+        const slug = matched ? matched[2] : raw;
+        const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' };
+
+        const repoRes = await fetch(`${base}/repos/${slug}`, { headers });
+        if (!repoRes.ok) {
+          const body = await repoRes.text().catch(() => '');
+          const hint =
+            repoRes.status === 401
+              ? '令牌无效或已过期，重新生成一个'
+              : repoRes.status === 404
+              ? '令牌看不到这个仓库：fine-grained 令牌要选 Only select repositories 并勾上该仓库（或仓库名拼错）'
+              : repoRes.status === 403
+              ? '权限不足或被限流：确认该令牌对此仓库有 Contents: Read and write'
+              : `HTTP ${repoRes.status}`;
+          throw new Error(`自检未通过（${notes.join(' · ')}）· 仓库检查失败：${hint}${body ? `（${body.slice(0, 120)}）` : ''}`);
+        }
+        const repoJson = (await repoRes.json()) as { private?: boolean; default_branch?: string; full_name?: string };
+        notes.push(`仓库 ${repoJson.full_name} 可读（${repoJson.private ? '私有' : '公开'}）`);
+
+        const fileRes = await fetch(
+          `${base}/repos/${slug}/contents/${encodeURI(cfg.path.trim().replace(/^\/+/, ''))}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`,
+          { headers }
+        );
+        if (fileRes.status === 404) {
+          notes.push(`分支 ${cfg.branch || 'main'} 下没有 ${cfg.path}（若分支名不对，改成 ${repoJson.default_branch || 'main'}）`);
+        } else if (!fileRes.ok) {
+          notes.push(`读文件失败 HTTP ${fileRes.status}`);
+        } else {
+          const fileJson = (await fileRes.json()) as { size?: number };
+          notes.push(`文件可读 ${fileJson.size ?? 0} B`);
+        }
+
+        const bad = notes.some((n) => n.startsWith('⚠') || n.includes('失败') || n.includes('没有'));
+        setSyncState({ kind: bad ? 'err' : 'ok', text: bad ? '自检发现问题，详见下方' : '自检通过', at: Date.now() });
+        setSyncDiag(`${bad ? '自检结果' : '自检通过'}：${notes.join(' · ')}`);
+      } catch (e) {
+        const msg = describeSyncError(e, '自检');
+        setSyncState({ kind: 'err', text: '自检未通过，详见下方', at: Date.now() });
+        setSyncDiag(msg);      } finally {
+        syncBusyRef.current = false;
+      }
+    },
+    [syncReady]
   );
 
   // 开启后启动时自动拉取一次
@@ -3191,61 +3348,60 @@ export default function App() {
 
               {/* Toolbar: Ratio Lock + Quick Scale + Save / Reset */}
               <div className="rounded-2xl border border-[#E4DAC3] bg-[#FFFCF4] p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        mode === 'cn'
-                          ? setCnRatioLock((v) => !v)
-                          : setToastRatioLock((v) => !v)
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
-                        (mode === 'cn' ? cnRatioLock : toastRatioLock)
-                          ? (mode === 'cn' ? 'bg-[#B0552E] text-white' : 'bg-[#D4940A] text-white')
-                          : (mode === 'cn' ? 'bg-[#F0E6D1] text-[#7A6A58]' : 'bg-[#FCEFC7] text-[#7A5205]')
-                      }`}
-                    >
-                      {(mode === 'cn' ? cnRatioLock : toastRatioLock) ? (
-                        <Lock className="h-3.5 w-3.5" />
-                      ) : (
-                        <Unlock className="h-3.5 w-3.5" />
-                      )}
-                      比例锁{(mode === 'cn' ? cnRatioLock : toastRatioLock) ? '已开启' : '已关闭'}
-                    </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    mode === 'cn'
+                      ? setCnRatioLock((v) => !v)
+                      : setToastRatioLock((v) => !v)
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                    (mode === 'cn' ? cnRatioLock : toastRatioLock)
+                      ? (mode === 'cn' ? 'bg-[#B0552E] text-white' : 'bg-[#D4940A] text-white')
+                      : (mode === 'cn' ? 'bg-[#F0E6D1] text-[#7A6A58]' : 'bg-[#FCEFC7] text-[#7A5205]')
+                  }`}
+                  title="点按开关比例锁：开启后改任一材料克重，全部材料等比跟着变"
+                >
+                  {(mode === 'cn' ? cnRatioLock : toastRatioLock) ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    <Unlock className="h-3 w-3" />
+                  )}
+                  比例锁{(mode === 'cn' ? cnRatioLock : toastRatioLock) ? '开' : '关'}
+                </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSaveNameInput(mode === 'cn' ? cnName : toastName);
-                        setShowSaveModal(true);
-                      }}
-                      style={{ backgroundColor: theme.accent }} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
-                      title="存为新配方进目录"
-                    >
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                      存新配方
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setCoverTargetId(''); setShowCoverModal(true); }}
-                      className="inline-flex items-center gap-1 rounded-full border border-[#E4DAC3] bg-[#FFFCF4] px-2.5 py-1 text-xs font-bold text-[#7A6A58] hover:bg-[#F0E6D1] transition-colors cursor-pointer"
-                      title="把当前配方覆盖录入到已有配方"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      覆盖老配方
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowResetConfirm(true)}
-                    className="rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#F0E6D1] transition-colors cursor-pointer"
-                    title="重置为空白配方"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaveNameInput(mode === 'cn' ? cnName : toastName);
+                    setShowSaveModal(true);
+                  }}
+                  style={{ backgroundColor: theme.accent }}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
+                  title="存为新配方进目录"
+                >
+                  <BookmarkPlus className="h-3 w-3" />
+                  存新配方
+                </button>
+                <button
+                  type="button"
+                  onClick={startCoverOldRecipe}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#E4DAC3] bg-[#FFFCF4] px-2.5 py-1.5 text-[11px] font-bold text-[#7A6A58] hover:bg-[#F0E6D1] transition-colors cursor-pointer"
+                  title="覆盖老配方：按同名配方覆盖，同名不存在会提示你"
+                >
+                  <Check className="h-3 w-3" />
+                  覆盖老配方
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="ml-auto shrink-0 rounded-lg p-1.5 text-[#7A6A58] hover:bg-[#F0E6D1] transition-colors cursor-pointer"
+                  title="重置为空白配方"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {[0.5, 1.5, 2].map((f) => (
@@ -4705,32 +4861,47 @@ export default function App() {
                       ? `${syncState.text}${syncState.at ? ` · ${new Date(syncState.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}`
                       : '保存配方即自动上传到你的仓库；换个手机装 App 后填同样配置，拉取一次就能恢复。Token 只存在本机，不会写进备份文件。'}
                   </p>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  {syncDiag && (
+                    <p className="rounded-lg border border-[#E4DAC3] bg-white/70 px-2 py-1.5 text-[10px] leading-relaxed text-[#B0552E]">
+                      {syncDiag}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
                         setSyncDraft(syncCfg);
+                        setSyncDiag('');
                         setSyncPanelOpen((v) => !v);
                       }}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D9C9A6] bg-[#FFFCF4] py-2 text-[11px] font-bold text-[#7A5205] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#D9C9A6] bg-[#FFFCF4] py-2 text-[10px] font-bold text-[#7A5205] cursor-pointer"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <Pencil className="h-3 w-3" />
                       配置
                     </button>
                     <button
                       type="button"
-                      onClick={() => void runPull(syncCfg)}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#9E6B06] py-2 text-[11px] font-bold text-white cursor-pointer"
+                      onClick={() => void runDiag(syncCfg)}
+                      title="按顺序检查令牌、仓库、分支与文件，把失败原因说清楚"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#C9B183] bg-white py-2 text-[10px] font-bold text-[#7A5205] cursor-pointer"
                     >
-                      <CloudDownload className="h-3.5 w-3.5" />
+                      <Search className="h-3 w-3" />
+                      自检
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runPull(syncCfg)}
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#9E6B06] py-2 text-[10px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudDownload className="h-3 w-3" />
                       拉取
                     </button>
                     <button
                       type="button"
                       onClick={() => void runPush(syncCfg)}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#B0552E] py-2 text-[11px] font-bold text-white cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#B0552E] py-2 text-[10px] font-bold text-white cursor-pointer"
                     >
-                      <CloudUpload className="h-3.5 w-3.5" />
+                      <CloudUpload className="h-3 w-3" />
                       上传
                     </button>
                   </div>
@@ -4767,14 +4938,47 @@ export default function App() {
                         </div>
                       </div>
                       <p className="text-[10px] font-bold text-[#7A6A58]">Token（私有仓库需 repo 权限）</p>
-                      <input
-                        type="password"
-                        value={syncDraft.token}
-                        onChange={(e) => setSyncDraft({ ...syncDraft, token: e.target.value })}
-                        placeholder="ghp_..."
-                        autoComplete="off"
-                        className="w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type={showToken ? 'text' : 'password'}
+                          value={syncDraft.token}
+                          onChange={(e) => setSyncDraft({ ...syncDraft, token: e.target.value })}
+                          placeholder="ghp_..."
+                          autoComplete="off"
+                          className="min-w-0 flex-1 rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowToken((v) => !v)}
+                          title={showToken ? '隐藏令牌' : '显示令牌'}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[10px] font-bold text-[#7A6A58] cursor-pointer"
+                        >
+                          {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          {showToken ? '隐藏' : '显示'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const tok = syncDraft.token.trim();
+                            if (!tok) {
+                              setSyncState({ kind: 'err', text: '还没填令牌', at: Date.now() });
+                              return;
+                            }
+                            const ok = await copyTextToClipboard(tok);
+                            setSyncState({
+                              kind: ok ? 'ok' : 'err',
+                              text: ok ? `令牌已复制（${tok.length} 字符）` : '复制失败，请点「显示」后手动选中复制',
+                              at: Date.now(),
+                            });
+                            if (ok) setShowToken(true);
+                          }}
+                          title="复制令牌"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[10px] font-bold text-[#7A6A58] cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          复制
+                        </button>
+                      </div>
                       <div className="flex items-center gap-3 pt-0.5 text-[10px] font-bold text-[#7A6A58]">
                         <label className="inline-flex items-center gap-1">
                           <input
@@ -6216,41 +6420,77 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: COVER OLD RECIPE (OFFICIAL) ---------------- */}
+        {/* ---------------- MODAL: COVER OLD RECIPE (SAME NAME ONLY) ---------------- */}
         {showCoverModal && (
           <div onClick={(e) => { if (e.target === e.currentTarget) setShowCoverModal(false); }} className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
             <div className="w-full max-w-xs rounded-2xl bg-[#FFFCF4] p-4 shadow-xl space-y-3">
-              <h3 className="text-sm font-bold text-[#2E2821]">覆盖老配方（按官方原始配方录入）</h3>
-              <p className="text-[11px] text-[#7A6A58]">选择目录中的配方，用当前配方页的材料与步骤覆盖它；预设配方会直接成为官方原始配方。</p>
-              <select
-                value={coverTargetId}
-                onChange={(e) => setCoverTargetId(e.target.value)}
-                className="w-full rounded-xl border border-[#E4DAC3] bg-white px-3 py-2 text-sm focus:border-[#B0552E] focus:outline-none"
-              >
-                <option value="">请选择要覆盖的配方</option>
-                {(mode === 'cn'
-                  ? [...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)]
-                  : [...toastCustom, ...TOAST_PRESETS.map((p) => toastPresetEdits[p.id] || p)]
-                ).map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCoverModal(false)}
-                  className="rounded-lg bg-[#F0E6D1] px-3 py-1.5 text-xs font-semibold text-[#7A6A58] cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmCoverOldRecipe}
-                  className="rounded-lg bg-[#B0552E] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                >
-                  覆盖保存
-                </button>
-              </div>
+              <h3 className="text-sm font-bold text-[#2E2821]">目录里已有同名配方</h3>
+              <p className="text-[11px] leading-relaxed text-[#7A6A58]">
+                当前配方名「<span className="font-bold text-[#B0552E]">{mode === 'cn' ? cnName : toastName}</span>」和目录里的配方重名。要覆盖它，还是改个名字另存一份？
+              </p>
+              {coverRenameOpen ? (
+                <>
+                  <input
+                    type="text"
+                    value={coverRenameInput}
+                    onChange={(e) => setCoverRenameInput(e.target.value)}
+                    placeholder="新名字"
+                    className="w-full rounded-xl border border-[#E4DAC3] bg-white px-3 py-2 text-sm focus:border-[#B0552E] focus:outline-none"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCoverRenameOpen(false)}
+                      className="rounded-lg bg-[#F0E6D1] px-3 py-1.5 text-xs font-semibold text-[#7A6A58] cursor-pointer"
+                    >
+                      返回
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = coverRenameInput.trim();
+                        if (!clean) { showToast('新名字不能为空'); return; }
+                        saveRecipeAsNew(clean);
+                        setShowCoverModal(false);
+                        setCoverRenameOpen(false);
+                        showToast(`已另存为「${clean}」`);
+                      }}
+                      className="rounded-lg bg-[#9E6B06] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      另存为新配方
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        confirmCoverOldRecipe();
+                        setShowCoverModal(false);
+                      }}
+                      className="w-full rounded-xl bg-[#B0552E] py-2.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      覆盖这条同名配方
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoverRenameOpen(true)}
+                      className="w-full rounded-xl border border-[#D9C9A6] bg-[#FFFCF4] py-2.5 text-xs font-bold text-[#7A5205] cursor-pointer"
+                    >
+                      改个名字，另存为新配方
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCoverModal(false)}
+                      className="w-full rounded-xl bg-[#F0E6D1] py-2 text-xs font-semibold text-[#7A6A58] cursor-pointer"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
