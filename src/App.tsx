@@ -21,6 +21,8 @@ import {
   Copy,
   Download,
   Upload,
+  CloudUpload,
+  CloudDownload,
   Pencil,
   ArrowUpDown,
 } from 'lucide-react';
@@ -451,6 +453,65 @@ function clearOfficialPresetEditV8() {
       }
     } catch {}
   } catch {}
+}
+
+// ---- GitHub 云端同步：配置只存本机，不进备份文件 ----
+const SYNC_CFG_KEY = 'rm_github_sync';
+
+interface SyncCfg {
+  enabled: boolean;
+  autoPush: boolean;
+  repo: string;
+  path: string;
+  branch: string;
+  token: string;
+}
+
+const EMPTY_SYNC_CFG: SyncCfg = {
+  enabled: false,
+  autoPush: true,
+  repo: '',
+  path: '配方大师备份.json',
+  branch: 'main',
+  token: '',
+};
+
+function loadSyncCfg(): SyncCfg {
+  try {
+    const raw = localStorage.getItem(SYNC_CFG_KEY);
+    if (!raw) return { ...EMPTY_SYNC_CFG };
+    const parsed = JSON.parse(raw);
+    return {
+      enabled: parsed?.enabled === true,
+      autoPush: parsed?.autoPush !== false,
+      repo: typeof parsed?.repo === 'string' ? parsed.repo : '',
+      path: typeof parsed?.path === 'string' && parsed.path ? parsed.path : EMPTY_SYNC_CFG.path,
+      branch: typeof parsed?.branch === 'string' && parsed.branch ? parsed.branch : 'main',
+      token: typeof parsed?.token === 'string' ? parsed.token : '',
+    };
+  } catch {
+    return { ...EMPTY_SYNC_CFG };
+  }
+}
+
+function saveSyncCfg(cfg: SyncCfg) {
+  try {
+    localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
+function b64EncodeUtf8(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64DecodeUtf8(input: string): string {
+  const bin = atob(input.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
 }
 
 function loadSaved(): SavedPayload {
@@ -2442,7 +2503,6 @@ export default function App() {
     () =>
       JSON.stringify(
         {
-          version: '2.0.2',
           exportedAt: new Date().toISOString(),
           metaUpdatedAt,
           metaDeletedAt,
@@ -2616,6 +2676,218 @@ export default function App() {
     setMetaUpdatedAt(nextMeta);
     setMetaDeletedAt(nextDeleted);
     showToast(`已按修改时间合并（更新 ${updatedCount} 项）`);
+  };
+
+  // ---- GitHub 云端同步 ----
+  const [syncCfg, setSyncCfg] = useState<SyncCfg>(loadSyncCfg);
+  const [syncDraft, setSyncDraft] = useState<SyncCfg>(loadSyncCfg);
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const [syncState, setSyncState] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'err'; text: string; at: number }>({
+    kind: 'idle',
+    text: '',
+    at: 0,
+  });
+  const syncShaRef = useRef<string | null>(null);
+  const syncBusyRef = useRef(false);
+  const syncLastBodyRef = useRef<string>('');
+  const syncPulledOnceRef = useRef(false);
+  const syncAutoArmedRef = useRef(false);
+
+  const backupBody = useCallback(
+    () => ({
+      metaUpdatedAt,
+      metaDeletedAt,
+      cnCustom,
+      toastCustom,
+      cnOverrides,
+      toastOverrides,
+      cnPresetEdits,
+      toastPresetEdits,
+      cnLibCustom,
+      toastLibCustom,
+      tempCnDraft,
+      tempToastDraft,
+    }),
+    [
+      metaUpdatedAt,
+      metaDeletedAt,
+      cnCustom,
+      toastCustom,
+      cnOverrides,
+      toastOverrides,
+      cnPresetEdits,
+      toastPresetEdits,
+      cnLibCustom,
+      toastLibCustom,
+      tempCnDraft,
+      tempToastDraft,
+    ]
+  );
+
+  const syncReady = useCallback(
+    (cfg: SyncCfg) => !!(cfg.repo.trim() && cfg.path.trim() && cfg.token.trim()),
+    []
+  );
+
+  const ghContentsUrl = (cfg: SyncCfg) => {
+    const raw = cfg.repo.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+    const filePath = cfg.path.trim().replace(/^\/+/, '');
+    const matched = raw.match(/^(https?:\/\/[^/]+)\/(.+)$/);
+    let base = 'https://api.github.com';
+    let slug = raw;
+    if (matched) {
+      const host = matched[1];
+      slug = matched[2];
+      if (!/^https?:\/\/(www\.)?github\.com$/i.test(host)) base = `${host}/api/v3`;
+    }
+    return `${base}/repos/${slug}/contents/${encodeURI(filePath)}`;
+  };
+
+  const ghReadRemote = useCallback(async (cfg: SyncCfg): Promise<{ text: string; sha: string } | null> => {
+    const res = await fetch(`${ghContentsUrl(cfg)}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`, {
+      headers: {
+        Authorization: `Bearer ${cfg.token.trim()}`,
+        Accept: 'application/vnd.github+json',
+      },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`拉取失败 HTTP ${res.status}${body ? `：${body.slice(0, 160)}` : ''}`);
+    }
+    const json = (await res.json()) as { content?: string; sha?: string };
+    return { text: b64DecodeUtf8(String(json.content || '')), sha: String(json.sha || '') };
+  }, []);
+
+  const ghWriteRemote = useCallback(async (cfg: SyncCfg, text: string, sha: string | null): Promise<string> => {
+    const res = await fetch(ghContentsUrl(cfg), {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${cfg.token.trim()}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: `配方大师 ${new Date().toLocaleString('zh-CN')}`,
+        content: b64EncodeUtf8(text),
+        branch: cfg.branch || 'main',
+        ...(sha ? { sha } : {}),
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`上传失败 HTTP ${res.status}${body ? `：${body.slice(0, 160)}` : ''}`);
+    }
+    const json = (await res.json()) as { content?: { sha?: string } };
+    return String(json?.content?.sha || '');
+  }, []);
+
+  const runPull = useCallback(
+    async (cfg: SyncCfg) => {
+      if (!syncReady(cfg)) {
+        setSyncState({ kind: 'err', text: '先把仓库、文件路径和 Token 填全', at: Date.now() });
+        return;
+      }
+      if (syncBusyRef.current) return;
+      syncBusyRef.current = true;
+      setSyncState({ kind: 'busy', text: '正在从云端拉取…', at: Date.now() });
+      try {
+        const remote = await ghReadRemote(cfg);
+        if (!remote) {
+          syncShaRef.current = null;
+          setSyncState({ kind: 'ok', text: '云端还没有备份文件，下次保存会自动创建', at: Date.now() });
+          return;
+        }
+        syncShaRef.current = remote.sha;
+        applyBackupObject(JSON.parse(remote.text) as Record<string, unknown>);
+        setSyncState({ kind: 'ok', text: '已从云端拉取，按修改时间合并', at: Date.now() });
+      } catch (e) {
+        setSyncState({ kind: 'err', text: e instanceof Error ? e.message : '拉取失败', at: Date.now() });
+      } finally {
+        syncBusyRef.current = false;
+      }
+    },
+    [applyBackupObject, ghReadRemote, syncReady]
+  );
+
+  const runPush = useCallback(
+    async (cfg: SyncCfg, silent = false) => {
+      if (!syncReady(cfg)) {
+        if (!silent) setSyncState({ kind: 'err', text: '先把仓库、文件路径和 Token 填全', at: Date.now() });
+        return;
+      }
+      if (syncBusyRef.current) return;
+      syncBusyRef.current = true;
+      if (!silent) setSyncState({ kind: 'busy', text: '正在上传…', at: Date.now() });
+      try {
+        const bodyText = JSON.stringify(backupBody());
+        let sha = syncShaRef.current;
+        if (!sha) {
+          const remote = await ghReadRemote(cfg);
+          sha = remote ? remote.sha : null;
+        }
+        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), ...backupBody() }, null, 2);
+        const nextSha = await ghWriteRemote(cfg, payload, sha);
+        syncShaRef.current = nextSha || sha;
+        syncLastBodyRef.current = bodyText;
+        setSyncState({ kind: 'ok', text: '已上传到云端', at: Date.now() });
+      } catch (e) {
+        setSyncState({ kind: 'err', text: e instanceof Error ? e.message : '上传失败', at: Date.now() });
+      } finally {
+        syncBusyRef.current = false;
+      }
+    },
+    [backupBody, ghReadRemote, ghWriteRemote, syncReady]
+  );
+
+  // 开启后启动时自动拉取一次
+  useEffect(() => {
+    if (!syncCfg.enabled || !syncReady(syncCfg)) return;
+    if (syncPulledOnceRef.current) return;
+    syncPulledOnceRef.current = true;
+    void runPull(syncCfg);
+  }, [runPull, syncCfg, syncReady]);
+
+  // 数据变化后自动上传（1.8s 防抖；拉取产生的变更同样会被推回，等价于双向合并）
+  useEffect(() => {
+    if (!syncCfg.enabled || !syncCfg.autoPush || !syncReady(syncCfg)) return;
+    if (!syncAutoArmedRef.current) {
+      syncAutoArmedRef.current = true;
+      return;
+    }
+    const bodyText = JSON.stringify(backupBody());
+    if (bodyText === syncLastBodyRef.current) return;
+    const timer = window.setTimeout(() => {
+      void runPush(syncCfg, true);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [backupBody, runPush, syncCfg, syncReady]);
+
+  const applySyncDraft = () => {
+    const next: SyncCfg = {
+      enabled: syncDraft.enabled,
+      autoPush: syncDraft.autoPush,
+      repo: syncDraft.repo.trim(),
+      path: syncDraft.path.trim() || EMPTY_SYNC_CFG.path,
+      branch: (syncDraft.branch || 'main').trim(),
+      token: syncDraft.token.trim(),
+    };
+    setSyncCfg(next);
+    saveSyncCfg(next);
+    setSyncPanelOpen(false);
+    syncShaRef.current = null;
+    syncPulledOnceRef.current = false;
+    syncAutoArmedRef.current = false;
+    syncLastBodyRef.current = '';
+    if (next.enabled && syncReady(next)) {
+      setSyncState({ kind: 'busy', text: '配置已保存，先拉取云端再合并…', at: Date.now() });
+      void runPull(next);
+    } else if (next.enabled) {
+      setSyncState({ kind: 'err', text: '仓库、路径、Token 还没填全', at: Date.now() });
+    } else {
+      setSyncState({ kind: 'idle', text: '', at: 0 });
+    }
+    showToast('云端同步配置已保存');
   };
 
   const handleExportBackupFile = () => {
@@ -4390,7 +4662,7 @@ export default function App() {
 
                 </div>
                 <p className="text-[11px] text-[#7A6A58]">
-                  包含全部自定义配方（中餐 {cnCustom.length} / 吐司 {toastCustom.length}）、官方配方（{Object.keys(cnPresetEdits).length + Object.keys(toastPresetEdits).length}）、素材营养修改（{Object.keys(cnOverrides).length + Object.keys(toastOverrides).length}）及临时配方（{(tempCnDraft ? 1 : 0) + (tempToastDraft ? 1 : 0)}）。官方配方随备份导出，可固化到云端版本让所有设备一致。
+                  包含全部自定义配方（中餐 {cnCustom.length} / 吐司 {toastCustom.length}）、官方配方（{Object.keys(cnPresetEdits).length + Object.keys(toastPresetEdits).length}）、素材营养修改（{Object.keys(cnOverrides).length + Object.keys(toastOverrides).length}）、自定义食材（中餐 {cnLibCustom.length} / 烘焙 {toastLibCustom.length}）及临时配方（{(tempCnDraft ? 1 : 0) + (tempToastDraft ? 1 : 0)}）。官方配方随备份导出，可固化到云端版本让所有设备一致。
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -4409,6 +4681,140 @@ export default function App() {
                     <Upload className="h-4 w-4" />
                     导入备份文件
                   </button>
+                </div>
+                <div className="mt-1 rounded-xl border border-[#E4DAC3] bg-[#FBF5E9] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <CloudUpload className="h-3.5 w-3.5 text-[#9E6B06]" />
+                      <span className="text-[11px] font-bold text-[#2E2821]">云端同步 · GitHub 私有仓库</span>
+                    </div>
+                    <span className="rounded-full bg-[#EFE3C9] px-2 py-0.5 text-[10px] font-bold text-[#7A5205]">
+                      {!syncCfg.enabled
+                        ? '未开启'
+                        : syncState.kind === 'busy'
+                        ? '同步中'
+                        : syncState.kind === 'err'
+                        ? '同步失败'
+                        : syncState.kind === 'ok'
+                        ? '已同步'
+                        : '已开启'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-[#7A6A58]">
+                    {syncState.text
+                      ? `${syncState.text}${syncState.at ? ` · ${new Date(syncState.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                      : '保存配方即自动上传到你的仓库；换个手机装 App 后填同样配置，拉取一次就能恢复。Token 只存在本机，不会写进备份文件。'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSyncDraft(syncCfg);
+                        setSyncPanelOpen((v) => !v);
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D9C9A6] bg-[#FFFCF4] py-2 text-[11px] font-bold text-[#7A5205] cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      配置
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runPull(syncCfg)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#9E6B06] py-2 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudDownload className="h-3.5 w-3.5" />
+                      拉取
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runPush(syncCfg)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#B0552E] py-2 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      上传
+                    </button>
+                  </div>
+                  {syncPanelOpen && (
+                    <div className="space-y-1.5 rounded-lg border border-[#E4DAC3] bg-[#FFFCF4] p-2">
+                      <p className="text-[10px] font-bold text-[#7A6A58]">仓库（owner/repo）</p>
+                      <input
+                        type="text"
+                        value={syncDraft.repo}
+                        onChange={(e) => setSyncDraft({ ...syncDraft, repo: e.target.value })}
+                        placeholder="kagamiQAQ/recipe-data"
+                        className="w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div>
+                          <p className="text-[10px] font-bold text-[#7A6A58]">文件路径</p>
+                          <input
+                            type="text"
+                            value={syncDraft.path}
+                            onChange={(e) => setSyncDraft({ ...syncDraft, path: e.target.value })}
+                            placeholder="配方大师备份.json"
+                            className="w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold text-[#7A6A58]">分支</p>
+                          <input
+                            type="text"
+                            value={syncDraft.branch}
+                            onChange={(e) => setSyncDraft({ ...syncDraft, branch: e.target.value })}
+                            placeholder="main"
+                            className="w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] font-bold text-[#7A6A58]">Token（私有仓库需 repo 权限）</p>
+                      <input
+                        type="password"
+                        value={syncDraft.token}
+                        onChange={(e) => setSyncDraft({ ...syncDraft, token: e.target.value })}
+                        placeholder="ghp_..."
+                        autoComplete="off"
+                        className="w-full rounded-lg border border-[#E4DAC3] bg-white px-2 py-1.5 text-[11px] focus:border-[#B0552E] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-3 pt-0.5 text-[10px] font-bold text-[#7A6A58]">
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={syncDraft.enabled}
+                            onChange={(e) => setSyncDraft({ ...syncDraft, enabled: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-[#9E6B06]"
+                          />
+                          开启云端同步
+                        </label>
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={syncDraft.autoPush}
+                            onChange={(e) => setSyncDraft({ ...syncDraft, autoPush: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-[#9E6B06]"
+                          />
+                          保存即上传
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={applySyncDraft}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#9E6B06] py-2 text-[11px] font-bold text-white cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          保存配置
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSyncPanelOpen(false)}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#D9C9A6] bg-[#FFFCF4] py-2 text-[11px] font-bold text-[#7A6A58] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <input
                   ref={backupFileInputRef}

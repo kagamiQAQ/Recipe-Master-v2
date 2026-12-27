@@ -1,8 +1,8 @@
 # 配方大师（React + TypeScript + Capacitor Android）
 
 - **APP 名称**：`配方大师`
-- **版本号**：唯一来源是 `package.json` 的 `version`（当前 `2.0.5`）
-- **versionCode**：构建时自动推导 `MAJOR*10000 + MINOR*100 + PATCH`（`2.0.5 → 20005`），无需手改
+- **版本号**：唯一来源是 `package.json` 的 `version`（当前 `2.0.6`）
+- **versionCode**：构建时自动推导 `MAJOR*10000 + MINOR*100 + PATCH`（`2.0.6 → 20006`），无需手改
 - **发新版**：只改 `package.json` 一行 `version`（每段 0-99），推送 main 即自动构建 APK 并按 `v<version>` 建 Release
 - **包名**：`com.recipemaster.app`
 
