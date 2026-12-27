@@ -1,4 +1,4 @@
-name: Build 配方大师 Android APK (v2.0.4)
+name: Build 配方大师 Android APK (v2.0.5)
 
 on:
   push:
@@ -35,10 +35,10 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Set App Name (配方大师) & Version (2.0.4)
+      - name: Set App Name (配方大师) & Version (2.0.5)
         run: |
-          sed -i 's/versionCode [0-9]*/versionCode 5/' android/app/build.gradle
-          sed -i 's/versionName "[^"]*"/versionName "2.0.4"/' android/app/build.gradle
+          sed -i 's/versionCode [0-9]*/versionCode 6/' android/app/build.gradle
+          sed -i 's/versionName "[^"]*"/versionName "2.0.5"/' android/app/build.gradle
           cat > android/app/src/main/res/values/strings.xml << 'EOF'
           <?xml version='1.0' encoding='utf-8'?>
           <resources>
@@ -248,9 +248,9 @@ jobs:
       - name: Publish APK directly to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.4
-          name: 配方大师 (v2.0.4)
-          body: 配方大师 v2.0.4：目录卡片精简与收紧、预设恢复原始配方、营养成分表版式与统一时间线排序。
+          tag_name: v2.0.5
+          name: 配方大师 (v2.0.5)
+          body: 配方大师 v2.0.5：素材库新增「创建食材 / 创建原料」自定义食材入库（可长期保存、支持备份合并与删除）；移除无实操价值的「打水率」指标（与上浆打水口径不符）；页头不再显示版本号。
           files: android/app/build/outputs/apk/debug/配方大师.apk
           overwrite: true
 
