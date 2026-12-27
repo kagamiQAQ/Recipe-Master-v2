@@ -245,7 +245,7 @@ const CN_PRESETS: CnRecipe[] = [{"id": "chickenball", "name": "鸡胸肉丸", "t
 const CN_SUBST: Record<string, string[]> = {"chickenbreast": ["chickenleg", "porklean", "fishmeat", "shrimp", "tofu"], "chickenleg": ["chickenbreast", "porklean", "beeflean"], "porklean": ["chickenbreast", "beeflean", "porkbelly", "fishmeat"], "porkbelly": ["porklean", "porkfat", "chickenleg"], "beeflean": ["porklean", "chickenbreast"], "porkfat": ["porkbelly", "oil", "lard"], "fishmeat": ["chickenbreast", "shrimp", "porklean"], "shrimp": ["fishmeat", "chickenbreast"], "tofu": ["chickenbreast", "fishmeat"], "egg": ["eggwhite", "milk", "yolk"], "eggwhite": ["egg", "milk"], "yolk": ["egg"], "milk": ["water", "stock"], "cornstarch": ["potatostarch", "tapioca", "wheatflour", "riceflour"], "potatostarch": ["cornstarch", "tapioca", "wheatflour"], "tapioca": ["cornstarch", "potatostarch"], "wheatflour": ["cornstarch", "riceflour", "breadcrumb"], "riceflour": ["wheatflour", "cornstarch"], "breadcrumb": ["wheatflour", "cornstarch"], "salt": ["lightsoy", "msg", "chickenbouillon"], "lightsoy": ["salt", "darksoy", "oyster"], "darksoy": ["lightsoy", "oyster"], "oyster": ["lightsoy", "darksoy"], "sugar": ["allulose", "allulose45", "erythritol", "honey"], "honey": ["sugar", "allulose"], "allulose": ["sugar", "allulose45", "erythritol"], "allulose45": ["sugar", "allulose", "erythritol"], "erythritol": ["sugar", "allulose"], "msg": ["chickenbouillon", "salt"], "chickenbouillon": ["msg", "salt"], "ice": ["water", "stock"], "water": ["ice", "stock", "milk"], "stock": ["water", "ice"], "porkloin": ["porklean", "chickenbreast", "beeflean"], "rapeseedoil": ["oil", "lard", "butter"], "oil": ["lard", "butter", "sesameoil"], "lard": ["oil", "butter"], "butter": ["oil", "lard"], "sesameoil": ["oil"], "whitepepper": ["blackpepper"], "blackpepper": ["whitepepper"], "soda": []};
 const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 884.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}};
 const TOAST_CAT_ORDER: string[] = ["粉类", "液体", "糖与甜味", "油脂", "盐与酵母", "种面"];
-const TOAST_PRESETS: ToastRecipe[] = [{"id": "straight", "name": "直接法白吐司", "cat": "direct", "tag": "直接法", "desc": "基础高筋白吐司，操作简单", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 500.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 320.0, "note": ""}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 9.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 30.0, "note": ""}], "prefs": []}, {"id": "sticky", "name": "糯米汤种炼乳吐司", "cat": "tang", "tag": "汤种", "desc": "糯米汤种 + 炼乳，软糯保湿", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 490.0, "note": ""}, {"key": "glutflour", "name": "糯米粉", "cat": "粉类", "g": 50.0, "note": "主面另加"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 110.0, "note": "先加一部分，预留后加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 24.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "主面 7g + 汤种内 1g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 40.0, "note": "室温软化"}], "prefs": [{"kind": "tang", "name": "糯米汤种", "flourKey": "glutflour", "liquidKey": "milk", "yeastKey": "", "pct": 8.4746, "hydro": 6}]}, {"id": "doublePref", "name": "烫种波兰种双种面吐司", "cat": "double", "tag": "双种面", "desc": "烫种 10% + 波兰种 20%", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 350.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 80.0, "note": "主面用，预留 10g 后加"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 60.0, "note": "后加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 15.0, "note": "增湿防老化"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 9.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 35.0, "note": "室温软化，后油法"}], "prefs": [{"kind": "yudane", "name": "烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 10, "hydro": 2}, {"kind": "pool", "name": "波兰种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 20, "hydro": 1}]}, {"id": "waterWave", "name": "水波吐司（凯萨琳烫种）", "cat": "tang", "tag": "烫种", "desc": "烫种 20%，含水约 90%", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 200.0, "note": "主面部分"}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 10.0, "note": "增香上色"}, {"key": "water", "name": "水", "cat": "液体", "g": 175.0, "note": "预留 20g 分次加（含烫种共 225g）"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 15.0, "note": "主面用，烫种里另有 5g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 15.0, "note": "后油法，软化分次加"}], "prefs": [{"kind": "yudane", "name": "凯萨琳烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 20, "hydro": 1, "extras": [{"key": "sugar", "g": 5}, {"key": "salt", "g": 4}]}]}, {"id": "ginza", "name": "银座牛奶汤种生吐司（烤箱外的守望者）", "cat": "tang", "tag": "汤种", "desc": "全奶汤种 + 蜂蜜炼乳淡奶油", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 230.0, "note": ""}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 90.0, "note": "冷藏后加"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 25.0, "note": "冷藏"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 25.0, "note": ""}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 15.0, "note": "银座风格用蜂蜜"}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 10.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，分次加"}], "prefs": [{"kind": "tang", "name": "牛奶汤种", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "", "pct": 8, "hydro": 5}]}, {"id": "linyuwei", "name": "林育玮绸缎质感生吐司", "cat": "direct", "tag": "直接法", "desc": "淡奶油 + 黄油，轻盈微甜", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 500.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 280.0, "note": "冰水"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 100.0, "note": "冷藏/冰茬"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 25.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.5, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.3, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 45.0, "note": "后油法，软化后加"}], "prefs": []}, {"id": "nuomi", "name": "糯米汤种吐司（450g单盒）", "cat": "tang", "tag": "汤种", "desc": "糯米粉 28g 汤种，强保水", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 250.0, "note": ""}, {"key": "glutflour", "name": "糯米粉", "cat": "粉类", "g": 25.0, "note": "主面另加；支链淀粉高，强保水黏糯"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 30.0, "note": ""}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 28.0, "note": "常温"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 83.0, "note": "预留 20g 后加；高湿天分次加"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 2.5, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 4.0, "note": "主面团；汤种内另有 0.5g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 17.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "糯米汤种（前一晚）", "flourKey": "glutflour", "liquidKey": "milk", "yeastKey": "", "pct": 9.24, "hydro": 5.43, "lockF": true, "fg": 28, "lockL": true, "lg": 152, "lockY": true, "yg": 0, "extras": [{"key": "salt", "g": 0.5}]}]}, {"id": "wukeji", "name": "中种 + 汤种吴克己双种面吐司", "cat": "double", "tag": "双种面", "desc": "冷藏中种 318g + 汤种 20g", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 212.0, "note": ""}, {"key": "water", "name": "冰水", "cat": "液体", "g": 100.0, "note": "主面用，冰水"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 60.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 27.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "主面团；中种内另有 1g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 1.1, "note": "≈鲜酵母 3.3g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 27.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "biga", "name": "中种面团", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 57.82, "hydro": 0.57, "lockF": true, "fg": 318, "lockL": true, "lg": 180, "lockY": true, "yg": 3, "extras": [{"key": "salt", "g": 1}]}, {"kind": "tang", "name": "汤种面团", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 3.64, "hydro": 5, "lockF": true, "fg": 20, "lockL": true, "lg": 100, "lockY": true, "yg": 0}]}, {"id": "dacong", "name": "100%温泉汤种吐司（面包大聪）", "cat": "tang", "tag": "100%汤种", "desc": "60~65℃ 温泉糊化，超软拉丝", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 30.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 10.0, "note": "雀巢鹰唛白罐"}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 10.0, "note": "完达山全脂"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 40.0, "note": "冷藏"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 10.0, "note": "常温"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "温泉汤种（前一晚）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 89.29, "hydro": 0.56, "lockF": true, "fg": 250, "lockL": true, "lg": 140, "lockY": true, "yg": 0, "extras": [{"key": "sugar", "g": 25}, {"key": "salt", "g": 1}]}]}, {"id": "juhao", "name": "句号：棉花汤种生吐司", "cat": "tang", "tag": "汤种", "desc": "牛奶汤种，约 100% 超高水", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 400.0, "note": ""}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.0, "note": ""}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 96.0, "note": "冷藏"}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 16.0, "note": ""}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 16.0, "note": "完达山全脂"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 180.0, "note": "冷藏"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.3, "note": ""}, {"key": "butter", "name": "发酵黄油", "cat": "油脂", "g": 45.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "棉花汤种（前一晚）", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "", "pct": 11.11, "hydro": 5.4, "lockF": true, "fg": 50, "lockL": true, "lg": 270, "lockY": true, "yg": 0}]}, {"id": "leno", "name": "LENO 95%复刻神户人生吐司", "cat": "double", "tag": "双种面", "desc": "冷藏中种 + 粘米粉烫种", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 212.0, "note": "主面部分"}, {"key": "water", "name": "水", "cat": "液体", "g": 150.0, "note": "按面粉吸水性增减，预留分次加"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 27.0, "note": "冷藏"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "honey", "name": "洋槐花蜜", "cat": "糖与甜味", "g": 30.0, "note": "按蜂蜜口径：含水20%/碳水80%"}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 27.0, "note": "北海道炼乳，罐身参数未明，暂按雀巢鹰唛口径：含水26%/脂8.0%/碳水56.5%"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 35.0, "note": "后油法，软化后加"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 4.0, "note": "主面团；中种 2g + 烫种 3g 另计"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 1.0, "note": "主面；中种另加 2.7g；高糖方建议耐高糖干酵母"}], "prefs": [{"kind": "biga", "name": "冷藏中种（前一晚）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 53.9, "hydro": 0.566, "lockF": true, "fg": 318, "lockL": true, "lg": 180, "lockY": true, "yg": 2.7, "extras": [{"key": "salt", "g": 2}]}, {"kind": "yudane", "name": "粘米粉烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 10.17, "hydro": 2.67, "lockF": true, "fg": 30, "lockL": true, "lg": 80, "lockY": true, "yg": 0, "extras": [{"key": "riceflour", "g": 30, "unverified": {"src": "USDA Rice flour / 日本食品成分库 米粉 / 法国 Ciqual 米粉均值", "na": "5~15mg", "remark": "非面筋粉（无麸质），持气性弱于高筋粉，占总粉比例不宜过高；糊化后黏糯，属隐性吸水材料。"}}, {"key": "sugar", "g": 3}, {"key": "salt", "g": 3}]}]}, {"id": "ricepremix", "name": "大米预拌粉吐司", "cat": "direct", "tag": "直接法", "desc": "大米预拌粉与高筋粉 1:1", "boxes": 2, "items": [{"key": "ricepremix", "name": "大米预拌粉", "cat": "粉类", "g": 250.0, "note": "面包专用米预拌粉，含谷朊蛋白"}, {"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 250.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 300.0, "note": "按面粉吸水性增减，预留分次加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温；一颗约 50g"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 6.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 60.0, "note": "后油法，软化后加"}], "prefs": []}, {"id": "even", "name": "even波兰种汤种95%含水量吐司", "cat": "double", "tag": "双种面", "desc": "汤种 20g + 波兰种 100g", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 400.0, "note": "原方500g已扣波兰种100g；总粉520g（含汤种20g）"}, {"key": "water", "name": "水", "cat": "液体", "g": 280.0, "note": "原方320g-波兰种100g；含后加水60g，高湿天预留约13g分次补"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 35.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 30.0, "note": "雀巢鹰唛白罐：含水26%/脂8.0%/碳水56.5%"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 30.0, "note": "后油法，软化至手指可轻松按下"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "标准下沿；建议补到10~11g（1.8~2.0%）"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.0, "note": ""}], "prefs": [{"kind": "tang", "name": "汤种（冷藏2h以上）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 3.85, "hydro": 5, "lockF": true, "fg": 20, "lockL": true, "lg": 100, "lockY": true, "yg": 0}, {"kind": "pool", "name": "波兰种（发至两倍大）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 19.23, "hydro": 1, "lockF": true, "fg": 100, "lockL": true, "lg": 100, "lockY": true, "yg": 1}]}, {"id": "hokkaido511", "name": "100%中种北海道吐司（啊呜511）", "cat": "biga", "tag": "100%中种", "desc": "全粉冷藏中种，奶香浓郁", "boxes": 2, "items": [{"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 30.0, "note": "完达山全脂"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 75.0, "note": "主面用；中种内另有 15g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，软化后加"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 2.0, "note": "主面；中种另有 3g；高糖方建议耐高糖干酵母"}, {"key": "white", "name": "蛋白", "cat": "液体", "g": 40.0, "note": "主面用；中种另有 35g"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 25.0, "note": "可预留调整；中种另有 200g"}], "prefs": [{"kind": "biga", "name": "中种面团（冷藏12h以上）", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "yeastDry", "pct": 100, "hydro": 0.75, "lockF": true, "fg": 500, "lockL": true, "lg": 200, "lockY": true, "yg": 3, "extras": [{"key": "cream", "g": 140}, {"key": "white", "g": 35}, {"key": "sugar", "g": 15}]}]}];
+const TOAST_PRESETS: ToastRecipe[] = [{"id": "straight", "name": "直接法白吐司", "cat": "direct", "tag": "直接法", "desc": "基础高筋白吐司，操作简单", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 500.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 320.0, "note": ""}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 9.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 30.0, "note": ""}], "prefs": []}, {"id": "sticky", "name": "糯米汤种炼乳吐司", "cat": "tang", "tag": "汤种", "desc": "糯米汤种 + 炼乳，软糯保湿", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 490.0, "note": ""}, {"key": "glutflour", "name": "糯米粉", "cat": "粉类", "g": 50.0, "note": "主面另加"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 110.0, "note": "先加一部分，预留后加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 24.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "主面 7g + 汤种内 1g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 40.0, "note": "室温软化"}], "prefs": [{"kind": "tang", "name": "糯米汤种", "flourKey": "glutflour", "liquidKey": "milk", "yeastKey": "", "pct": 8.4746, "hydro": 6}]}, {"id": "doublePref", "name": "烫种波兰种双种面吐司", "cat": "double", "tag": "双种面", "desc": "烫种 10% + 波兰种 20%", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 350.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 80.0, "note": "主面用，预留 10g 后加"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 60.0, "note": "后加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 15.0, "note": "增湿防老化"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 9.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 35.0, "note": "室温软化，后油法"}], "prefs": [{"kind": "yudane", "name": "烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 10, "hydro": 2}, {"kind": "pool", "name": "波兰种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 20, "hydro": 1}]}, {"id": "waterWave", "name": "水波吐司", "cat": "tang", "tag": "烫种", "desc": "烫种 20%，含水约 90%", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 200.0, "note": "主面部分"}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 10.0, "note": "增香上色"}, {"key": "water", "name": "水", "cat": "液体", "g": 175.0, "note": "预留 20g 分次加（含烫种共 225g）"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 15.0, "note": "主面用，烫种里另有 5g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 15.0, "note": "后油法，软化分次加"}], "prefs": [{"kind": "yudane", "name": "烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 20, "hydro": 1, "extras": [{"key": "sugar", "g": 5}, {"key": "salt", "g": 4}]}]}, {"id": "ginza", "name": "银座牛奶汤种生吐司（烤箱外的守望者）", "cat": "tang", "tag": "汤种", "desc": "全奶汤种 + 蜂蜜炼乳淡奶油", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 230.0, "note": ""}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 90.0, "note": "冷藏后加"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 25.0, "note": "冷藏"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 25.0, "note": ""}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 15.0, "note": "银座风格用蜂蜜"}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 10.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，分次加"}], "prefs": [{"kind": "tang", "name": "牛奶汤种", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "", "pct": 8, "hydro": 5}]}, {"id": "linyuwei", "name": "林育玮绸缎质感生吐司", "cat": "direct", "tag": "直接法", "desc": "淡奶油 + 黄油，轻盈微甜", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 500.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 280.0, "note": "冰水"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 100.0, "note": "冷藏/冰茬"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 25.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.5, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 5.3, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 45.0, "note": "后油法，软化后加"}], "prefs": []}, {"id": "nuomi", "name": "糯米汤种吐司（450g单盒）", "cat": "tang", "tag": "汤种", "desc": "糯米粉 28g 汤种，强保水", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 250.0, "note": ""}, {"key": "glutflour", "name": "糯米粉", "cat": "粉类", "g": 25.0, "note": "主面另加；支链淀粉高，强保水黏糯"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 30.0, "note": ""}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 28.0, "note": "常温"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 83.0, "note": "预留 20g 后加；高湿天分次加"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 2.5, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 4.0, "note": "主面团；汤种内另有 0.5g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 17.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "糯米汤种（前一晚）", "flourKey": "glutflour", "liquidKey": "milk", "yeastKey": "", "pct": 9.24, "hydro": 5.43, "lockF": true, "fg": 28, "lockL": true, "lg": 152, "lockY": true, "yg": 0, "extras": [{"key": "salt", "g": 0.5}]}]}, {"id": "wukeji", "name": "中种 + 汤种吴克己双种面吐司", "cat": "double", "tag": "双种面", "desc": "冷藏中种 318g + 汤种 20g", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 212.0, "note": ""}, {"key": "water", "name": "冰水", "cat": "液体", "g": 100.0, "note": "主面用，冰水"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 60.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 27.0, "note": "雀巢鹰唛白罐"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "主面团；中种内另有 1g"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 1.1, "note": "≈鲜酵母 3.3g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 27.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "biga", "name": "中种面团", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 57.82, "hydro": 0.57, "lockF": true, "fg": 318, "lockL": true, "lg": 180, "lockY": true, "yg": 3, "extras": [{"key": "salt", "g": 1}]}, {"kind": "tang", "name": "汤种面团", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 3.64, "hydro": 5, "lockF": true, "fg": 20, "lockL": true, "lg": 100, "lockY": true, "yg": 0}]}, {"id": "dacong", "name": "100%温泉汤种吐司（面包大聪）", "cat": "tang", "tag": "100%汤种", "desc": "60~65℃ 温泉糊化，超软拉丝", "boxes": 1, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 30.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 10.0, "note": "雀巢鹰唛白罐"}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 10.0, "note": "完达山全脂"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 40.0, "note": "冷藏"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 10.0, "note": "常温"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "温泉汤种（前一晚）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 89.29, "hydro": 0.56, "lockF": true, "fg": 250, "lockL": true, "lg": 140, "lockY": true, "yg": 0, "extras": [{"key": "sugar", "g": 25}, {"key": "salt", "g": 1}]}]}, {"id": "juhao", "name": "句号：棉花汤种生吐司", "cat": "tang", "tag": "汤种", "desc": "牛奶汤种，约 100% 超高水", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 400.0, "note": ""}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 40.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.0, "note": ""}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 96.0, "note": "冷藏"}, {"key": "honey", "name": "蜂蜜", "cat": "糖与甜味", "g": 16.0, "note": ""}, {"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 16.0, "note": "完达山全脂"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 180.0, "note": "冷藏"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.3, "note": ""}, {"key": "butter", "name": "发酵黄油", "cat": "油脂", "g": 45.0, "note": "后油法，软化后加"}], "prefs": [{"kind": "tang", "name": "棉花汤种（前一晚）", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "", "pct": 11.11, "hydro": 5.4, "lockF": true, "fg": 50, "lockL": true, "lg": 270, "lockY": true, "yg": 0}]}, {"id": "leno", "name": "LENO 95%复刻神户人生吐司", "cat": "double", "tag": "双种面", "desc": "冷藏中种 + 粘米粉烫种", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 212.0, "note": "主面部分"}, {"key": "water", "name": "水", "cat": "液体", "g": 150.0, "note": "按面粉吸水性增减，预留分次加"}, {"key": "cream", "name": "淡奶油", "cat": "液体", "g": 27.0, "note": "冷藏"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "honey", "name": "洋槐花蜜", "cat": "糖与甜味", "g": 30.0, "note": "按蜂蜜口径：含水20%/碳水80%"}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 27.0, "note": "北海道炼乳，罐身参数未明，暂按雀巢鹰唛口径：含水26%/脂8.0%/碳水56.5%"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 35.0, "note": "后油法，软化后加"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 4.0, "note": "主面团；中种 2g + 烫种 3g 另计"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 1.0, "note": "主面；中种另加 2.7g；高糖方建议耐高糖干酵母"}], "prefs": [{"kind": "biga", "name": "冷藏中种（前一晚）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 53.9, "hydro": 0.566, "lockF": true, "fg": 318, "lockL": true, "lg": 180, "lockY": true, "yg": 2.7, "extras": [{"key": "salt", "g": 2}]}, {"kind": "yudane", "name": "粘米粉烫种", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 10.17, "hydro": 2.67, "lockF": true, "fg": 30, "lockL": true, "lg": 80, "lockY": true, "yg": 0, "extras": [{"key": "riceflour", "g": 30, "unverified": {"src": "USDA Rice flour / 日本食品成分库 米粉 / 法国 Ciqual 米粉均值", "na": "5~15mg", "remark": "非面筋粉（无麸质），持气性弱于高筋粉，占总粉比例不宜过高；糊化后黏糯，属隐性吸水材料。"}}, {"key": "sugar", "g": 3}, {"key": "salt", "g": 3}]}]}, {"id": "ricepremix", "name": "大米预拌粉吐司", "cat": "direct", "tag": "直接法", "desc": "大米预拌粉与高筋粉 1:1", "boxes": 2, "items": [{"key": "ricepremix", "name": "大米预拌粉", "cat": "粉类", "g": 250.0, "note": "面包专用米预拌粉，含谷朊蛋白"}, {"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 250.0, "note": ""}, {"key": "water", "name": "水", "cat": "液体", "g": 300.0, "note": "按面粉吸水性增减，预留分次加"}, {"key": "egg", "name": "全蛋液", "cat": "液体", "g": 50.0, "note": "常温；一颗约 50g"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 50.0, "note": ""}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 3.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 6.0, "note": ""}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 60.0, "note": "后油法，软化后加"}], "prefs": []}, {"id": "even", "name": "even波兰种汤种95%含水量吐司", "cat": "double", "tag": "双种面", "desc": "汤种 20g + 波兰种 100g", "boxes": 2, "items": [{"key": "breadflour", "name": "高筋面粉", "cat": "粉类", "g": 400.0, "note": "原方500g已扣波兰种100g；总粉520g（含汤种20g）"}, {"key": "water", "name": "水", "cat": "液体", "g": 280.0, "note": "原方320g-波兰种100g；含后加水60g，高湿天预留约13g分次补"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 35.0, "note": ""}, {"key": "lianru", "name": "炼乳", "cat": "糖与甜味", "g": 30.0, "note": "雀巢鹰唛白罐：含水26%/脂8.0%/碳水56.5%"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 30.0, "note": "后油法，软化至手指可轻松按下"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 8.0, "note": "标准下沿；建议补到10~11g（1.8~2.0%）"}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 4.0, "note": ""}], "prefs": [{"kind": "tang", "name": "汤种（冷藏2h以上）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "", "pct": 3.85, "hydro": 5, "lockF": true, "fg": 20, "lockL": true, "lg": 100, "lockY": true, "yg": 0}, {"kind": "pool", "name": "波兰种（发至两倍大）", "flourKey": "breadflour", "liquidKey": "water", "yeastKey": "yeastDry", "pct": 19.23, "hydro": 1, "lockF": true, "fg": 100, "lockL": true, "lg": 100, "lockY": true, "yg": 1}]}, {"id": "hokkaido511", "name": "100%中种北海道吐司（啊呜511）", "cat": "biga", "tag": "100%中种", "desc": "全粉冷藏中种，奶香浓郁", "boxes": 2, "items": [{"key": "milkpowder", "name": "全脂奶粉", "cat": "粉类", "g": 30.0, "note": "完达山全脂"}, {"key": "sugar", "name": "细砂糖", "cat": "糖与甜味", "g": 75.0, "note": "主面用；中种内另有 15g"}, {"key": "butter", "name": "黄油", "cat": "油脂", "g": 20.0, "note": "后油法，软化后加"}, {"key": "salt", "name": "盐", "cat": "盐与酵母", "g": 7.0, "note": ""}, {"key": "yeastDry", "name": "干酵母", "cat": "盐与酵母", "g": 2.0, "note": "主面；中种另有 3g；高糖方建议耐高糖干酵母"}, {"key": "white", "name": "蛋白", "cat": "液体", "g": 40.0, "note": "主面用；中种另有 35g"}, {"key": "milk", "name": "牛奶", "cat": "液体", "g": 25.0, "note": "可预留调整；中种另有 200g"}], "prefs": [{"kind": "biga", "name": "中种面团（冷藏12h以上）", "flourKey": "breadflour", "liquidKey": "milk", "yeastKey": "yeastDry", "pct": 100, "hydro": 0.75, "lockF": true, "fg": 500, "lockL": true, "lg": 200, "lockY": true, "yg": 3, "extras": [{"key": "cream", "g": 140}, {"key": "white", "g": 35}, {"key": "sugar", "g": 15}]}]}];
 const TOAST_SUBST: Record<string, string[]> = {"milk": ["water", "milkpowder", "cream", "coconutmilk", "egg"], "water": ["milk", "cream", "coconutmilk", "egg"], "cream": ["milk", "butter", "coconutmilk", "coconutoil"], "coconutmilk": ["milk", "cream", "water"], "milkpowder": ["milk"], "egg": ["yolk", "white", "milk", "cream"], "yolk": ["egg", "cream"], "white": ["egg", "water"], "lianru": ["honey", "sugar", "maltose", "milkpowder"], "honey": ["lianru", "sugar", "maltose"], "sugar": ["honey", "lianru", "icingsugar", "maltose", "erythritol", "allulose", "allulose45"], "allulose": ["sugar", "allulose45", "erythritol"], "allulose45": ["sugar", "allulose"], "icingsugar": ["sugar", "honey"], "maltose": ["honey", "lianru", "sugar"], "erythritol": ["sugar", "honey"], "butter": ["oil", "coconutoil", "cream"], "oil": ["butter", "coconutoil"], "coconutoil": ["butter", "oil"], "breadflour": ["cakeflour", "wholewheat", "glutflour", "riceflour", "ricepremix"], "cakeflour": ["breadflour", "wholewheat"], "wholewheat": ["breadflour", "cakeflour"], "glutflour": ["breadflour", "cakeflour", "riceflour"], "riceflour": ["breadflour", "cakeflour", "glutflour"], "ricepremix": ["breadflour", "cakeflour", "riceflour"], "yeastFresh": ["yeastDry"], "yeastDry": ["yeastFresh"], "salt": []};
 const TOAST_KIND_LABEL: Record<string, string> = {"tang": "汤种", "yudane": "烫种", "pool": "波兰种", "biga": "中种", "custom": "自定义种面"};
 
@@ -913,6 +913,25 @@ export default function App() {
   const [hud, setHud] = useState<SlideHud | null>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [cnUndoStack, setCnUndoStack] = useState<CnUndoSnap[]>([]);
+  const [showFloatingUndo, setShowFloatingUndo] = useState<boolean>(false);
+  const undoHideTimerRef = useRef<number | null>(null);
+  const revealFloatingUndo = useCallback(() => {
+    setShowFloatingUndo(true);
+    if (undoHideTimerRef.current !== null) {
+      window.clearTimeout(undoHideTimerRef.current);
+    }
+    undoHideTimerRef.current = window.setTimeout(() => {
+      setShowFloatingUndo(false);
+      undoHideTimerRef.current = null;
+    }, 3500);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (undoHideTimerRef.current !== null) {
+        window.clearTimeout(undoHideTimerRef.current);
+      }
+    };
+  }, []);
   const cnDragBaseRef = useRef<{
     items: CnRecipeItem[];
     cookedW: number;
@@ -1006,6 +1025,8 @@ export default function App() {
   const [toastItems, setToastItems] = useState<ToastRecipeItem[]>(TOAST_PRESETS[0]?.items || []);
   const [toastPrefs, setToastPrefs] = useState<ToastPref[]>(() => cloneToastPrefs(TOAST_PRESETS[0]?.prefs || []));
   const [editingPrefIdx, setEditingPrefIdx] = useState<number | null>(null);
+  const [renamingPrefIdx, setRenamingPrefIdx] = useState<number | null>(null);
+  const [renamingPrefVal, setRenamingPrefVal] = useState<string>('');
   const [toastBoxes, setToastBoxes] = useState<number>(2);
   const [toastNote, setToastNote] = useState<string>(TOAST_PRESETS[0]?.desc || '');
   const [isEditingToastNote, setIsEditingToastNote] = useState<boolean>(false);
@@ -1272,9 +1293,10 @@ export default function App() {
       const sig = JSON.stringify([cnCookedW, cnItems]);
       if (prev.length && prev[prev.length - 1].sig === sig) return prev;
       const next = [...prev, { label, sig, items: cnItems.map((it) => ({ ...it })), cookedW: cnCookedW }];
+      revealFloatingUndo();
       return next.length > 30 ? next.slice(next.length - 30) : next;
     });
-  }, [cnItems, cnCookedW]);
+  }, [cnItems, cnCookedW, revealFloatingUndo]);
 
   const pushToastUndo = useCallback((label: string) => {
     toastDragBaseRef.current = null;
@@ -1282,9 +1304,10 @@ export default function App() {
       const sig = JSON.stringify([toastBakedW, toastItems, toastPrefs]);
       if (prev.length && prev[prev.length - 1].sig === sig) return prev;
       const next = [...prev, { label, sig, items: toastItems.map((it) => ({ ...it })), prefs: cloneToastPrefs(toastPrefs), bakedW: toastBakedW }];
+      revealFloatingUndo();
       return next.length > 30 ? next.slice(next.length - 30) : next;
     });
-  }, [toastItems, toastPrefs, toastBakedW]);
+  }, [toastItems, toastPrefs, toastBakedW, revealFloatingUndo]);
 
   const performUndo = () => {
     if (mode === 'cn') {
@@ -1294,7 +1317,10 @@ export default function App() {
         setCnItems(snap.items);
         setCnCookedW(snap.cookedW);
         showToast(`已撤销：${snap.label}`);
-        return prev.slice(0, -1);
+        const next = prev.slice(0, -1);
+        if (next.length > 0) revealFloatingUndo();
+        else setShowFloatingUndo(false);
+        return next;
       });
     } else {
       setToastUndoStack((prev) => {
@@ -1304,7 +1330,10 @@ export default function App() {
         if (snap.prefs) setToastPrefs(cloneToastPrefs(snap.prefs));
         setToastBakedW(snap.bakedW);
         showToast(`已撤销：${snap.label}`);
-        return prev.slice(0, -1);
+        const next = prev.slice(0, -1);
+        if (next.length > 0) revealFloatingUndo();
+        else setShowFloatingUndo(false);
+        return next;
       });
     }
   };
@@ -1962,12 +1991,66 @@ export default function App() {
 
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Track per-item modification timestamps (Last-Write-Wins merge across phone & web)
+  const [metaUpdatedAt, setMetaUpdatedAt] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem('rm_updated_at');
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const prevSyncSnapRef = useRef<Record<string, string> | null>(null);
+  const suppressMetaTrackRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('rm_updated_at', JSON.stringify(metaUpdatedAt));
+    } catch {}
+  }, [metaUpdatedAt]);
+
+  useEffect(() => {
+    const snap: Record<string, string> = {};
+    cnCustom.forEach((r) => { snap[`cnCustom:${r.id}`] = JSON.stringify(r); });
+    toastCustom.forEach((r) => { snap[`toastCustom:${r.id}`] = JSON.stringify(r); });
+    Object.entries(cnOverrides).forEach(([k, v]) => { snap[`cnOvr:${k}`] = JSON.stringify(v); });
+    Object.entries(toastOverrides).forEach(([k, v]) => { snap[`toastOvr:${k}`] = JSON.stringify(v); });
+    Object.entries(cnPresetEdits).forEach(([k, v]) => { snap[`cnPreset:${k}`] = JSON.stringify(v); });
+    Object.entries(toastPresetEdits).forEach(([k, v]) => { snap[`toastPreset:${k}`] = JSON.stringify(v); });
+    if (tempCnDraft) snap.tempCnDraft = JSON.stringify(tempCnDraft);
+    if (tempToastDraft) snap.tempToastDraft = JSON.stringify(tempToastDraft);
+
+    if (prevSyncSnapRef.current === null || suppressMetaTrackRef.current) {
+      prevSyncSnapRef.current = snap;
+      suppressMetaTrackRef.current = false;
+      return;
+    }
+
+    const prev = prevSyncSnapRef.current;
+    const now = Date.now();
+    const changed: string[] = [];
+    const allKeys = new Set([...Object.keys(prev), ...Object.keys(snap)]);
+    allKeys.forEach((k) => {
+      if (prev[k] !== snap[k]) changed.push(k);
+    });
+    prevSyncSnapRef.current = snap;
+
+    if (changed.length > 0) {
+      setMetaUpdatedAt((old) => {
+        const next = { ...old };
+        changed.forEach((k) => { next[k] = now; });
+        return next;
+      });
+    }
+  }, [cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, tempCnDraft, tempToastDraft]);
+
   const exportJsonStr = useMemo(
     () =>
       JSON.stringify(
         {
-          version: '2.0.1',
+          version: '2.0.2',
           exportedAt: new Date().toISOString(),
+          metaUpdatedAt,
           cnCustom,
           toastCustom,
           cnOverrides,
@@ -1980,24 +2063,92 @@ export default function App() {
         null,
         2
       ),
-    [cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, tempCnDraft, tempToastDraft]
+    [metaUpdatedAt, cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, tempCnDraft, tempToastDraft]
   );
 
+  // Merge imported backup with local data using Last-Write-Wins (later modification timestamp wins)
   const applyBackupObject = (parsed: Record<string, unknown>) => {
-    if (Array.isArray(parsed.cnCustom)) setCnCustom(parsed.cnCustom as CnRecipe[]);
-    if (Array.isArray(parsed.toastCustom)) setToastCustom(parsed.toastCustom as ToastRecipe[]);
-    if (parsed.cnOverrides && typeof parsed.cnOverrides === 'object') setCnOverrides(parsed.cnOverrides as Record<string, IngOverride>);
-    if (parsed.toastOverrides && typeof parsed.toastOverrides === 'object') setToastOverrides(parsed.toastOverrides as Record<string, IngOverride>);
-    if (parsed.cnPresetEdits && typeof parsed.cnPresetEdits === 'object') setCnPresetEdits(parsed.cnPresetEdits as Record<string, CnRecipe>);
-    if (parsed.toastPresetEdits && typeof parsed.toastPresetEdits === 'object') setToastPresetEdits(parsed.toastPresetEdits as Record<string, ToastRecipe>);
+    const incomingMeta =
+      parsed.metaUpdatedAt && typeof parsed.metaUpdatedAt === 'object'
+        ? (parsed.metaUpdatedAt as Record<string, number>)
+        : {};
+    const fallbackIncomingTs =
+      typeof parsed.exportedAt === 'string' ? Date.parse(parsed.exportedAt) || 0 : 0;
+
+    const getLocalTs = (key: string) => Number(metaUpdatedAt[key] || 0);
+    const getIncomingTs = (key: string) => Number(incomingMeta[key] ?? fallbackIncomingTs ?? 0);
+
+    const nextMeta: Record<string, number> = { ...metaUpdatedAt };
+    let updatedCount = 0;
+
+    const mergeById = <T extends { id: string }>(prefix: string, localArr: T[], incArr: T[]): T[] => {
+      const map = new Map<string, T>();
+      localArr.forEach((item) => map.set(item.id, item));
+      incArr.forEach((item) => {
+        const mk = `${prefix}:${item.id}`;
+        const incTs = getIncomingTs(mk);
+        if (!map.has(item.id) || incTs >= getLocalTs(mk)) {
+          map.set(item.id, item);
+          nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
+          updatedCount++;
+        }
+      });
+      return Array.from(map.values());
+    };
+
+    const mergeRecord = <T,>(prefix: string, localRec: Record<string, T>, incRec: Record<string, T>): Record<string, T> => {
+      const out: Record<string, T> = { ...localRec };
+      Object.entries(incRec).forEach(([k, v]) => {
+        const mk = `${prefix}:${k}`;
+        const incTs = getIncomingTs(mk);
+        if (!(k in out) || incTs >= getLocalTs(mk)) {
+          out[k] = v;
+          nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
+          updatedCount++;
+        }
+      });
+      return out;
+    };
+
+    suppressMetaTrackRef.current = true;
+    if (Array.isArray(parsed.cnCustom)) {
+      setCnCustom(mergeById('cnCustom', cnCustom, parsed.cnCustom as CnRecipe[]));
+    }
+    if (Array.isArray(parsed.toastCustom)) {
+      setToastCustom(mergeById('toastCustom', toastCustom, parsed.toastCustom as ToastRecipe[]));
+    }
+    if (parsed.cnOverrides && typeof parsed.cnOverrides === 'object') {
+      setCnOverrides(mergeRecord('cnOvr', cnOverrides, parsed.cnOverrides as Record<string, IngOverride>));
+    }
+    if (parsed.toastOverrides && typeof parsed.toastOverrides === 'object') {
+      setToastOverrides(mergeRecord('toastOvr', toastOverrides, parsed.toastOverrides as Record<string, IngOverride>));
+    }
+    if (parsed.cnPresetEdits && typeof parsed.cnPresetEdits === 'object') {
+      setCnPresetEdits(mergeRecord('cnPreset', cnPresetEdits, parsed.cnPresetEdits as Record<string, CnRecipe>));
+    }
+    if (parsed.toastPresetEdits && typeof parsed.toastPresetEdits === 'object') {
+      setToastPresetEdits(mergeRecord('toastPreset', toastPresetEdits, parsed.toastPresetEdits as Record<string, ToastRecipe>));
+    }
     if (parsed.tempCnDraft && typeof parsed.tempCnDraft === 'object') {
-      setTempCnDraft(parsed.tempCnDraft as typeof tempCnDraft);
-      try { localStorage.setItem('rm_temp_cn', JSON.stringify(parsed.tempCnDraft)); } catch {}
+      const incTs = getIncomingTs('tempCnDraft');
+      if (!tempCnDraft || incTs >= getLocalTs('tempCnDraft')) {
+        setTempCnDraft(parsed.tempCnDraft as typeof tempCnDraft);
+        nextMeta.tempCnDraft = Math.max(incTs, getLocalTs('tempCnDraft'));
+        updatedCount++;
+        try { localStorage.setItem('rm_temp_cn', JSON.stringify(parsed.tempCnDraft)); } catch {}
+      }
     }
     if (parsed.tempToastDraft && typeof parsed.tempToastDraft === 'object') {
-      setTempToastDraft(parsed.tempToastDraft as typeof tempToastDraft);
-      try { localStorage.setItem('rm_temp_toast', JSON.stringify(parsed.tempToastDraft)); } catch {}
+      const incTs = getIncomingTs('tempToastDraft');
+      if (!tempToastDraft || incTs >= getLocalTs('tempToastDraft')) {
+        setTempToastDraft(parsed.tempToastDraft as typeof tempToastDraft);
+        nextMeta.tempToastDraft = Math.max(incTs, getLocalTs('tempToastDraft'));
+        updatedCount++;
+        try { localStorage.setItem('rm_temp_toast', JSON.stringify(parsed.tempToastDraft)); } catch {}
+      }
     }
+    setMetaUpdatedAt(nextMeta);
+    showToast(`已按修改时间合并（更新 ${updatedCount} 项）`);
   };
 
   const handleExportBackupFile = () => {
@@ -2043,7 +2194,6 @@ export default function App() {
       try {
         const parsed = JSON.parse(String(reader.result || ''));
         applyBackupObject(parsed);
-        showToast('已从备份文件恢复全部自定义数据');
       } catch {
         showToast('备份文件格式有误，请选择有效的 JSON 备份');
       }
@@ -2265,7 +2415,7 @@ export default function App() {
               <div style={{ backgroundColor: theme.heroBg, color: theme.heroText }} className="rounded-2xl p-4 shadow-sm transition-colors duration-200">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-medium tracking-wide text-[#F4EADA]/70">
-                    {mode === 'cn' ? '配方大师 · 中餐 v2.0.1' : '配方大师 · 烘焙 v2.0.1'}
+                    {mode === 'cn' ? '配方大师 · 中餐 v2.0.2' : '配方大师 · 烘焙 v2.0.2'}
                   </span>
 
                 </div>
@@ -2711,13 +2861,48 @@ export default function App() {
                             >
                               {/* Header Row */}
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                  <span className="shrink-0 rounded bg-[#D6E4E0] px-1.5 py-0.5 text-[10px] font-bold text-[#142724]">
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                  <span className="shrink-0 rounded bg-[#FCEFC7] px-1.5 py-0.5 text-[10px] font-bold text-[#4A3410]">
                                     {TOAST_KIND_LABEL[pf.kind] || pf.kind}
                                   </span>
-                                  <span className="truncate text-xs font-bold text-[#2E2821]">
-                                    {pf.name || '未命名种面'}
-                                  </span>
+                                  {renamingPrefIdx === i ? (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={renamingPrefVal}
+                                      onChange={(e) => setRenamingPrefVal(e.target.value)}
+                                      onBlur={() => {
+                                        const trimmed = renamingPrefVal.trim();
+                                        if (trimmed && trimmed !== pf.name) {
+                                          pushToastUndo(`重命名${pf.name || '种面'}`);
+                                          updateToastPref(i, { name: trimmed });
+                                        }
+                                        setRenamingPrefIdx(null);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          (e.currentTarget as HTMLInputElement).blur();
+                                        } else if (e.key === 'Escape') {
+                                          setRenamingPrefIdx(null);
+                                        }
+                                      }}
+                                      placeholder="输入种面名称"
+                                      className="min-w-0 flex-1 rounded-md border border-[#9E6B06] bg-white px-1.5 py-0.5 text-xs font-bold text-[#2E2821] focus:outline-none"
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRenamingPrefIdx(i);
+                                        setRenamingPrefVal(pf.name || '');
+                                      }}
+                                      className="flex min-w-0 items-center gap-1 truncate text-left text-xs font-bold text-[#2E2821] hover:text-[#9E6B06] transition-colors cursor-pointer"
+                                      title="点击修改种面名称"
+                                    >
+                                      <span className="truncate">{pf.name || '未命名种面'}</span>
+                                      <Pencil className="h-3 w-3 shrink-0 text-[#7A6A58]" />
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1.5">
                                   <span className="text-[11px] font-bold text-[#9E6B06]">
@@ -4418,7 +4603,7 @@ export default function App() {
         )}
 
         {/* ---------------- FLOATING BOTTOM UNDO BUTTON ---------------- */}
-        {tab === 'recipe' && (mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0 && (
+        {tab === 'recipe' && showFloatingUndo && (mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0 && (
           <button
             type="button"
             onClick={performUndo}
