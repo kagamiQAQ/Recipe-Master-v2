@@ -62,6 +62,9 @@ type AppTab = 'recipe' | 'catalog' | 'intake' | 'body' | 'me';
 // 一级只留 5 格；「热量」是配方页的分段二级，「食材库」挂在「我的」下（二级页栈）
 type RecipeSub = 'recipe' | 'kcal';
 const TAB_ORDER: AppTab[] = ['recipe', 'catalog', 'intake', 'body', 'me'];
+// 身体页内三段：只有这一处保留左右滑动切换
+const BODY_SUB_ORDER = ['overview', 'records', 'planner'] as const;
+type BodySub = typeof BODY_SUB_ORDER[number];
 // 行内长按滑调克重时置位，滑动切页据此让位
 const SLIDE_GATE = { active: false };
 // 材料排序键：分类在食材库里的顺序 → 该分类内的库内顺序（未知项排到最后）
@@ -231,6 +234,26 @@ interface ToastRecipe {
   isCustom?: boolean;
 }
 
+// 六餐：摄入页按这 6 个框分餐记录（未标餐的旧记录按时间就近归位）
+type MealId = 'breakfast' | 'am' | 'lunch' | 'pm' | 'dinner' | 'night';
+const MEAL_ORDER: { id: MealId; label: string }[] = [
+  { id: 'breakfast', label: '早餐' },
+  { id: 'am', label: '上午加餐' },
+  { id: 'lunch', label: '午餐' },
+  { id: 'pm', label: '下午加餐' },
+  { id: 'dinner', label: '晚餐' },
+  { id: 'night', label: '夜宵' },
+];
+const mealFromTs = (ts: number): MealId => {
+  const h = new Date(ts).getHours();
+  if (h < 10) return 'breakfast';
+  if (h < 12) return 'am';
+  if (h < 15) return 'lunch';
+  if (h < 17) return 'pm';
+  if (h < 21) return 'dinner';
+  return 'night';
+};
+
 interface IntakeEntry {
   id: string;
   date: string;
@@ -254,6 +277,7 @@ interface IntakeEntry {
   dishId?: string;
   recipeId?: string;
   ingKey?: string;
+  meal?: MealId;
 }
 
 // 成品熟重库：配方页「存成品」按实测熟重算出每 100g，中餐/烘焙共用同一份
@@ -275,7 +299,73 @@ interface DishItem {
   k?: number; // 钾 mg
   mgo?: number;
   vc?: number;
+  // 由食材库「长按换分类 → 成品熟重」转来时记录来源：删掉这张成品卡就把食材放回原分类
+  fromIng?: { key: string; mode: 'cn' | 'toast'; cat: string };
 }
+
+// 成品库「手动添加 / 编辑」草稿：字段一律字符串，提交时统一转数字（0 视为未填）
+interface DishDraft {
+  id?: string;
+  createdAt?: number;
+  name: string;
+  kind: 'cn' | 'toast';
+  cookedW: string;
+  kcal: string;
+  c: string;
+  p: string;
+  f: string;
+  na: string;
+  fb: string;
+  ca: string;
+  fe: string;
+  zn: string;
+  k: string;
+  mgo: string;
+  vc: string;
+}
+const emptyDishDraft = (): DishDraft => ({
+  name: '',
+  kind: 'cn',
+  cookedW: '',
+  kcal: '',
+  c: '',
+  p: '',
+  f: '',
+  na: '',
+  fb: '',
+  ca: '',
+  fe: '',
+  zn: '',
+  k: '',
+  mgo: '',
+  vc: '',
+});
+// 成品库「手动添加/编辑」时：填了总熟重就按整份口径输入，保存时折回每 100g
+const dishRound2 = (v: number) => Math.round(v * 100) / 100;
+const dishDraftFrom = (d: DishItem): DishDraft => {
+  // 有熟重时把存储的每 100g 数值还原成「整份」数值，保证编辑往返不漂移
+  const ratio = d.cookedW && d.cookedW > 0 ? d.cookedW / 100 : 1;
+  const str = (v: number | undefined) => (v ? String(dishRound2(v * ratio)) : '');
+  return {
+    id: d.id,
+    createdAt: d.createdAt,
+    name: d.name,
+    kind: d.kind,
+    cookedW: d.cookedW ? String(d.cookedW) : '',
+    kcal: str(d.kcal),
+    c: str(d.c),
+    p: str(d.p),
+    f: str(d.f),
+    na: str(d.na),
+    fb: str(d.fb),
+    ca: str(d.ca),
+    fe: str(d.fe),
+    zn: str(d.zn),
+    k: str(d.k),
+    mgo: str(d.mgo),
+    vc: str(d.vc),
+  };
+};
 
 // 微量元素：进度条用的固定键位（单位统一 mg）
 type MicroKey = 'ca' | 'fe' | 'zn' | 'k' | 'mgo' | 'vc';
@@ -424,6 +514,7 @@ type IntakeDraft = {
   k: string;
   mgo: string;
   vc: string;
+  meal: MealId | '';
 };
 
 const emptyIntakeDraft = (): IntakeDraft => ({
@@ -443,6 +534,7 @@ const emptyIntakeDraft = (): IntakeDraft => ({
   k: '',
   mgo: '',
   vc: '',
+  meal: '',
 });
 
 const intakeDraftFromEntry = (e: IntakeEntry): IntakeDraft => ({
@@ -462,6 +554,7 @@ const intakeDraftFromEntry = (e: IntakeEntry): IntakeDraft => ({
   k: e.k ? String(e.k) : '',
   mgo: e.mgo ? String(e.mgo) : '',
   vc: e.vc ? String(e.vc) : '',
+  meal: e.meal ?? '',
 });
 
 // 热量 = 碳×4 + 蛋×4 + 脂×9（三者全空时返回空串，交给手填）
@@ -497,6 +590,10 @@ interface IngOverride {
   g?: number;
   k?: number;
   addedSugar?: number;
+  // 分类覆盖：普通分类名 = 换分组；DISH_ING_CAT = 已转为成品熟重（原食材不再出现在食材库/选料里）
+  cat?: string;
+  // 备选营养覆盖（每 100g）：纤维 g，钙/铁/锌/钾/镁/维C mg
+  micro?: Partial<MicroRef>;
 }
 
 interface SlideHud {
@@ -547,6 +644,9 @@ const LS_KEY = 'recipe_master_react_v2_2_state';
 
 const CN_LIB_BASE: Record<string, CnIng> = {"chickenbreast": {"k_id": "chickenbreast", "n": "鸡胸肉", "cat": "肉类", "w": 74.0, "f": 2.5, "c": 0.0, "p": 22.5, "k": 112.5, "na": 45.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg": {"k_id": "chickenleg", "n": "鸡腿肉（去皮去骨）", "cat": "肉类", "w": 73.0, "f": 5.7, "c": 0.0, "p": 20.0, "k": 132.0, "na": 65.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinless_bonein": {"k_id": "chickenleg_skinless_bonein", "n": "鸡腿肉（去皮带骨）", "cat": "肉类", "w": 54.8, "f": 4.3, "c": 0.0, "p": 15.0, "k": 99.0, "na": 49.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_boneless": {"k_id": "chickenleg_skinon_boneless", "n": "鸡腿肉（带皮去骨）", "cat": "肉类", "w": 66.0, "f": 14.5, "c": 0.0, "p": 18.0, "k": 203.0, "na": 62.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_bonein": {"k_id": "chickenleg_skinon_bonein", "n": "鸡腿肉（带皮带骨）", "cat": "肉类", "w": 49.5, "f": 10.9, "c": 0.0, "p": 13.5, "k": 152.0, "na": 47.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porklean": {"k_id": "porklean", "n": "猪瘦肉", "cat": "肉类", "w": 71.0, "f": 6.2, "c": 1.0, "p": 20.3, "k": 143.0, "na": 57.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkbelly": {"k_id": "porkbelly", "n": "五花肉", "cat": "肉类", "w": 55.0, "f": 30.8, "c": 0.0, "p": 14.1, "k": 333.0, "na": 55.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "beeflean": {"k_id": "beeflean", "n": "牛瘦肉", "cat": "肉类", "w": 68.0, "f": 5.5, "c": 1.2, "p": 21.3, "k": 145.0, "na": 58.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkloin": {"k_id": "porkloin", "n": "猪通脊", "cat": "肉类", "w": 71.0, "f": 7.9, "c": 0.0, "p": 20.2, "k": 154.0, "na": 45.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkfat": {"k_id": "porkfat", "n": "猪肥膘", "cat": "肉类", "w": 12.0, "f": 88.0, "c": 0.0, "p": 2.4, "k": 800.0, "na": 20.0, "g": 150.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "meat_saozi": {"k_id": "meat_saozi", "n": "豪华肉臊子", "cat": "肉类", "w": 55.0, "f": 16.9, "c": 11.4, "p": 15.4, "k": 255.0, "na": 1200.0, "g": 90.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "fishmeat": {"k_id": "fishmeat", "n": "鱼肉(巴沙/草鱼)", "cat": "水产", "w": 78.0, "f": 4.3, "c": 0.0, "p": 17.7, "k": 110.0, "na": 60.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shrimp": {"k_id": "shrimp", "n": "虾仁", "cat": "水产", "w": 77.0, "f": 1.4, "c": 1.5, "p": 18.6, "k": 93.0, "na": 165.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "egg": {"k_id": "egg", "n": "鸡蛋", "cat": "蛋豆乳", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "eggwhite": {"k_id": "eggwhite", "n": "蛋白", "cat": "蛋豆乳", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "na": 166.0, "g": 50.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "蛋豆乳", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "蛋豆乳", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "milk40_cb": {"k_id": "milk40_cb", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 86.0, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.0, "na": 55.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true}, "tofu": {"k_id": "tofu", "n": "嫩豆腐", "cat": "蛋豆乳", "w": 89.0, "f": 4.5, "c": 2.4, "p": 4.0, "k": 66.1, "na": 7.0, "g": 300.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "tofugan": {"k_id": "tofugan", "n": "厚豆干", "cat": "蛋豆乳", "w": 67.0, "f": 7.4, "c": 8.3, "p": 15.8, "k": 163.5, "na": 126.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "carrot": {"k_id": "carrot", "n": "胡萝卜", "cat": "根茎类", "w": 88.2, "f": 0.2, "c": 8.8, "p": 1.0, "k": 39.0, "na": 69.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onion": {"k_id": "onion", "n": "洋葱", "cat": "根茎类", "w": 89.0, "f": 0.2, "c": 9.0, "p": 1.1, "k": 40.0, "na": 4.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "mushroom": {"k_id": "mushroom", "n": "香菇(鲜)", "cat": "菌菇类", "w": 92.0, "f": 0.3, "c": 5.2, "p": 2.2, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "scallion": {"k_id": "scallion", "n": "小葱", "cat": "叶菜类", "w": 90.0, "f": 0.3, "c": 6.0, "p": 1.8, "k": 30.0, "na": 10.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "ginger": {"k_id": "ginger", "n": "姜", "cat": "调味料", "w": 87.0, "f": 0.8, "c": 8.0, "p": 1.3, "k": 41.0, "na": 14.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlic": {"k_id": "garlic", "n": "蒜", "cat": "调味料", "w": 63.0, "f": 0.2, "c": 27.0, "p": 4.5, "k": 128.0, "na": 17.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "cucumber": {"k_id": "cucumber", "n": "黄瓜", "cat": "瓜茄类", "w": 95.8, "f": 0.2, "c": 2.9, "p": 0.8, "k": 15.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackfungus": {"k_id": "blackfungus", "n": "黑木耳(干)", "cat": "菌菇类", "w": 10.7, "f": 1.5, "c": 65.7, "p": 12.1, "k": 335.0, "na": 49.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "potato": {"k_id": "potato", "n": "土豆", "cat": "根茎类", "w": 81.8, "f": 0.2, "c": 15.2, "p": 2.0, "k": 69.0, "na": 6.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "greenpepper": {"k_id": "greenpepper", "n": "青椒", "cat": "瓜茄类", "w": 93.0, "f": 0.2, "c": 5.4, "p": 1.0, "k": 22.0, "na": 3.0, "g": 250.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledmustard": {"k_id": "pickledmustard", "n": "酸菜", "cat": "其他蔬菜", "w": 90.0, "f": 0.5, "c": 3.8, "p": 1.7, "k": 27.0, "na": 1800.0, "g": 400.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "enoki": {"k_id": "enoki", "n": "金针菇", "cat": "菌菇类", "w": 90.0, "f": 0.4, "c": 6.0, "p": 2.4, "k": 37.0, "na": 4.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celtuce": {"k_id": "celtuce", "n": "莴笋", "cat": "根茎类", "w": 95.5, "f": 0.1, "c": 2.8, "p": 1.0, "k": 16.0, "na": 37.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledginger": {"k_id": "pickledginger", "n": "酸姜", "cat": "其他蔬菜", "w": 88.0, "f": 0.2, "c": 6.5, "p": 1.0, "k": 32.0, "na": 1200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "tomato_provence": {"k_id": "tomato_provence", "n": "普罗旺斯番茄", "cat": "瓜茄类", "w": 94.5, "f": 0.2, "c": 3.9, "p": 0.9, "k": 21.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "driedshiitake": {"k_id": "driedshiitake", "n": "香菇(干)", "cat": "菌菇类", "w": 13.0, "f": 1.8, "c": 50.0, "p": 20.0, "k": 275.0, "na": 11.0, "g": 8.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celery": {"k_id": "celery", "n": "芹菜", "cat": "叶菜类", "w": 95.0, "f": 0.1, "c": 3.0, "p": 0.8, "k": 16.0, "na": 159.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "xingbaogu": {"k_id": "xingbaogu", "n": "杏鲍菇", "cat": "菌菇类", "w": 88.5, "f": 0.1, "c": 8.3, "p": 1.3, "k": 31.0, "na": 2.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "koumo": {"k_id": "koumo", "n": "口蘑", "cat": "菌菇类", "w": 91.2, "f": 0.2, "c": 4.5, "p": 2.9, "k": 24.0, "na": 5.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "baicai": {"k_id": "baicai", "n": "白菜", "cat": "叶菜类", "w": 95.0, "f": 0.2, "c": 3.2, "p": 1.5, "k": 18.0, "na": 58.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "bocai": {"k_id": "bocai", "n": "菠菜", "cat": "叶菜类", "w": 91.2, "f": 0.3, "c": 4.5, "p": 2.6, "k": 28.0, "na": 85.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shengcai": {"k_id": "shengcai", "n": "生菜", "cat": "叶菜类", "w": 95.7, "f": 0.3, "c": 2.0, "p": 1.3, "k": 15.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "youmaicai": {"k_id": "youmaicai", "n": "油麦菜", "cat": "叶菜类", "w": 95.0, "f": 0.4, "c": 2.1, "p": 1.4, "k": 15.0, "na": 40.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xiaobaicai": {"k_id": "xiaobaicai", "n": "小白菜", "cat": "叶菜类", "w": 94.5, "f": 0.3, "c": 2.7, "p": 1.5, "k": 17.0, "na": 74.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiucai": {"k_id": "jiucai", "n": "韭菜", "cat": "叶菜类", "w": 92.0, "f": 0.4, "c": 4.6, "p": 2.4, "k": 26.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kongxincai": {"k_id": "kongxincai", "n": "空心菜", "cat": "叶菜类", "w": 92.7, "f": 0.3, "c": 3.6, "p": 2.2, "k": 20.0, "na": 94.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "luobo": {"k_id": "luobo", "n": "萝卜", "cat": "根茎类", "w": 93.0, "f": 0.1, "c": 4.5, "p": 0.9, "k": 21.0, "na": 62.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lianou": {"k_id": "lianou", "n": "莲藕", "cat": "根茎类", "w": 77.9, "f": 0.2, "c": 16.4, "p": 1.9, "k": 73.0, "na": 44.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shanyao": {"k_id": "shanyao", "n": "山药", "cat": "根茎类", "w": 84.8, "f": 0.2, "c": 12.4, "p": 1.9, "k": 57.0, "na": 18.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "yutou": {"k_id": "yutou", "n": "芋头", "cat": "根茎类", "w": 78.9, "f": 0.2, "c": 18.1, "p": 2.2, "k": 81.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lipuyutou": {"k_id": "lipuyutou", "n": "去皮荔浦芋头", "cat": "根茎类", "w": 79.0, "f": 0.2, "c": 18.5, "p": 2.2, "k": 82.0, "na": 25.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xihongshi": {"k_id": "xihongshi", "n": "西红柿", "cat": "瓜茄类", "w": 94.4, "f": 0.2, "c": 3.9, "p": 0.9, "k": 20.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "qiezi": {"k_id": "qiezi", "n": "茄子", "cat": "瓜茄类", "w": 93.4, "f": 0.2, "c": 4.9, "p": 1.1, "k": 23.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "donggua": {"k_id": "donggua", "n": "冬瓜", "cat": "瓜茄类", "w": 96.6, "f": 0.2, "c": 2.6, "p": 0.4, "k": 12.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "nangua": {"k_id": "nangua", "n": "南瓜", "cat": "瓜茄类", "w": 93.5, "f": 0.1, "c": 5.3, "p": 0.7, "k": 23.0, "na": 1.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sigua": {"k_id": "sigua", "n": "丝瓜", "cat": "瓜茄类", "w": 94.3, "f": 0.2, "c": 4.2, "p": 1.0, "k": 20.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kugua": {"k_id": "kugua", "n": "苦瓜", "cat": "瓜茄类", "w": 93.4, "f": 0.1, "c": 4.9, "p": 1.0, "k": 22.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "doujiao": {"k_id": "doujiao", "n": "豆角", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.7, "p": 2.4, "k": 34.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sijidou": {"k_id": "sijidou", "n": "四季豆", "cat": "豆类", "w": 90.3, "f": 0.4, "c": 5.7, "p": 2.0, "k": 30.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "wandou": {"k_id": "wandou", "n": "豌豆", "cat": "豆类", "w": 72.0, "f": 0.3, "c": 21.2, "p": 7.4, "k": 111.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "maodou": {"k_id": "maodou", "n": "毛豆", "cat": "豆类", "w": 67.5, "f": 5.0, "c": 10.5, "p": 13.1, "k": 131.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "helandou": {"k_id": "helandou", "n": "荷兰豆", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.9, "p": 2.5, "k": 30.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiangdou": {"k_id": "jiangdou", "n": "豇豆", "cat": "豆类", "w": 89.2, "f": 0.2, "c": 6.7, "p": 2.5, "k": 34.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "pinggu": {"k_id": "pinggu", "n": "平菇", "cat": "菌菇类", "w": 93.1, "f": 0.3, "c": 4.6, "p": 1.9, "k": 24.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "muer_wet": {"k_id": "muer_wet", "n": "木耳(鲜/泡发)", "cat": "菌菇类", "w": 89.5, "f": 0.2, "c": 6.0, "p": 1.5, "k": 27.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilanhua": {"k_id": "xilanhua", "n": "西兰花", "cat": "花菜类", "w": 89.3, "f": 0.6, "c": 4.3, "p": 4.1, "k": 36.0, "na": 19.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "huayecai": {"k_id": "huayecai", "n": "花椰菜", "cat": "花菜类", "w": 92.1, "f": 0.2, "c": 4.6, "p": 2.1, "k": 26.0, "na": 32.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jielan": {"k_id": "jielan", "n": "芥蓝", "cat": "花菜类", "w": 91.8, "f": 0.4, "c": 3.6, "p": 2.8, "k": 25.0, "na": 50.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilantai": {"k_id": "xilantai", "n": "西兰苔", "cat": "花菜类", "w": 89.0, "f": 0.4, "c": 5.5, "p": 3.0, "k": 33.0, "na": 20.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "apple": {"k_id": "apple", "n": "苹果", "cat": "水果", "w": 85.6, "f": 0.2, "c": 13.8, "p": 0.3, "k": 52.0, "na": 1.0, "g": 200.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "cornstarch": {"k_id": "cornstarch", "n": "玉米淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 85.0, "p": 0.3, "k": 345.0, "na": 2.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "potatostarch": {"k_id": "potatostarch", "n": "土豆淀粉", "cat": "粉与淀粉", "w": 18.0, "f": 0.1, "c": 80.0, "p": 0.4, "k": 327.0, "na": 6.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "tapioca": {"k_id": "tapioca", "n": "木薯淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 87.0, "p": 0.1, "k": 350.0, "na": 1.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wheatflour": {"k_id": "wheatflour", "n": "中筋面粉", "cat": "粉与淀粉", "w": 12.0, "f": 1.5, "c": 73.0, "p": 10.5, "k": 350.0, "na": 2.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "riceflour": {"k_id": "riceflour", "n": "糯米粉", "cat": "粉与淀粉", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "na": 1.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "qiaotou_steammix": {"k_id": "qiaotou_steammix", "n": "桥头粉蒸肉调料", "cat": "粉与淀粉", "w": 15.0, "f": 7.1, "c": 65.6, "p": 6.9, "k": 357.0, "na": 2088.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "breadcrumb": {"k_id": "breadcrumb", "n": "面包糠", "cat": "粉与淀粉", "w": 5.0, "f": 5.0, "c": 75.0, "p": 12.0, "k": 395.0, "na": 500.0, "g": 30.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "purplepotato": {"k_id": "purplepotato", "n": "紫薯粉", "cat": "粉与淀粉", "w": 6.5, "f": 0.7, "c": 82.0, "p": 4.5, "k": 353.0, "na": 30.0, "g": 30.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "multigrainrice": {"k_id": "multigrainrice", "n": "杂粮饭", "cat": "主食", "w": 54.0, "f": 1.6, "c": 40.0, "p": 4.2, "k": 191.2, "na": 5.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "sams_oats": {"k_id": "sams_oats", "n": "山姆高纤快熟燕麦片", "cat": "主食", "w": 9.0, "f": 13.6, "c": 54.7, "p": 12.2, "k": 390.0, "na": 10.0, "g": 100.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wuchangrice_cb": {"k_id": "wuchangrice_cb", "n": "重百优选五常大米", "cat": "主食", "w": 13.5, "f": 0.9, "c": 78.3, "p": 6.1, "k": 351.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "blackrice_zyc": {"k_id": "blackrice_zyc", "n": "邹有才东北黑米", "cat": "主食", "w": 12.0, "f": 2.9, "c": 75.6, "p": 7.7, "k": 364.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "oatrice_ne": {"k_id": "oatrice_ne", "n": "东北燕麦米", "cat": "主食", "w": 11.5, "f": 7.8, "c": 65.9, "p": 12.0, "k": 385.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "salt": {"k_id": "salt", "n": "食盐", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "stage": "粉料", "main": false, "salt": true, "sugar": false, "liq": false}, "sugar": {"k_id": "sugar", "n": "白砂糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 100.0}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "调味料", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 80.0}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 3.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "msg": {"k_id": "msg", "n": "味精", "cat": "调味料", "w": 0.5, "f": 0.0, "c": 25.0, "p": 40.0, "k": 150.0, "na": 8160.0, "g": 12.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "chickenbouillon": {"k_id": "chickenbouillon", "n": "鸡精", "cat": "调味料", "w": 3.0, "f": 1.2, "c": 45.0, "p": 10.0, "k": 230.0, "na": 20000.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 5.0}, "lightsoy": {"k_id": "lightsoy", "n": "李锦记味极鲜生抽", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 6.0, "p": 10.0, "k": 64.0, "na": 7510.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 4.5}, "darksoy": {"k_id": "darksoy", "n": "味达美冰糖老抽", "cat": "调味料", "w": 52.0, "f": 0.0, "c": 28.7, "p": 9.3, "k": 152.0, "na": 6667.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 25.0}, "oyster": {"k_id": "oyster", "n": "海天上等蚝油", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 15.3, "p": 3.3, "k": 74.4, "na": 4280.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 11.0}, "pixiandouban": {"k_id": "pixiandouban", "n": "丹丹郫县豆瓣酱", "cat": "调味料", "w": 55.0, "f": 1.3, "c": 16.9, "p": 7.4, "k": 109.0, "na": 6200.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 2.0}, "whitevinegar": {"k_id": "whitevinegar", "n": "白醋", "cat": "调味料", "w": 95.0, "f": 0.0, "c": 1.0, "p": 0.0, "k": 18.0, "na": 10.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "wine": {"k_id": "wine", "n": "料酒", "cat": "调味料", "w": 92.0, "f": 0.0, "c": 4.0, "p": 0.5, "k": 30.0, "na": 1000.0, "g": 15.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true}, "whitepepper": {"k_id": "whitepepper", "n": "白胡椒粉", "cat": "调味料", "w": 10.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 30.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackpepper": {"k_id": "blackpepper", "n": "黑胡椒粉", "cat": "调味料", "w": 9.0, "f": 3.0, "c": 60.0, "p": 10.0, "k": 310.0, "na": 20.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "cuminpowder": {"k_id": "cuminpowder", "n": "孜然粉", "cat": "调味料", "w": 8.1, "f": 22.3, "c": 44.2, "p": 17.8, "k": 375.0, "na": 168.0, "g": 2.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpowder": {"k_id": "onionpowder", "n": "葱姜蒜粉", "cat": "调味料", "w": 8.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 40.0, "g": 3.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "gingerpowder": {"k_id": "gingerpowder", "n": "生姜粉", "cat": "调味料", "w": 10.0, "f": 4.2, "c": 71.6, "p": 9.0, "k": 335.0, "na": 27.0, "g": 1.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpow": {"k_id": "onionpow", "n": "洋葱粉", "cat": "调味料", "w": 5.0, "f": 1.0, "c": 79.1, "p": 10.4, "k": 341.0, "na": 73.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlicpow": {"k_id": "garlicpow", "n": "大蒜粉", "cat": "调味料", "w": 6.0, "f": 0.7, "c": 72.7, "p": 16.6, "k": 331.0, "na": 60.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "orleansmix": {"k_id": "orleansmix", "n": "极美滋新奥尔良腌料浓香", "cat": "调味料", "w": 5.0, "f": 3.0, "c": 56.0, "p": 5.0, "k": 271.0, "na": 12000.0, "g": 20.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 45.0}, "pickledchili": {"k_id": "pickledchili", "n": "泡椒", "cat": "调味料", "w": 87.0, "f": 0.4, "c": 6.2, "p": 1.2, "k": 33.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "drychili": {"k_id": "drychili", "n": "干辣椒", "cat": "调味料", "w": 10.0, "f": 17.0, "c": 50.0, "p": 12.0, "k": 401.0, "na": 30.0, "g": 4.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sichuanpepper": {"k_id": "sichuanpepper", "n": "花椒", "cat": "调味料", "w": 10.0, "f": 9.0, "c": 64.0, "p": 7.0, "k": 365.0, "na": 35.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "shisanxiang": {"k_id": "shisanxiang", "n": "十三香", "cat": "调味料", "w": 10.0, "f": 7.2, "c": 62.5, "p": 10.3, "k": 356.0, "na": 60.0, "g": 0.5, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "heinz_ketchup0": {"k_id": "heinz_ketchup0", "n": "亨氏0脂番茄沙司", "cat": "调味料", "w": 85.0, "f": 0.0, "c": 8.0, "p": 2.0, "k": 40.0, "na": 950.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "kikkoman_sukiyaki": {"k_id": "kikkoman_sukiyaki", "n": "万字日式寿喜烧调味汁", "cat": "调味料", "w": 60.0, "f": 0.6, "c": 28.4, "p": 2.0, "k": 127.0, "na": 2600.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 24.0}, "redyeast": {"k_id": "redyeast", "n": "红曲粉", "cat": "调味料", "w": 8.0, "f": 3.0, "c": 70.0, "p": 12.0, "k": 350.0, "na": 10.0, "g": 2.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "ice": {"k_id": "ice", "n": "冰/冰水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 180.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "water": {"k_id": "water", "n": "清水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 120.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "stock": {"k_id": "stock", "n": "高汤", "cat": "液体", "w": 96.0, "f": 1.0, "c": 0.0, "p": 2.0, "k": 20.0, "na": 300.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "pickledchiliwater": {"k_id": "pickledchiliwater", "n": "泡椒水", "cat": "液体", "w": 92.0, "f": 0.0, "c": 1.5, "p": 0.2, "k": 7.0, "na": 2500.0, "g": 70.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 0.0}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "na": 0.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "rapeseedoil": {"k_id": "rapeseedoil", "n": "菜籽油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 883.0, "na": 0.0, "g": 35.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lard": {"k_id": "lard", "n": "猪油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 902.0, "na": 0.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.5, "p": 0.6, "k": 740.0, "na": 11.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sesameoil": {"k_id": "sesameoil", "n": "香油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 898.0, "na": 1.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "soda": {"k_id": "soda", "n": "小苏打", "cat": "添加剂", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 27360.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "xiaomila": {"k_id": "xiaomila", "n": "小米辣", "cat": "调味料", "w": 88.0, "f": 0.4, "c": 7.5, "p": 1.9, "k": 38.0, "na": 8.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "钱豆业内酯豆腐", "cat": "蛋豆乳", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "na": 0.0, "g": 400.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "jinshanxuecai": {"k_id": "jinshanxuecai", "n": "津山口福雪菜", "cat": "其他蔬菜", "w": 86.0, "f": 2.3, "c": 5.2, "p": 1.2, "k": 46.4, "na": 1760.0, "g": 100.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "shaojiaojiang": {"k_id": "shaojiaojiang", "n": "烧椒酱", "cat": "调味料", "w": 65.0, "f": 18.0, "c": 9.0, "p": 2.0, "k": 206.0, "na": 2800.0, "g": 2.2, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 1.5}};
 const CN_CAT_ORDER: string[] = ["肉类", "水产", "蛋豆乳", "叶菜类", "根茎类", "瓜茄类", "豆类", "菌菇类", "花菜类", "其他蔬菜", "水果", "粉与淀粉", "主食", "调味料", "液体", "油脂", "添加剂"];
+
+// 「成品熟重」作为虚拟材料注入配方选料（key = dish:<id>，营养按每 100g 熟重）
+const DISH_ING_CAT = '成品熟重';
 
 // 食材烹饪熟成率（熟重/生重，基于 USDA / FAO / 常见中餐烹饪缩水率）
 const CN_ING_YIELD: Record<string, number> = {
@@ -2360,6 +2460,8 @@ export default function App() {
   // 二级导航：配方页内「配方 / 热量」分段；「我的」页内「菜单 / 食材库」页栈
   const [recipeSub, setRecipeSub] = useState<RecipeSub>('recipe');
   const [meSub, setMeSub] = useState<'menu' | 'pantry'>('menu');
+  // 食材库子分类：中餐食材 / 烘焙原料 / 成品熟重（原「成品熟重库」并入这里）
+  const [pantrySub, setPantrySub] = useState<'cn' | 'toast' | 'dish'>('cn');
 
   // 离开「我的」时把页栈收回菜单层，滑动切页也不会停在食材库
   useEffect(() => {
@@ -2382,7 +2484,12 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // ---- 底部 4 列左右滑动切换（原生触摸/鼠标手势，不打断纵向滚动与行内滑动调克数） ----
+  // ---- 身体页内三段（概览 / 记录 / 规划）：唯一保留左右滑动的地方 ----
+  const [bodySub, setBodySub] = useState<BodySub>('overview');
+  const bodySubRef = useRef<BodySub>(bodySub);
+  bodySubRef.current = bodySub;
+
+  // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划 ----
   const mainRef = useRef<HTMLElement | null>(null);
   const tabRef = useRef<AppTab>(tab);
   tabRef.current = tab;
@@ -2429,7 +2536,7 @@ export default function App() {
 
     const beginSwipe = (x: number, y: number, target: EventTarget | null, touch: boolean) => {
       const node = target as HTMLElement | null;
-      if (!node || !home.contains(node) || isSwipeBlocked(node)) {
+      if (tabRef.current !== 'body' || !node || !home.contains(node) || isSwipeBlocked(node)) {
         resetSwipe();
         return;
       }
@@ -2461,8 +2568,8 @@ export default function App() {
         decided = true;
       }
       if (fromTouch && ev && ev.cancelable) ev.preventDefault();
-      const idx = TAB_ORDER.indexOf(tabRef.current);
-      const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= TAB_ORDER.length - 1);
+      const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
+      const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= BODY_SUB_ORDER.length - 1);
       lastDx = dx;
       applySwipeShift(atEdge ? dx * 0.25 : dx * 0.8, false);
     };
@@ -2475,12 +2582,12 @@ export default function App() {
         applySwipeShift(0, true);
         return;
       }
-      const idx = TAB_ORDER.indexOf(tabRef.current);
+      const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
       const dir = dx < 0 ? 1 : -1;
-      const next = TAB_ORDER[idx + dir];
+      const next = BODY_SUB_ORDER[idx + dir];
       if (Math.abs(dx) >= 44 && next) {
         blockClickUntil = performance.now() + 400;
-        setTab(next);
+        setBodySub(next);
         window.scrollTo({ top: 0 });
         applySwipeShift(dir * 44, false);
         window.requestAnimationFrame(() => applySwipeShift(0, true));
@@ -2571,6 +2678,8 @@ export default function App() {
   } | null>(null);
   const recipeTabTimerRef = useRef<number | null>(null);
   const recipeTabLongFiredRef = useRef(false);
+  const bodyTabTimerRef = useRef<number | null>(null);
+  const bodyTabLongFiredRef = useRef(false);
 
   // Saved recipes & ingredient nutrition overrides
   const [cnCustom, setCnCustom] = useState<CnRecipe[]>(savedInit.cnCustom);
@@ -2592,6 +2701,8 @@ export default function App() {
 
   // 成品熟重库（配方页「存成品」写入，摄入页「从成品」选用）
   const [dishes, setDishes] = useState<DishItem[]>(savedInit.dishes || []);
+  // 成品库手动添加 / 编辑弹窗
+  const [dishDraft, setDishDraft] = useState<DishDraft | null>(null);
   const [bodyRecords, setBodyRecords] = useState<BodyRecord[]>(savedInit.bodyRecords || BODY_SEED_RECORDS.map((r) => ({ ...r })));
   const [bodyParams, setBodyParams] = useState<BodyParams>(savedInit.bodyParams || { ...BODY_DEFAULT_PARAMS });
   // 身体数据是否随云端同步（默认开；关掉后本机数据不变，只是不上传/不被远端覆盖）
@@ -2608,7 +2719,6 @@ export default function App() {
       localStorage.setItem('rm_body_sync', bodySyncOn ? '1' : '0');
     } catch {}
   }, [bodySyncOn]);
-  const [bodySub, setBodySub] = useState<'overview' | 'records' | 'planner'>('overview');
   const [bodyRecDraft, setBodyRecDraft] = useState<BodyDraft | null>(null);
   const [bodyParamDraft, setBodyParamDraft] = useState<BodyParams | null>(null);
   // 记录页工具条：周次筛选 / 排序 / 只看有测量 / 只看未录摄入 / 显示列
@@ -2627,10 +2737,9 @@ export default function App() {
     del: boolean;
   }>({ waist: true, skinfold: true, bf: true, thigh: false, lean: false, intake: true, deficit: true, del: false });
   const [bodyRecColsOpen, setBodyRecColsOpen] = useState(false);
-  // 概览页：图表时间区间 / 能量图模式 / 是否显示 7 日均线
+  // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
   const [bodyChartRange, setBodyChartRange] = useState<'14' | '30' | '90' | 'all'>('30');
   const [bodyEnergyMode, setBodyEnergyMode] = useState<'deficit' | 'intake'>('deficit');
-  const [bodyShowMA7, setBodyShowMA7] = useState(true);
   // 规划页 · 目标模拟器（只做推演，不写回参数/目标）
   const [simTargetBf, setSimTargetBf] = useState<number>(() => Math.max(7, Math.min(22, Number(BODY_DEFAULT_PARAMS.targetBf) || 10)));
   const [simWeeklyRate, setSimWeeklyRate] = useState<number>(0.8);
@@ -2699,18 +2808,29 @@ export default function App() {
     setBodyParamDraft(null);
     showToast('身体参数已保存');
   };
-  const [dishPickOpen, setDishPickOpen] = useState(false);
-  const [dishGramsTarget, setDishGramsTarget] = useState<{ dishId: string; g: string } | null>(null);
+  const [dishGramsTarget, setDishGramsTarget] = useState<{ dishId: string; g: string; meal?: MealId } | null>(null);
 
   // 从配方记一笔（选已存配方 → 填克数），中餐/烘焙共用
-  const [recipePickOpen, setRecipePickOpen] = useState(false);
-  const [recipeGramsTarget, setRecipeGramsTarget] = useState<{ kind: 'cn' | 'toast'; id: string; g: string } | null>(null);
+  const [recipeGramsTarget, setRecipeGramsTarget] = useState<{ kind: 'cn' | 'toast'; id: string; g: string; meal?: MealId } | null>(null);
 
-  // 从食材记一笔（直接选食材库里的原始食材，中餐/烘焙两库共用入口）
-  const [ingPickOpen, setIngPickOpen] = useState(false);
+  // 统一选料弹窗：成品熟重 / 配方 / 食材 三个页签，每个都带搜索框
+  const [pickTab, setPickTab] = useState<'dish' | 'recipe' | 'ing' | null>(null);
   const [ingPickKind, setIngPickKind] = useState<'cn' | 'toast'>('cn');
   const [ingPickQuery, setIngPickQuery] = useState('');
-  const [ingGramsTarget, setIngGramsTarget] = useState<{ kind: 'cn' | 'toast'; k_id: string; g: string } | null>(null);
+  const [ingGramsTarget, setIngGramsTarget] = useState<{ kind: 'cn' | 'toast'; k_id: string; g: string; meal?: MealId } | null>(null);
+  // 当前正在给哪一餐加东西（六个餐框各自的按钮先设它，选完料落到对应餐）
+  const [pickMeal, setPickMeal] = useState<MealId | null>(null);
+
+  // 摄入页长按进入多选：复制到某天某餐 / 合成一份新菜谱进目录
+  const [selIntake, setSelIntake] = useState<string[]>([]);
+  const [copyPanelOpen, setCopyPanelOpen] = useState(false);
+  const [copyDate, setCopyDate] = useState<string>(() => localDateKey());
+  const [copyMealSel, setCopyMealSel] = useState<MealId>('lunch');
+  const [saveDishPanelOpen, setSaveDishPanelOpen] = useState(false);
+  const [saveDishName, setSaveDishName] = useState('');
+  const [saveDishKind, setSaveDishKind] = useState<'cn' | 'toast'>('cn');
+  const longPressTimer = useRef<number | null>(null);
+  const longPressFired = useRef(false);
 
   // Merged effective libraries
   const CN_LIB = useMemo<Record<string, CnIng>>(() => {
@@ -2718,7 +2838,7 @@ export default function App() {
     const applyCnOv = (k: string, base: CnIng): CnIng => {
       const ov = cnOverrides[k];
       // 膳食纤维 / 微量：自定义食材自带值优先，其次 MICRO_REF 参考值
-      const micro = { ...(MICRO_REF[k] || {}), ...pickMicro(base) } as Partial<MicroRef>;
+      const micro = { ...(MICRO_REF[k] || {}), ...pickMicro(base), ...pickMicro(ov?.micro) } as Partial<MicroRef>;
       if (!ov) return { ...base, ...micro };
       const c = ov.c ?? base.c;
       const p = ov.p ?? base.p;
@@ -2727,23 +2847,55 @@ export default function App() {
       const g = ov.g ?? base.g;
       const kVal = ov.k ?? (c * 4 + p * 4 + f * 9);
       const addedSugar = ov.addedSugar ?? base.addedSugar;
-      return { ...base, c, p, f, na, g, k: kVal, addedSugar, ...micro };
+      const cat = ov.cat ?? base.cat;
+      return { ...base, c, p, f, na, g, k: kVal, addedSugar, cat, ...micro };
     };
     for (const [k, base] of Object.entries(CN_LIB_BASE)) {
+      if (cnOverrides[k]?.cat === DISH_ING_CAT) continue;
       out[k] = applyCnOv(k, base);
     }
     cnLibCustom.forEach((base) => {
       if (!base || !base.k_id) return;
+      if (cnOverrides[base.k_id]?.cat === DISH_ING_CAT) return;
       out[base.k_id] = applyCnOv(base.k_id, base);
     });
+    // 中餐成品熟重 → 可当材料选（每 100g 熟重的碳蛋脂/热量/钠与备选营养）
+    dishes.forEach((d) => {
+      if (!d || d.kind !== 'cn') return;
+      const key = `dish:${d.id}`;
+      out[key] = {
+        k_id: key,
+        n: d.name,
+        cat: DISH_ING_CAT,
+        w: 0,
+        f: d.f,
+        c: d.c,
+        p: d.p,
+        k: d.kcal > 0 ? d.kcal : d.c * 4 + d.p * 4 + d.f * 9,
+        na: d.na ?? 0,
+        g: 100,
+        stage: '主料',
+        main: true,
+        salt: false,
+        sugar: false,
+        liq: false,
+        fb: d.fb,
+        ca: d.ca,
+        fe: d.fe,
+        zn: d.zn,
+        kp: d.k,
+        mgo: d.mgo,
+        vc: d.vc,
+      };
+    });
     return out;
-  }, [cnOverrides, cnLibCustom]);
+  }, [cnOverrides, cnLibCustom, dishes]);
 
   const TOAST_LIB = useMemo<Record<string, ToastIng>>(() => {
     const out: Record<string, ToastIng> = {};
     const applyToastOv = (k: string, base: ToastIng): ToastIng => {
       const ov = toastOverrides[k];
-      const micro = { ...(MICRO_REF[k] || {}), ...pickMicro(base) } as Partial<MicroRef>;
+      const micro = { ...(MICRO_REF[k] || {}), ...pickMicro(base), ...pickMicro(ov?.micro) } as Partial<MicroRef>;
       if (!ov) return { ...base, ...micro };
       const c = ov.c ?? base.c;
       const p = ov.p ?? base.p;
@@ -2751,17 +2903,49 @@ export default function App() {
       const g = ov.g ?? base.g;
       const kVal = ov.k ?? (c * 4 + p * 4 + f * 9);
       const addedSugar = ov.addedSugar ?? base.addedSugar;
-      return { ...base, c, p, f, g, k: kVal, addedSugar, ...micro };
+      const cat = ov.cat ?? base.cat;
+      return { ...base, c, p, f, g, k: kVal, addedSugar, cat, ...micro };
     };
     for (const [k, base] of Object.entries(TOAST_LIB_BASE)) {
+      if (toastOverrides[k]?.cat === DISH_ING_CAT) continue;
       out[k] = applyToastOv(k, base);
     }
     toastLibCustom.forEach((base) => {
       if (!base || !base.k_id) return;
+      if (toastOverrides[base.k_id]?.cat === DISH_ING_CAT) return;
       out[base.k_id] = applyToastOv(base.k_id, base);
     });
+    // 烘焙成品熟重 → 也可当原料选
+    dishes.forEach((d) => {
+      if (!d || d.kind !== 'toast') return;
+      const key = `dish:${d.id}`;
+      out[key] = {
+        k_id: key,
+        n: d.name,
+        cat: DISH_ING_CAT,
+        w: 0,
+        f: d.f,
+        c: d.c,
+        p: d.p,
+        k: d.kcal > 0 ? d.kcal : d.c * 4 + d.p * 4 + d.f * 9,
+        g: 100,
+        flour: false,
+        liq: false,
+        sugar: false,
+        fat: false,
+        salt: false,
+        yeast: false,
+        fb: d.fb,
+        ca: d.ca,
+        fe: d.fe,
+        zn: d.zn,
+        kp: d.k,
+        mgo: d.mgo,
+        vc: d.vc,
+      };
+    });
     return out;
-  }, [toastOverrides, toastLibCustom]);
+  }, [toastOverrides, toastLibCustom, dishes]);
 
   // Active CN Recipe —— 默认给空白配方（预设从「目录」载入）
   const [cnName, setCnName] = useState<string>('新建中餐配方');
@@ -2812,6 +2996,7 @@ export default function App() {
   const [catalogFilter, setCatalogFilter] = useState('全部');
   const [catalogSort, setCatalogSort] = useState<'time' | 'name'>('time');
   const [catalogSortDir, setCatalogSortDir] = useState<'asc' | 'desc'>('desc');
+  const [catalogSub, setCatalogSub] = useState<'recipes' | 'pantry'>('recipes');
   const [pantrySearch, setPantrySearch] = useState('');
 
   // Modals
@@ -2830,6 +3015,11 @@ export default function App() {
     addedSugar: string;
     g: string;
     hasNa: boolean;
+    mode: 'cn' | 'toast';
+    cat: string;
+    catBase: string;
+    // 备选营养（每 100g）的输入框文本：fb 纤维 g；ca/fe/zn/kp/mgo/vc mg
+    micro: Record<string, string>;
   } | null>(null);
 
   const [createIngTarget, setCreateIngTarget] = useState<{
@@ -3419,6 +3609,72 @@ export default function App() {
     [toastCustom, toastPresetEdits]
   );
 
+  // ---- 摄入记录跟随源头：食材/成品/配方的营养在外面被改了，已记下的那几笔自动重算 ----
+  // 只重算带源头的条目（src = ing / dish / recipe）；手动记的一笔、源头已删除的条目保留原快照
+  useEffect(() => {
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const near = (a?: number, b?: number) => Math.abs((a || 0) - (b || 0)) < 0.005;
+    let changed = false;
+    const next = intakeLog.map((e) => {
+      let per: Record<string, number> | null = null;
+      let srcName = '';
+      if (e.src === 'dish' && e.dishId) {
+        const d = dishes.find((x) => x.id === e.dishId);
+        if (d) {
+          per = {
+            kcal: d.kcal || 0, c: d.c || 0, p: d.p || 0, f: d.f || 0, na: d.na || 0, fb: d.fb || 0,
+            ca: d.ca || 0, fe: d.fe || 0, zn: d.zn || 0, k: d.k || 0, mgo: d.mgo || 0, vc: d.vc || 0,
+          };
+          srcName = d.name;
+        }
+      } else if (e.src === 'ing' && e.ingKey) {
+        const ing = (CN_LIB[e.ingKey] || TOAST_LIB[e.ingKey]) as {
+          n?: string; c?: number; p?: number; f?: number; na?: number; fb?: number; ca?: number;
+          fe?: number; zn?: number; kp?: number; mgo?: number; vc?: number;
+        } | undefined;
+        if (ing) {
+          per = {
+            kcal: ingKcalPer100(ing as never), c: ing.c || 0, p: ing.p || 0, f: ing.f || 0, na: ing.na || 0,
+            fb: ing.fb || 0, ca: ing.ca || 0, fe: ing.fe || 0, zn: ing.zn || 0, k: ing.kp || 0,
+            mgo: ing.mgo || 0, vc: ing.vc || 0,
+          };
+          srcName = ing.n || '';
+        }
+      } else if (e.src === 'recipe' && e.recipeId) {
+        const cnR = allCnRecipeList.find((r) => r.id === e.recipeId);
+        const tR = cnR ? undefined : allToastRecipeList.find((r) => r.id === e.recipeId);
+        const rp = cnR
+          ? recipePer100('cn', (cnR.items || []) as { key: string; g: number }[], cnR.cookedW || 0, [])
+          : tR
+          ? recipePer100('toast', (tR.items || []) as { key: string; g: number }[], 0, tR.prefs || [])
+          : null;
+        if (rp) {
+          per = {
+            kcal: rp.kcal, c: rp.c, p: rp.p, f: rp.f, na: rp.na, fb: rp.fb, ca: rp.ca, fe: rp.fe,
+            zn: rp.zn, k: rp.kp, mgo: rp.mgo, vc: rp.vc,
+          };
+          srcName = (cnR || tR)?.name || '';
+        }
+      }
+      if (!per) return e;
+      const ratio = Math.max(0, e.g || 0) / 100;
+      const nv = {
+        kcal: r2(per.kcal * ratio), c: r2(per.c * ratio), p: r2(per.p * ratio), f: r2(per.f * ratio),
+        fb: r2(per.fb * ratio), na: r2(per.na * ratio), ca: r2(per.ca * ratio), fe: r2(per.fe * ratio),
+        zn: r2(per.zn * ratio), k: r2(per.k * ratio), mgo: r2(per.mgo * ratio), vc: r2(per.vc * ratio),
+      };
+      const same =
+        near(e.kcal, nv.kcal) && near(e.c, nv.c) && near(e.p, nv.p) && near(e.f, nv.f) &&
+        near(e.fb, nv.fb) && near(e.na, nv.na) && near(e.ca, nv.ca) && near(e.fe, nv.fe) &&
+        near(e.zn, nv.zn) && near(e.k, nv.k) && near(e.mgo, nv.mgo) && near(e.vc, nv.vc) &&
+        (!srcName || srcName === e.name);
+      if (same) return e;
+      changed = true;
+      return { ...e, ...nv, name: srcName || e.name };
+    });
+    if (changed) setIntakeLog(next);
+  }, [intakeLog, dishes, CN_LIB, TOAST_LIB, allCnRecipeList, allToastRecipeList, recipePer100]);
+
   useEffect(() => {
     if (isEditingToastYield) return;
     if (toastBakedW > 0 && toastStats.doughG > 0) {
@@ -3843,19 +4099,87 @@ export default function App() {
     const g = Math.max(0.1, parseFloat(editIngTarget.g) || 10);
     const k = c * 4 + p * 4 + f * 9;
 
+    const targetCat = editIngTarget.cat;
+    // 备选营养：输入框留空 = 不覆盖（沿用参考值）；填了就按每 100g 记下来
+    const microNum: Partial<MicroRef> = {};
+    MICRO_KEYS.forEach((mk) => {
+      const txt = (editIngTarget.micro || {})[mk];
+      if (txt === undefined || String(txt).trim() === '') return;
+      const v = parseFloat(txt);
+      if (isFinite(v) && v >= 0) (microNum as any)[mk] = dishRound2(v);
+    });
+    const ov: IngOverride = editIngTarget.hasNa
+      ? { c, p, f, na, addedSugar, g, k }
+      : { c, p, f, addedSugar, g, k };
+    if (targetCat !== editIngTarget.catBase) ov.cat = targetCat;
+    if (Object.keys(microNum).length) ov.micro = microNum;
+
+    if (targetCat === DISH_ING_CAT) {
+      // 换成「成品熟重」：按当前每 100g 数值生成一份成品卡，原食材从食材库与选料里隐去
+      const micro = microNum;
+      const dish: DishItem = {
+        id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: editIngTarget.name,
+        kind: editIngTarget.mode,
+        createdAt: Date.now(),
+        cookedW: 100,
+        kcal: Math.round(k),
+        c: dishRound2(c),
+        p: dishRound2(p),
+        f: dishRound2(f),
+        ...(editIngTarget.hasNa ? { na: Math.round(na) } : {}),
+        ...(micro.fb !== undefined ? { fb: micro.fb } : {}),
+        ...(micro.ca !== undefined ? { ca: micro.ca } : {}),
+        ...(micro.fe !== undefined ? { fe: micro.fe } : {}),
+        ...(micro.zn !== undefined ? { zn: micro.zn } : {}),
+        ...(micro.kp !== undefined ? { k: micro.kp } : {}),
+        ...(micro.mgo !== undefined ? { mgo: micro.mgo } : {}),
+        ...(micro.vc !== undefined ? { vc: micro.vc } : {}),
+        fromIng: { key: editIngTarget.key, mode: editIngTarget.mode, cat: editIngTarget.catBase },
+      };
+      setDishes((prev) => [dish, ...prev.filter((x) => !(x.name === dish.name && x.kind === dish.kind))]);
+    }
+
     if (editIngTarget.hasNa) {
       setCnOverrides((prev) => ({
         ...prev,
-        [editIngTarget.key]: { c, p, f, na, addedSugar, g, k },
+        [editIngTarget.key]: ov,
       }));
     } else {
       setToastOverrides((prev) => ({
         ...prev,
-        [editIngTarget.key]: { c, p, f, addedSugar, g, k },
+        [editIngTarget.key]: ov,
       }));
     }
-    showToast(`已更新「${editIngTarget.name}」营养与默认克重`);
+    showToast(
+      targetCat === DISH_ING_CAT
+        ? `已把「${editIngTarget.name}」换成成品熟重，到「成品熟重」分类里查看`
+        : `已更新「${editIngTarget.name}」营养、分类与默认克重`,
+    );
     setEditIngTarget(null);
+  };
+
+  // 删成品：若这张卡是从食材转来的，顺手把原食材放回原来的分类
+  const deleteDish = (d: DishItem) => {
+    setDishes((prev) => prev.filter((x) => x.id !== d.id));
+    const from = d.fromIng;
+    if (!from) {
+      showToast('已删除该成品');
+      return;
+    }
+    const dropCat = (prevOv: Record<string, IngOverride>): Record<string, IngOverride> => {
+      const ov = prevOv[from.key];
+      if (!ov) return prevOv;
+      const nextOv: IngOverride = { ...ov };
+      delete nextOv.cat;
+      const next = { ...prevOv };
+      if (Object.keys(nextOv).length === 0) delete next[from.key];
+      else next[from.key] = nextOv;
+      return next;
+    };
+    if (from.mode === 'cn') setCnOverrides(dropCat);
+    else setToastOverrides(dropCat);
+    showToast(`已删除成品，并把「${d.name}」放回「${from.cat}」`);
   };
 
   const resetIngOverride = () => {
@@ -5391,25 +5715,34 @@ export default function App() {
       ing.n.toLowerCase().includes(q) ||
       ing.cat.toLowerCase().includes(q) ||
       (ing.k_id ? ing.k_id.toLowerCase().includes(q) : false);
+    const catRank = (order: string[], cat: string) => {
+      const idx = order.indexOf(cat);
+      return idx < 0 ? 999 : idx;
+    };
     if (pickerStage === 'toast') {
       return Object.values(TOAST_LIB)
         .filter((ing) => (q ? matchQ(ing) : !pickerCat || ing.cat === pickerCat))
-        .sort((a, b) => (TOAST_CAT_ORDER.indexOf(a.cat) + 99) - (TOAST_CAT_ORDER.indexOf(b.cat) + 99));
+        .sort((a, b) => catRank(TOAST_CAT_ORDER, a.cat) - catRank(TOAST_CAT_ORDER, b.cat));
     }
     return Object.values(CN_LIB)
       .filter((ing) => (q ? matchQ(ing) : !pickerCat || ing.cat === pickerCat))
-      .sort((a, b) => (CN_CAT_ORDER.indexOf(a.cat) + 99) - (CN_CAT_ORDER.indexOf(b.cat) + 99));
+      .sort((a, b) => catRank(CN_CAT_ORDER, a.cat) - catRank(CN_CAT_ORDER, b.cat));
   }, [pickerStage, pickerCat, pickerQuery, CN_LIB, TOAST_LIB]);
 
   const rawPickerCategories = pickerStage === 'toast' ? TOAST_CAT_ORDER : CN_CAT_ORDER;
   const pickerCategories = useMemo(() => {
+    // 成品熟重有内容时补一个分类胶囊（放在原始食材分类之后）
+    const lib = pickerStage === 'toast' ? TOAST_LIB : CN_LIB;
+    const hasDish = Object.values(lib).some((i) => i.cat === DISH_ING_CAT);
+    const cats = hasDish ? [...rawPickerCategories, DISH_ING_CAT] : rawPickerCategories;
     const defCat = pickerStage && pickerStage !== 'toast' ? STAGE_DEFAULT_CAT[pickerStage] : null;
-    if (!defCat || !rawPickerCategories.includes(defCat)) return rawPickerCategories;
-    return [defCat, ...rawPickerCategories.filter((c) => c !== defCat)];
-  }, [rawPickerCategories, pickerStage]);
+    if (!defCat || !cats.includes(defCat)) return cats;
+    return [defCat, ...cats.filter((c) => c !== defCat)];
+  }, [rawPickerCategories, pickerStage, CN_LIB, TOAST_LIB]);
 
-  const totalCnCount = Object.keys(CN_LIB).length;
-  const totalToastCount = Object.keys(TOAST_LIB).length;
+  // 食材库计数不把「成品熟重」算进原始食材（成品有独立子分类）
+  const totalCnCount = Object.values(CN_LIB).filter((i) => i.cat !== DISH_ING_CAT).length;
+  const totalToastCount = Object.values(TOAST_LIB).filter((i) => i.cat !== DISH_ING_CAT).length;
 
   const createIngKcal = createIngTarget
     ? Math.max(0, parseFloat(createIngTarget.c) || 0) * 4 +
@@ -5547,6 +5880,182 @@ export default function App() {
     </button>
   );
 
+  // 摄入页每一笔的通用行（六餐框内复用）；长按进入多选，选中后行首出现蓝色勾标
+  const renderIntakeRow = (e: IntakeEntry) => {
+    const t = new Date(e.ts);
+    const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    const picked = selIntake.includes(e.id);
+    const multi = selIntake.length > 0;
+    const clearLp = () => {
+      if (longPressTimer.current) {
+        window.clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+    };
+    return (
+      <div
+        key={e.id}
+        className="flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors select-none"
+        style={{ backgroundColor: picked ? '#EFF6FF' : theme.cardBg, borderColor: picked ? '#2563EB' : theme.border }}
+        onPointerDown={() => {
+          longPressFired.current = false;
+          clearLp();
+          longPressTimer.current = window.setTimeout(() => {
+            longPressFired.current = true;
+            setSelIntake((prev) => (prev.includes(e.id) ? prev : [...prev, e.id]));
+          }, 480);
+        }}
+        onPointerUp={() => {
+          clearLp();
+          // 长按抬手后紧跟的那一次 click 要吞掉，但之后再点别的行不能被误吞
+          window.setTimeout(() => { longPressFired.current = false; }, 350);
+        }}
+        onPointerLeave={clearLp}
+        onPointerCancel={clearLp}
+      >
+        {multi ? (
+          <span
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+            style={
+              picked
+                ? { backgroundColor: '#2563EB', color: '#FFFFFF' }
+                : { border: '1.5px solid #CBD5E1', backgroundColor: 'transparent' }
+            }
+          >
+            {picked && <Check className="h-3 w-3" />}
+          </span>
+        ) : (
+          <span className="w-9 shrink-0 text-[10px] font-semibold tabular-nums text-[#94A3B8]">{hhmm}</span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (longPressFired.current) { longPressFired.current = false; return; }
+            if (multi) {
+              setSelIntake((prev) => (prev.includes(e.id) ? prev.filter((x) => x !== e.id) : [...prev, e.id]));
+              return;
+            }
+            setIntakeDraft({
+              ...intakeDraftFromEntry(e),
+              g: e.g > 0 ? fmt01(e.g) : '',
+              kcal: e.kcal > 0 ? String(Math.round(e.kcal)) : '',
+              c: e.c > 0 ? fmt01(e.c) : '',
+              p: e.p > 0 ? fmt01(e.p) : '',
+              f: e.f > 0 ? fmt01(e.f) : '',
+              meal: e.meal ?? mealFromTs(e.ts),
+            });
+          }}
+          className="min-w-0 flex-1 text-left cursor-pointer"
+          title={multi ? '点按加入/移出选择' : '点按修改这一笔（长按多选）'}
+        >
+          <div className="truncate text-sm font-bold text-[#0F172A]">{e.name}</div>
+          <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
+            {e.g > 0 && <span>{fmt01(e.g)}g · </span>}
+            <span className="font-bold text-[#2563EB]">{Math.round(e.kcal)} kcal</span>
+            <span className="ml-1.5">碳 {fmt01(e.c)} · 蛋 {fmt01(e.p)} · 脂 {fmt01(e.f)}</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setIntakeLog((prev) => prev.filter((x) => x.id !== e.id));
+            setSelIntake((prev) => prev.filter((x) => x !== e.id));
+            showToast('已删除这一笔');
+          }}
+          className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
+          title="删除这一笔"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  };
+
+  // 复制所选记录到「指定日期 + 指定餐次」
+  const copySelectedIntake = () => {
+    const picked = intakeLog.filter((e) => selIntake.includes(e.id));
+    if (picked.length === 0) { setCopyPanelOpen(false); setSelIntake([]); return; }
+    const base = entryTsForDate(copyDate);
+    const stamp = Date.now();
+    const copies = picked.map((e, i) => ({
+      ...e,
+      id: `i_${stamp}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+      date: copyDate,
+      ts: base + i * 1000,
+      meal: copyMealSel,
+    }));
+    setIntakeLog((prev) => [...prev, ...copies]);
+    setCopyPanelOpen(false);
+    setSelIntake([]);
+    setIntakeDate(copyDate);
+    window.scrollTo({ top: 0 });
+    const mealLabel = MEAL_ORDER.find((x) => x.id === copyMealSel)?.label || '';
+    showToast(`已复制 ${copies.length} 笔到 ${dateLabel(copyDate)} · ${mealLabel}`);
+  };
+
+  // 把所选「食材」合成一份新菜谱存进目录
+  const saveSelectedIntakeAsRecipe = () => {
+    const picked = intakeLog.filter((e) => selIntake.includes(e.id));
+    const name = saveDishName.trim();
+    if (!name) { showToast('先写个菜名'); return; }
+    const stamp = Date.now();
+    if (saveDishKind === 'cn') {
+      const items = picked
+        .filter((e) => !!e.ingKey && !!CN_LIB[e.ingKey] && e.g > 0)
+        .map((e) => ({ key: e.ingKey as string, g: e.g, stage: '主料' }));
+      if (items.length === 0) { showToast('所选里没有能识别的中餐食材'); return; }
+      const rec: CnRecipe = {
+        id: `cn_custom_${stamp}`,
+        createdAt: stamp,
+        name,
+        tag: '自建配方',
+        seasonName: '自建',
+        cookedW: items.reduce((s, it) => s + it.g, 0),
+        splits: 1,
+        note: '来自摄入页长按多选合成',
+        items,
+        steps: [],
+        isCustom: true,
+      };
+      setCnCustom((prev) => [rec, ...prev]);
+      const skipped = picked.length - items.length;
+      showToast(`已存「${name}」到目录（${items.length} 种食材${skipped > 0 ? `，跳过 ${skipped} 笔非食材记录` : ''}）`);
+    } else {
+      const items = picked
+        .filter((e) => !!e.ingKey && !!TOAST_LIB[e.ingKey] && e.g > 0)
+        .map((e) => ({
+          key: e.ingKey as string,
+          name: e.name,
+          cat: (TOAST_LIB[e.ingKey as string] as any).cat || '其他',
+          g: e.g,
+          note: '',
+        }));
+      if (items.length === 0) { showToast('所选里没有能识别的烘焙原料'); return; }
+      const rec: ToastRecipe = {
+        id: `toast_custom_${stamp}`,
+        createdAt: stamp,
+        name,
+        cat: 'custom',
+        tag: '自建',
+        desc: `摄入页多选合成 · 合计 ${fmtInt(items.reduce((s, it) => s + it.g, 0))}g`,
+        boxes: 1,
+        items,
+        prefs: [],
+        isCustom: true,
+      };
+      setToastCustom((prev) => [rec, ...prev]);
+      const skipped = picked.length - items.length;
+      showToast(`已存「${name}」到目录（${items.length} 种原料${skipped > 0 ? `，跳过 ${skipped} 笔非原料记录` : ''}）`);
+    }
+    setSaveDishPanelOpen(false);
+    setSelIntake([]);
+    setCatalogSort('time');
+    setCatalogSortDir('desc');
+    setTab('catalog');
+    setCatalogSub('recipes');
+    window.scrollTo({ top: 0 });
+  };
+
   return (
     <div
       style={{
@@ -5668,6 +6177,7 @@ export default function App() {
                         kind: isCn ? 'cn' : 'toast',
                         id: '__current__',
                         g: String(Math.round((baseW > 0 ? baseW : 100) * 10) / 10),
+                        meal: pickMeal ?? mealFromTs(Date.now()),
                       });
                     }}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-bold text-[#F1F5F9] ring-1 ring-white/25 active:scale-95 transition-transform cursor-pointer"
@@ -7034,7 +7544,35 @@ export default function App() {
           )}
 
           {/* ---------------- TAB: CATALOG ---------------- */}
+          {/* ---------------- TAB: CATALOG（目录） ---------------- */}
           {tab === 'catalog' && (
+            <div className="flex gap-1 overflow-x-auto pb-0.5">
+              {([
+                { id: 'recipes' as const, label: '配方目录' },
+                { id: 'pantry' as const, label: '食材库' },
+              ]).map((c) => {
+                const on = catalogSub === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setCatalogSub(c.id);
+                      if (c.id === 'pantry') setPantrySub(mode);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                      on ? 'bg-[#0F172A] text-[#F1F5F9]' : 'bg-[#F1F5F9] text-[#475569]'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'catalog' && catalogSub === 'recipes' && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-[#475569]">
@@ -7587,17 +8125,8 @@ export default function App() {
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <h3 className="text-sm font-semibold text-slate-900">体重趋势 (kg)</h3>
-                                <p className="text-[11px] text-slate-500">蓝线 = 体重 · 灰虚线 = 7 日均 · 绿虚线 = 目标</p>
+                                <p className="text-[11px] text-slate-500">蓝线 = 7 日均 · 灰虚线 = 实际体重 · 绿虚线 = 目标 · 蓝点 = 周日基准日</p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => setBodyShowMA7(!bodyShowMA7)}
-                                className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                                  bodyShowMA7 ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-500'
-                                }`}
-                              >
-                                7 日均
-                              </button>
                             </div>
                             {chartData.filter((d) => d.weight !== null).length < 2 ? (
                               <div className="mt-3 rounded-xl bg-slate-50 px-3 py-8 text-center text-[11px] text-slate-400">至少 2 条带体重的记录才会画出趋势</div>
@@ -7615,11 +8144,32 @@ export default function App() {
                                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
                                     <YAxis tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} domain={['auto', 'auto']} width={38} />
                                     <Tooltip contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }} />
-                                    <Area type="monotone" dataKey="weight" name="体重" stroke="none" fill="url(#rmWeightFill)" isAnimationActive={false} />
-                                    <Line type="monotone" dataKey="weight" name="体重" stroke="#2563EB" strokeWidth={2.2} dot={{ r: 2.5 }} connectNulls isAnimationActive={false} />
-                                    {bodyShowMA7 && (
-                                      <Line type="monotone" dataKey="weightMA7" name="7 日均" stroke="#94A3B8" strokeWidth={1.2} strokeDasharray="4 3" dot={false} connectNulls isAnimationActive={false} />
-                                    )}
+                                    <Area type="monotone" dataKey="weightMA7" name="7 日均" stroke="none" fill="url(#rmWeightFill)" isAnimationActive={false} />
+                                    <Line
+                                      type="monotone"
+                                      dataKey="weight"
+                                      name="实际体重"
+                                      stroke="#94A3B8"
+                                      strokeWidth={1.2}
+                                      strokeDasharray="4 3"
+                                      dot={false}
+                                      connectNulls
+                                      isAnimationActive={false}
+                                    />
+                                    <Line
+                                      type="monotone"
+                                      dataKey="weightMA7"
+                                      name="7 日均"
+                                      stroke="#2563EB"
+                                      strokeWidth={2.4}
+                                      dot={(props: any) => {
+                                        const { cx, cy, payload } = props;
+                                        if (!payload?.isSunday || payload?.weightMA7 === null || payload?.weightMA7 === undefined) return <g key={props.key} />;
+                                        return <circle key={props.key} cx={cx} cy={cy} r={3.4} fill="#2563EB" stroke="#FFFFFF" strokeWidth={1.6} />;
+                                      }}
+                                      connectNulls
+                                      isAnimationActive={false}
+                                    />
                                     {s.targetWeight !== null && (
                                       <ReferenceLine y={s.targetWeight} stroke="#10B981" strokeDasharray="5 4" label={{ value: `目标 ${bFmt(s.targetWeight, 1)}`, position: 'insideTopRight', fontSize: 9, fill: '#10B981' }} />
                                     )}
@@ -7633,7 +8183,7 @@ export default function App() {
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <h3 className="text-sm font-semibold text-slate-900">{bodyEnergyMode === 'deficit' ? (isBulk ? '缺口 / 盈余' : '缺口/盈余') : '摄入 vs 消耗'}</h3>
-                                <p className="text-[11px] text-slate-500">{bodyEnergyMode === 'deficit' ? '绿 = 有缺口 · 橙 = 盈余 · 虚线 = 建议区间' : '柱 = 实际摄入 · 虚线 = 建议区间 · 灰线 = TDEE'}</p>
+                                <p className="text-[11px] text-slate-500">{bodyEnergyMode === 'deficit' ? '绿 = 有缺口 · 橙 = 盈余 · 虚线 = 建议区间' : '柱 = 实际摄入（超 TDEE 标红）· 虚线 = 建议区间 · 灰线 = TDEE'}</p>
                               </div>
                               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
                                 {([
@@ -7679,7 +8229,20 @@ export default function App() {
                                     <>
                                       {s.sugIntakeMin !== null && <ReferenceLine y={s.sugIntakeMin} stroke="#94A3B8" strokeDasharray="4 3" />}
                                       {s.sugIntakeMax !== null && <ReferenceLine y={s.sugIntakeMax} stroke="#94A3B8" strokeDasharray="4 3" />}
-                                      <Bar dataKey="intake" name="实际摄入" fill="#2563EB" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                                      <Bar dataKey="intake" name="实际摄入" radius={[2, 2, 0, 0]} isAnimationActive={false}>
+                                        {chartData.map((d) => (
+                                          <Cell
+                                            key={d.date}
+                                            fill={
+                                              d.intake === null
+                                                ? '#E2E8F0'
+                                                : d.tdee !== null && Number(d.intake) > Number(d.tdee)
+                                                  ? '#EF4444'
+                                                  : '#2563EB'
+                                            }
+                                          />
+                                        ))}
+                                      </Bar>
                                       <Line type="monotone" dataKey="tdee" name="TDEE" stroke="#64748B" strokeWidth={1.4} strokeDasharray="4 3" dot={false} connectNulls isAnimationActive={false} />
                                     </>
                                   )}
@@ -8234,6 +8797,41 @@ export default function App() {
 
               {bodySub === 'planner' && (
                 <div className="space-y-4">
+                  {/* 周期切换（从身体参数弹窗移到规划页，点即生效） */}
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900">训练周期</h3>
+                        <p className="text-[11px] text-slate-500">切换后全站 BMR、TDEE、建议摄入与本周规划立刻按新周期重算</p>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                        {([
+                          { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white', desc: '按周降幅算缺口' },
+                          { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white', desc: '按周增重算盈余' },
+                        ]).map((o) => (
+                          <button
+                            key={o.v}
+                            type="button"
+                            title={o.desc}
+                            onClick={() => {
+                              if (bodyParams.mode === o.v) return;
+                              setBodyParams({ ...bodyParams, mode: o.v });
+                              showToast(o.v === 'bulk' ? '已切到增肌期，规划按周增重重算' : '已切到减脂期，规划按周降幅重算');
+                            }}
+                            className={`rounded-md px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                              bodyParams.mode === o.v ? o.on : 'text-slate-500 hover:bg-slate-100'
+                            }`}
+                          >
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+                      {bodyParams.mode === 'bulk' ? '建议摄入 = TDEE + 增重盈余（按周增重比例折算）' : '建议摄入 = TDEE − 减脂缺口（按周降幅比例折算）'}
+                    </p>
+                  </div>
+
                   {/* 每周比例可自定义 */}
                   <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -8854,24 +9452,15 @@ export default function App() {
                 </div>
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2">
                   <span className="text-[11px] font-medium text-slate-700">周期</span>
-                  {([
-                    { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white', desc: '按周降幅算缺口' },
-                    { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white', desc: '按周增重算盈余' },
-                  ]).map((o) => (
-                    <button
-                      key={o.v}
-                      type="button"
-                      onClick={() => setBodyParamDraft({ ...bodyParamDraft, mode: o.v })}
-                      className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
-                        bodyParamDraft.mode === o.v ? o.on : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                      }`}
-                      title={o.desc}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
+                  <span
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold text-white ${
+                      bodyParamDraft.mode === 'bulk' ? 'bg-[#28255a]' : 'bg-blue-600'
+                    }`}
+                  >
+                    {bodyParamDraft.mode === 'bulk' ? '增肌期' : '减脂期'}
+                  </span>
                   <span className="text-[10px] text-slate-400">
-                    {bodyParamDraft.mode === 'bulk' ? '建议摄入 = TDEE + 增重盈余' : '建议摄入 = TDEE − 减脂缺口'}
+                    在「身体 → 规划」页顶部切换 · {bodyParamDraft.mode === 'bulk' ? '建议摄入 = TDEE + 增重盈余' : '建议摄入 = TDEE − 减脂缺口'}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -9038,21 +9627,6 @@ export default function App() {
               <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMeSub('pantry');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="flex w-full items-center gap-3 border-b border-[#E2E8F0]/70 px-3.5 py-3 text-left active:bg-[#F1F5F9] transition-colors cursor-pointer"
-                >
-                  <Package className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[#0F172A]">食材库</div>
-                    <div className="mt-0.5 text-[10px] text-[#475569]">新增、编辑、删除食材与营养参数</div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#CBD5E1]" />
-                </button>
-                <button
-                  type="button"
                   onClick={() => setIntakeGoalDraft(goalDraftFromGoal(intakeGoal))}
                   className="flex w-full items-center gap-3 border-b border-[#E2E8F0]/70 px-3.5 py-3 text-left active:bg-[#F1F5F9] transition-colors cursor-pointer"
                 >
@@ -9060,22 +9634,6 @@ export default function App() {
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold text-[#0F172A]">每日目标</div>
                     <div className="mt-0.5 text-[10px] text-[#475569]">热量与碳蛋脂、膳食纤维、钠等 13 项手填</div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#CBD5E1]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('intake');
-                    setDishPickOpen(true);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="flex w-full items-center gap-3 border-b border-[#E2E8F0]/70 px-3.5 py-3 text-left active:bg-[#F1F5F9] transition-colors cursor-pointer"
-                >
-                  <UtensilsCrossed className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[#0F172A]">成品熟重库</div>
-                    <div className="mt-0.5 text-[10px] text-[#475569]">已存 {dishes.length} 份 · 中餐与烘焙共用，记入摄入时选用</div>
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-[#CBD5E1]" />
                 </button>
@@ -9558,100 +10116,220 @@ export default function App() {
             </div>
           )}
 
-          {/* ---------------- TAB: ME → 食材库（页栈二级） ---------------- */}
-          {tab === 'me' && meSub === 'pantry' && (
+          {/* ---------------- TAB: CATALOG → 食材库 ---------------- */}
+          {tab === 'catalog' && catalogSub === 'pantry' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMeSub('menu')}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-[#475569] active:scale-95 transition-transform cursor-pointer"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  我的
-                </button>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#475569]">食材库</span>
-                  {renderModePill()}
-                </div>
+              {/* 子分类：中餐食材 / 烘焙原料 / 成品熟重 */}
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { id: 'cn' as const, label: '中餐食材' },
+                  { id: 'toast' as const, label: '烘焙原料' },
+                  { id: 'dish' as const, label: '成品熟重' },
+                ]).map((c) => {
+                  const on = pantrySub === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setPantrySub(c.id);
+                        if (c.id !== 'dish') setMode(c.id);
+                      }}
+                      className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold transition cursor-pointer active:scale-[0.98] ${
+                        on ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                      }`}
+                    >
+                      {c.label}
+                      {c.id === 'dish' && dishes.length > 0 && (
+                        <span className={`rounded-full px-1 text-[9px] font-bold ${on ? 'bg-white/25' : 'bg-[#E2E8F0] text-[#1D4ED8]'}`}>
+                          {dishes.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+
               <div className="relative">
                 <Search className="absolute left-3 top-2 h-4 w-4 text-[#475569]" />
                 <input
                   type="text"
                   value={pantrySearch}
                   onChange={(e) => setPantrySearch(e.target.value)}
-                  placeholder={mode === 'cn' ? `搜索 ${totalCnCount} 种中餐食材...` : `搜索 ${totalToastCount} 种烘焙原料...`}
+                  placeholder={
+                    pantrySub === 'dish'
+                      ? `搜索 ${dishes.length} 份成品熟重...`
+                      : pantrySub === 'toast'
+                        ? `搜索 ${totalToastCount} 种烘焙原料...`
+                        : `搜索 ${totalCnCount} 种中餐食材...`
+                  }
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={openCreateIng}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                {mode === 'cn' ? '创建食材' : '创建原料'}
-              </button>
+              {pantrySub === 'dish' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setDishDraft(emptyDishDraft())}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    手动添加成品
+                  </button>
+                  <div className="px-1 text-[11px] text-[#475569]">
+                    提示：配方页点「存成品」按实测熟重存入，也可在这里手填；点按卡片填吃了多少克记入摄入 · 铅笔改营养 · 垃圾桶删除
+                  </div>
+                  {(() => {
+                    const q = pantrySearch.trim().toLowerCase();
+                    const groups = ([
+                      ['cn', '中餐'],
+                      ['toast', '烘焙'],
+                    ] as const).map(([k, label]) => ({
+                      key: k,
+                      label,
+                      list: dishes
+                        .filter((d) => d.kind === k && (!q || d.name.toLowerCase().includes(q)))
+                        .slice()
+                        .sort((a, b) => b.createdAt - a.createdAt),
+                    }));
+                    const hit = groups.reduce((n, g) => n + g.list.length, 0);
+                    if (hit === 0) {
+                      return (
+                        <div className="rounded-xl border border-dashed border-[#E2E8F0] bg-white px-3 py-7 text-center">
+                          <p className="text-xs font-semibold text-[#475569]">{dishes.length === 0 ? '成品库还是空的' : '没搜到匹配的成品'}</p>
+                          <p className="mt-1 text-[10px] text-[#94A3B8]">去配方页填好熟重后点「存成品」，或用上方「手动添加成品」手填每 100g 营养</p>
+                        </div>
+                      );
+                    }
+                    return groups.map((g) =>
+                      g.list.length === 0 ? null : (
+                        <div key={g.key} className="space-y-1.5">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-xs font-bold text-[#1D4ED8]">{g.label}</span>
+                            <span className="text-[11px] text-[#475569]">{g.list.length} 项</span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {g.list.map((d) => (
+                              <div key={d.id} className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined })}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                  title="选这个成品，填实际吃了多少克"
+                                >
+                                  <div className="truncate text-sm font-bold text-[#0F172A]">{d.name}</div>
+                                  <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
+                                    {fmtInt(d.kcal)} kcal/100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
+                                    {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">（熟重 {fmtInt(d.cookedW)}g）</span>}
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDishDraft(dishDraftFrom(d))}
+                                  className="shrink-0 rounded-lg p-1.5 text-[#475569] cursor-pointer active:scale-95 transition-transform"
+                                  title="编辑这个成品的每 100g 碳蛋脂与备选营养"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteDish(d)}
+                                  className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
+                                  title={d.fromIng ? `删除该成品，并把「${d.name}」放回食材库` : '删除该成品'}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    );
+                  })()}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={openCreateIng}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {pantrySub === 'cn' ? '创建食材' : '创建原料'}
+                  </button>
 
-              <div className="px-1 text-[11px] text-[#475569]">
-                提示：点按卡片加入配方 · 长按卡片修改碳蛋脂、添加糖、钠与默认克重（数字为 kcal · 碳/蛋/脂）
-              </div>
+                  <div className="px-1 text-[11px] text-[#475569]">
+                    提示：点按卡片加入配方 · 长按卡片修改碳蛋脂、添加糖、钠与默认克重（数字为 kcal · 碳/蛋/脂）
+                  </div>
 
-              {(mode === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
-                .map((cat) => {
-                  const q = pantrySearch.trim().toLowerCase();
-                  const list =
-                    mode === 'cn'
-                      ? Object.values(CN_LIB).filter(
-                          (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
-                        )
-                      : Object.values(TOAST_LIB).filter(
-                          (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
-                        );
-                  if (list.length === 0) return null;
-                  return (
-                    <div key={cat} className="space-y-1.5">
-                      <div className="flex items-center justify-between px-1">
-                        <span className="text-xs font-bold text-[#1D4ED8]">{cat}</span>
-                        <span className="text-[11px] text-[#475569]">{list.length} 项</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        {list.map((ing) => (
-                          <PantryTile
-                            key={ing.k_id}
-                            name={ing.n}
-                            kcal={ingKcalPer100(ing)}
-                            c={ing.c}
-                            p={ing.p}
-                            f={ing.f}
-                            defaultG={ing.g}
-                            isEdited={mode === 'cn' ? Boolean(cnOverrides[ing.k_id]) : Boolean(toastOverrides[ing.k_id])}
-                            onAdd={() =>
-                              mode === 'cn'
-                                ? addCnItem(ing.k_id, normalizeStage((ing as CnIng).stage, ing as CnIng))
-                                : addToastItem(ing.k_id)
-                            }
-                            onLongEdit={() =>
-                              setEditIngTarget({
-                                key: ing.k_id,
-                                name: ing.n,
-                                c: fmt01(ing.c),
-                                p: fmt01(ing.p),
-                                f: fmt01(ing.f),
-                                na: mode === 'cn' ? fmtInt((ing as CnIng).na) : '0',
-                                addedSugar: fmt01(getAddedSugarPer100(ing)),
-                                g: fmt01(ing.g),
-                                hasNa: mode === 'cn',
-                              })
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
+                  {(pantrySub === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
+                    .map((cat) => {
+                      const q = pantrySearch.trim().toLowerCase();
+                      const list =
+                        pantrySub === 'cn'
+                          ? Object.values(CN_LIB).filter(
+                              (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
+                            )
+                          : Object.values(TOAST_LIB).filter(
+                              (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
+                            );
+                      if (list.length === 0) return null;
+                      return (
+                        <div key={cat} className="space-y-1.5">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-xs font-bold text-[#1D4ED8]">{cat}</span>
+                            <span className="text-[11px] text-[#475569]">{list.length} 项</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                            {list.map((ing) => (
+                              <PantryTile
+                                key={ing.k_id}
+                                name={ing.n}
+                                kcal={ingKcalPer100(ing)}
+                                c={ing.c}
+                                p={ing.p}
+                                f={ing.f}
+                                defaultG={ing.g}
+                                isEdited={pantrySub === 'cn' ? Boolean(cnOverrides[ing.k_id]) : Boolean(toastOverrides[ing.k_id])}
+                                onAdd={() =>
+                                  pantrySub === 'cn'
+                                    ? addCnItem(ing.k_id, normalizeStage((ing as CnIng).stage, ing as CnIng))
+                                    : addToastItem(ing.k_id)
+                                }
+                                onLongEdit={() =>
+                                  setEditIngTarget({
+                                    key: ing.k_id,
+                                    name: ing.n,
+                                    c: fmt01(ing.c),
+                                    p: fmt01(ing.p),
+                                    f: fmt01(ing.f),
+                                    na: pantrySub === 'cn' ? fmtInt((ing as CnIng).na) : '0',
+                                    addedSugar: fmt01(getAddedSugarPer100(ing)),
+                                    g: fmt01(ing.g),
+                                    hasNa: pantrySub === 'cn',
+                                    mode: pantrySub === 'cn' ? 'cn' : 'toast',
+                                    cat: ing.cat,
+                                    catBase: ing.cat,
+                                    micro: (() => {
+                                      const m = pickMicro(ing) as Record<string, number | undefined>;
+                                      const outM: Record<string, string> = {};
+                                      MICRO_KEYS.forEach((mk) => {
+                                        const v = m[mk];
+                                        if (typeof v === 'number' && isFinite(v)) outM[mk] = fmt01(v);
+                                      });
+                                      return outM;
+                                    })(),
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </>
+              )}
             </div>
           )}
 
@@ -10080,6 +10758,8 @@ export default function App() {
             const pct = goal.kcal > 0 ? Math.min(1, intakeDayTotals.kcal / goal.kcal) : 0;
             const over = intakeDayTotals.kcal > goal.kcal;
             const isToday = intakeDate === localDateKey();
+            // 允许提前记到后五天
+            const canGoNext = intakeDate < shiftDateKey(localDateKey(), 5);
             const macroRows = [
               { label: '碳水', val: intakeDayTotals.c, max: goal.c, color: '#2563EB' },
               { label: '蛋白', val: intakeDayTotals.p, max: goal.p, color: '#3F6E82' },
@@ -10119,9 +10799,9 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => { if (!isToday) setIntakeDate((d) => shiftDateKey(d, 1)); }}
-                    className={`rounded-xl px-3 py-1.5 text-lg font-bold cursor-pointer active:scale-95 transition-transform ${isToday ? 'text-[#CBD5E1]' : 'text-[#475569]'}`}
-                    title="后一天"
+                    onClick={() => { if (canGoNext) setIntakeDate((d) => shiftDateKey(d, 1)); }}
+                    className={`rounded-xl px-3 py-1.5 text-lg font-bold cursor-pointer active:scale-95 transition-transform ${canGoNext ? 'text-[#475569]' : 'text-[#CBD5E1]'}`}
+                    title={canGoNext ? '后一天（可提前记到后五天）' : '最多只能记到后五天'}
                   >
                     ›
                   </button>
@@ -10201,46 +10881,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* 三个动作 */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDishPickOpen(true)}
-                    className="flex items-center justify-center gap-1 rounded-2xl px-1.5 py-2.5 text-xs font-bold text-white shadow-sm cursor-pointer active:scale-[0.98] transition-transform"
-                    style={{ backgroundColor: theme.accent }}
-                  >
-                    <UtensilsCrossed className="h-3.5 w-3.5" />
-                    从成品
-                    {dishes.length > 0 && (
-                      <span className="rounded-full bg-white/25 px-1.5 text-[10px] font-bold">{dishes.length}</span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRecipePickOpen(true)}
-                    className="flex items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 text-xs font-bold cursor-pointer active:scale-[0.98] transition-transform"
-                    style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: '#475569' }}
-                  >
-                    <BookOpen className="h-3.5 w-3.5" />
-                    从配方
-                    <span className="rounded-full bg-[#F1F5F9] px-1.5 text-[10px] font-bold text-[#475569]">
-                      {allCnRecipeList.length + allToastRecipeList.length}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIngPickOpen(true)}
-                    className="flex items-center justify-center gap-1 rounded-2xl border px-1.5 py-2.5 text-xs font-bold cursor-pointer active:scale-[0.98] transition-transform"
-                    style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: '#475569' }}
-                  >
-                    <Package className="h-3.5 w-3.5" />
-                    从食材
-                    <span className="rounded-full bg-[#F1F5F9] px-1.5 text-[10px] font-bold text-[#475569]">
-                      {Object.keys(CN_LIB).length + Object.keys(TOAST_LIB).length}
-                    </span>
-                  </button>
-                </div>
-
                 {/* 其余营养素（纤维 / 添加糖 / 钠 / 微量元素） */}
                 <div
                   className="space-y-2.5 rounded-2xl border p-3.5"
@@ -10307,72 +10947,86 @@ export default function App() {
                   </details>
                 </div>
 
-                {/* 当日清单 */}
-                <div>
-                  <h2 className="px-1 pb-1.5 text-sm font-bold text-[#0F172A]">
-                    {isToday ? '今日记录' : `${dateLabel(intakeDate)} 记录`}
-                  </h2>
-                  {intakeDayEntries.length === 0 ? (
-                    <div
-                      className="rounded-xl border border-dashed px-3 py-6 text-center"
-                      style={{ borderColor: theme.border, backgroundColor: theme.cardBg }}
-                    >
-                      <p className="text-xs text-[#475569]">这一天还没有记录</p>
-                      <p className="mt-1 text-[10px] text-[#94A3B8]">点「从成品」「从配方」或「从食材」选一样，填克数就记上了</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {intakeDayEntries.map((e) => {
-                        const t = new Date(e.ts);
-                        const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-                        return (
-                          <div
-                            key={e.id}
-                            className="flex items-center gap-2 rounded-xl border px-2.5 py-2"
-                            style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                {/* 当日清单 · 六餐分框，每餐自带 从成品 / 从配方 / 从食材 */}
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between px-1">
+                    <h2 className="text-sm font-bold text-[#0F172A]">
+                      {isToday ? '今日记录 · 六餐' : `${dateLabel(intakeDate)} 记录 · 六餐`}
+                    </h2>
+                    <span className="text-[10px] tabular-nums text-[#94A3B8]">
+                      {intakeDayEntries.length} 笔 · {fmt01(intakeDayTotals.g)} g
+                    </span>
+                  </div>
+                  {MEAL_ORDER.map((m) => {
+                    const list = intakeDayEntries.filter((e) => (e.meal ?? mealFromTs(e.ts)) === m.id);
+                    const mealKcal = list.reduce((s, e) => s + (e.kcal || 0), 0);
+                    return (
+                      <div
+                        key={m.id}
+                        className="rounded-2xl border p-2.5"
+                        style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                      >
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#0F172A]">{m.label}</span>
+                            <span className="rounded-full bg-[#F1F5F9] px-1.5 py-px text-[9px] font-bold tabular-nums text-[#475569]">
+                              {list.length}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-bold tabular-nums text-[#2563EB]">{fmtInt(mealKcal)} kcal</span>
+                        </div>
+                        {list.length > 0 ? (
+                          <div className="mt-1.5 space-y-1.5">{list.map((e) => renderIntakeRow(e))}</div>
+                        ) : (
+                          <p className="mt-1 px-0.5 text-[10px] text-[#94A3B8]">还没记，点下面加一样</p>
+                        )}
+                        <div className="mt-1.5 grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPickMeal(m.id);
+                              setPickTab('dish');
+                              setIngPickQuery('');
+                            }}
+                            className="flex items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-bold text-white cursor-pointer active:scale-[0.97] transition-transform"
+                            style={{ backgroundColor: theme.accent }}
+                            title={`从成品熟重挑一样记进${m.label}`}
                           >
-                            <span className="w-9 shrink-0 text-[10px] font-semibold tabular-nums text-[#94A3B8]">{hhmm}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setIntakeDraft({
-                                  ...intakeDraftFromEntry(e),
-                                  g: e.g > 0 ? fmt01(e.g) : '',
-                                  kcal: e.kcal > 0 ? String(Math.round(e.kcal)) : '',
-                                  c: e.c > 0 ? fmt01(e.c) : '',
-                                  p: e.p > 0 ? fmt01(e.p) : '',
-                                  f: e.f > 0 ? fmt01(e.f) : '',
-                                })
-                              }
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                              title="点按修改这一笔"
-                            >
-                              <div className="truncate text-sm font-bold text-[#0F172A]">{e.name}</div>
-                              <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
-                                {e.g > 0 && <span>{fmt01(e.g)}g · </span>}
-                                <span className="font-bold text-[#2563EB]">{Math.round(e.kcal)} kcal</span>
-                                <span className="ml-1.5">碳 {fmt01(e.c)} · 蛋 {fmt01(e.p)} · 脂 {fmt01(e.f)}</span>
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIntakeLog((prev) => prev.filter((x) => x.id !== e.id));
-                                showToast('已删除这一笔');
-                              }}
-                              className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
-                              title="删除这一笔"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                      <div className="px-1 pt-0.5 text-[10px] text-[#94A3B8]">
-                        合计 {intakeDayEntries.length} 笔 · 食物总重 {fmt01(intakeDayTotals.g)} g
+                            <UtensilsCrossed className="h-3 w-3" />
+                            从成品
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPickMeal(m.id);
+                              setPickTab('recipe');
+                              setIngPickQuery('');
+                            }}
+                            className="flex items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[10px] font-bold cursor-pointer active:scale-[0.97] transition-transform"
+                            style={{ backgroundColor: theme.softBg, borderColor: theme.border, color: '#475569' }}
+                            title={`从已存配方挑一样记进${m.label}`}
+                          >
+                            <BookOpen className="h-3 w-3" />
+                            从配方
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPickMeal(m.id);
+                              setPickTab('ing');
+                              setIngPickQuery('');
+                            }}
+                            className="flex items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[10px] font-bold cursor-pointer active:scale-[0.97] transition-transform"
+                            style={{ backgroundColor: theme.softBg, borderColor: theme.border, color: '#475569' }}
+                            title={`从食材库挑一样记进${m.label}`}
+                          >
+                            <Package className="h-3 w-3" />
+                            从食材
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })}
                 </div>
 
                 {/* 同步到身体 + 复制日汇总 */}
@@ -10440,6 +11094,63 @@ export default function App() {
                     一天按最后一次同步的值覆盖，不会累加；摄入明细 CSV 导出已移到「身体 → 记录」。
                   </p>
                 </div>
+
+                {/* 长按多选后的浮动操作条：复制 / 保存食谱 */}
+                {selIntake.length > 0 && (() => {
+                  const picked = intakeDayEntries.filter((e) => selIntake.includes(e.id));
+                  return (
+                    <div
+                      className="fixed left-0 right-0 z-40 px-3"
+                      style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom, 0px))' }}
+                    >
+                      <div
+                        className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-2.5 py-2 shadow-xl"
+                        style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
+                      >
+                        <span className="shrink-0 text-[11px] font-bold">已选 {selIntake.length}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const first = picked[0];
+                            setCopyDate(intakeDate);
+                            setCopyMealSel(first ? (first.meal ?? mealFromTs(first.ts)) : 'lunch');
+                            setCopyPanelOpen(true);
+                          }}
+                          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-white/15 py-1.5 text-xs font-bold text-[#F8FAFC] active:scale-[0.98] transition-transform"
+                          title="把所选记录复制到指定日期、指定餐次"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          复制
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cnHits = picked.filter((e) => e.ingKey && CN_LIB[e.ingKey]).length;
+                            const toastHits = picked.filter((e) => e.ingKey && TOAST_LIB[e.ingKey]).length;
+                            setSaveDishKind(toastHits > cnHits ? 'toast' : 'cn');
+                            const [, m, d] = intakeDate.split('-');
+                            setSaveDishName(`${Number(m)}月${Number(d)}日 组合餐`);
+                            setSaveDishPanelOpen(true);
+                          }}
+                          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold text-white active:scale-[0.98] transition-transform"
+                          style={{ backgroundColor: theme.accent }}
+                          title="把所选食材合成一份新菜谱存进目录"
+                        >
+                          <BookmarkPlus className="h-3.5 w-3.5" />
+                          保存食谱
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelIntake([])}
+                          className="shrink-0 cursor-pointer px-1 text-[#CBD5E1]"
+                          title="退出多选"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -10466,59 +11177,74 @@ export default function App() {
             ).map(({ id, label, icon: Icon }) => {
               const active = tab === id;
               const isRecipeBtn = id === 'recipe';
+              const isBodyBtn = id === 'body';
               const isLocked = mode === 'cn' ? cnRatioLock : toastRatioLock;
               return (
                 <button
                   key={id}
                   type="button"
-                  onPointerDown={
-                    isRecipeBtn
-                      ? () => {
-                          recipeTabLongFiredRef.current = false;
-                          if (recipeTabTimerRef.current !== null) {
-                            window.clearTimeout(recipeTabTimerRef.current);
-                          }
-                          recipeTabTimerRef.current = window.setTimeout(() => {
-                            recipeTabLongFiredRef.current = true;
-                            recipeTabTimerRef.current = null;
-                            if (mode === 'cn') {
-                              setCnRatioLock((v) => {
-                                showToast(!v ? '已开启比例锁（等比联动）' : '已关闭比例锁（单独修改）');
-                                return !v;
-                              });
-                            } else {
-                              setToastRatioLock((v) => {
-                                showToast(!v ? '已开启比例锁（等比联动）' : '已关闭比例锁（单独修改）');
-                                return !v;
-                              });
-                            }
-                          }, 420);
+                  onPointerDown={() => {
+                    if (isRecipeBtn) {
+                      recipeTabLongFiredRef.current = false;
+                      if (recipeTabTimerRef.current !== null) {
+                        window.clearTimeout(recipeTabTimerRef.current);
+                      }
+                      recipeTabTimerRef.current = window.setTimeout(() => {
+                        recipeTabLongFiredRef.current = true;
+                        recipeTabTimerRef.current = null;
+                        if (mode === 'cn') {
+                          setCnRatioLock((v) => {
+                            showToast(!v ? '已开启比例锁（等比联动）' : '已关闭比例锁（单独修改）');
+                            return !v;
+                          });
+                        } else {
+                          setToastRatioLock((v) => {
+                            showToast(!v ? '已开启比例锁（等比联动）' : '已关闭比例锁（单独修改）');
+                            return !v;
+                          });
                         }
-                      : undefined
-                  }
-                  onPointerUp={
-                    isRecipeBtn
-                      ? () => {
-                          if (recipeTabTimerRef.current !== null) {
-                            window.clearTimeout(recipeTabTimerRef.current);
-                            recipeTabTimerRef.current = null;
-                          }
-                        }
-                      : undefined
-                  }
-                  onPointerLeave={
-                    isRecipeBtn
-                      ? () => {
-                          if (recipeTabTimerRef.current !== null) {
-                            window.clearTimeout(recipeTabTimerRef.current);
-                            recipeTabTimerRef.current = null;
-                          }
-                        }
-                      : undefined
-                  }
+                      }, 420);
+                    }
+                    if (isBodyBtn) {
+                      bodyTabLongFiredRef.current = false;
+                      if (bodyTabTimerRef.current !== null) {
+                        window.clearTimeout(bodyTabTimerRef.current);
+                      }
+                      bodyTabTimerRef.current = window.setTimeout(() => {
+                        bodyTabLongFiredRef.current = true;
+                        bodyTabTimerRef.current = null;
+                        setBodyRecDraft(emptyBodyDraft(localDateKey()));
+                        showToast('已打开身体数据录入');
+                      }, 420);
+                    }
+                  }}
+                  onPointerUp={() => {
+                    if (recipeTabTimerRef.current !== null) {
+                      window.clearTimeout(recipeTabTimerRef.current);
+                      recipeTabTimerRef.current = null;
+                    }
+                    if (bodyTabTimerRef.current !== null) {
+                      window.clearTimeout(bodyTabTimerRef.current);
+                      bodyTabTimerRef.current = null;
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (recipeTabTimerRef.current !== null) {
+                      window.clearTimeout(recipeTabTimerRef.current);
+                      recipeTabTimerRef.current = null;
+                    }
+                    if (bodyTabTimerRef.current !== null) {
+                      window.clearTimeout(bodyTabTimerRef.current);
+                      bodyTabTimerRef.current = null;
+                    }
+                  }}
                   onClick={() => {
                     if (isRecipeBtn && recipeTabLongFiredRef.current) {
                       recipeTabLongFiredRef.current = false;
+                      return;
+                    }
+                    if (isBodyBtn && bodyTabLongFiredRef.current) {
+                      bodyTabLongFiredRef.current = false;
                       return;
                     }
                     setTab(id);
@@ -10528,7 +11254,13 @@ export default function App() {
                   onContextMenu={(e) => e.preventDefault()}
                   style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
                   className="relative flex flex-col items-center justify-center gap-1 py-1.5 select-none cursor-pointer"
-                  title={isRecipeBtn ? '点按回到配方 · 长按切换比例锁' : label}
+                  title={
+                    isRecipeBtn
+                      ? '点按回到配方 · 长按切换比例锁'
+                      : isBodyBtn
+                      ? '点按进入身体页 · 长按直接录入今天的数据'
+                      : label
+                  }
                 >
                   {isRecipeBtn && (
                     <span
@@ -10598,96 +11330,240 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: DISH PICKER (成品库) ---------------- */}
-        {dishPickOpen && (
-          <div
-            onClick={(e) => { if (e.target === e.currentTarget) setDishPickOpen(false); }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-          >
-            <div className="flex max-h-[80vh] w-full max-w-sm flex-col rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#0F172A]">选成品</h3>
-                <button
-                  type="button"
-                  onClick={() => setDishPickOpen(false)}
-                  className="rounded-lg p-1 text-[#475569] cursor-pointer"
-                  title="关闭"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+        {/* 成品库已并入「我的 → 食材库 → 成品熟重」子分类，不再单独弹窗 */}
+
+        {/* ---------------- MODAL: DISH CUSTOM (成品库手动添加 / 编辑营养) ---------------- */}
+        {dishDraft &&
+          (() => {
+            const num = (s: string) => {
+              const v = parseFloat(s);
+              return Number.isFinite(v) && v > 0 ? v : 0;
+            };
+            const dC = num(dishDraft.c);
+            const dP = num(dishDraft.p);
+            const dF = num(dishDraft.f);
+            // 填了总熟重就按「整份」口径输入：输入的碳蛋脂/热量 ÷ (熟重/100) 才是每 100g
+            const baseW = num(dishDraft.cookedW);
+            const usePortion = baseW > 0;
+            const divisor = usePortion ? baseW / 100 : 1;
+            const kcalIn = num(dishDraft.kcal);
+            const estKcal = Math.round((dC * 4 + dP * 4 + dF * 9) * 10) / 10; // 当前口径（整份）下的估算
+            const per100 = {
+              kcal: Math.round(((kcalIn > 0 ? kcalIn : estKcal) / divisor) * 10) / 10,
+              c: Math.round((dC / divisor) * 10) / 10,
+              p: Math.round((dP / divisor) * 10) / 10,
+              f: Math.round((dF / divisor) * 10) / 10,
+            };
+            const isEdit = !!dishDraft.id;
+            const closeDraft = () => {
+              setDishDraft(null);
+              // 回到「目录 → 食材库 → 成品熟重」子分类
+              setTab('catalog');
+              setCatalogSub('pantry');
+              setPantrySub('dish');
+            };
+            const mainFields = [
+              { key: 'kcal' as const, label: '热量', unit: 'kcal' },
+              { key: 'c' as const, label: '碳水', unit: 'g' },
+              { key: 'p' as const, label: '蛋白', unit: 'g' },
+              { key: 'f' as const, label: '脂肪', unit: 'g' },
+            ];
+            const extraFields = [
+              { key: 'na' as const, label: '钠', unit: 'mg' },
+              { key: 'fb' as const, label: '膳食纤维', unit: 'g' },
+              { key: 'ca' as const, label: '钙', unit: 'mg' },
+              { key: 'fe' as const, label: '铁', unit: 'mg' },
+              { key: 'zn' as const, label: '锌', unit: 'mg' },
+              { key: 'k' as const, label: '钾', unit: 'mg' },
+              { key: 'mgo' as const, label: '镁', unit: 'mg' },
+              { key: 'vc' as const, label: '维C', unit: 'mg' },
+            ];
+            return (
+              <div
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) closeDraft();
+                }}
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+              >
+                <div className="max-h-[88vh] w-full max-w-sm space-y-2.5 overflow-y-auto rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="min-w-0 truncate text-sm font-bold text-[#0F172A]">{isEdit ? '编辑成品营养' : '手动添加成品'}</h3>
+                    <button type="button" onClick={closeDraft} className="rounded-lg p-1 text-[#475569] cursor-pointer" title="关闭">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="text-[10px] leading-snug text-[#94A3B8]">
+                    {usePortion
+                      ? `先填总熟重，再按整份（${fmt01(baseW)}g）填热量和碳蛋脂，下面自动折成每 100g；钠、纤维与微量元素同样按整份填。`
+                      : '按每 100g 熟重填。热量与碳蛋脂至少填一项：热量留空时按 4/4/9 自动估算；也可以先填下面的总熟重，改成按整份填。'}
+                  </p>
+                  <label className="block">
+                    <span className="text-[10px] font-semibold text-[#475569]">成品名 *</span>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={dishDraft.name}
+                      onChange={(e) => setDishDraft({ ...dishDraft, name: e.target.value })}
+                      placeholder="例如：自制鸡胸肉丸"
+                      className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </label>
+                  <div>
+                    <span className="text-[10px] font-semibold text-[#475569]">类型</span>
+                    <div className="mt-1 inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5">
+                      {([
+                        { v: 'cn' as const, label: '中餐', on: 'bg-[#DC2626] text-white' },
+                        { v: 'toast' as const, label: '烘焙', on: 'bg-[#1D4ED8] text-white' },
+                      ]).map((o) => (
+                        <button
+                          key={o.v}
+                          type="button"
+                          onClick={() => setDishDraft({ ...dishDraft, kind: o.v })}
+                          className={`rounded-md px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                            dishDraft.kind === o.v ? o.on : 'text-[#475569] hover:bg-[#F1F5F9]'
+                          }`}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10px] font-bold text-[#475569]">{usePortion ? `整份 ${fmt01(baseW)}g 的营养` : '每 100g 的营养'}</span>
+                    {usePortion && <span className="text-[9px] font-bold text-[#2563EB]">保存时自动折成每 100g</span>}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {mainFields.map((f) => (
+                      <label key={f.key} className="block">
+                        <span className="block text-[10px] font-semibold text-[#475569]">{f.label}</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          inputMode="decimal"
+                          value={dishDraft[f.key]}
+                          onChange={(e) => setDishDraft({ ...dishDraft, [f.key]: e.target.value })}
+                          placeholder={f.key === 'kcal' ? '自动' : '0'}
+                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">{f.unit}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-[10px] leading-snug tabular-nums text-[#475569]">
+                    {usePortion ? (
+                      <>
+                        折算每 100g：<b className="text-[#0F172A]">{fmt01(per100.kcal)} kcal</b> · 碳 {fmt01(per100.c)} · 蛋 {fmt01(per100.p)} · 脂 {fmt01(per100.f)}
+                        {kcalIn > 0 ? '（用你手填的热量）' : '（热量留空，按 4/4/9 估算）'}
+                      </>
+                    ) : (
+                      <>
+                        按 4/4/9 估算：<b className="text-[#0F172A]">{fmt01(estKcal)} kcal/100g</b>
+                        {kcalIn > 0 ? ` · 手填热量优先（${fmt01(kcalIn)}）` : ' · 热量留空即用这个值'}
+                      </>
+                    )}
+                  </p>
+                  <label className="block">
+                    <span className="text-[10px] font-semibold text-[#475569]">整份总熟重 g（填了就按整份填营养，自动折每 100g）</span>
+                    <input
+                      type="number"
+                      step="1"
+                      inputMode="decimal"
+                      value={dishDraft.cookedW}
+                      onChange={(e) => setDishDraft({ ...dishDraft, cookedW: e.target.value })}
+                      placeholder="例如：1185"
+                      className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </label>
+                  <details className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2" open={extraFields.some((f) => num(dishDraft[f.key]) > 0)}>
+                    <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">备选营养数据（钠 / 纤维 / 钙铁锌钾镁 / 维C，选填）{usePortion ? '· 按整份填' : ''}</summary>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      {extraFields.map((f) => (
+                        <label key={f.key} className="block">
+                          <span className="block text-[10px] font-semibold text-[#475569]">{f.label} ({f.unit})</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            inputMode="decimal"
+                            value={dishDraft[f.key]}
+                            onChange={(e) => setDishDraft({ ...dishDraft, [f.key]: e.target.value })}
+                            placeholder="0"
+                            className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                  <div className="flex justify-end gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={closeDraft}
+                      className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = dishDraft.name.trim();
+                        if (!name) {
+                          showToast('先填成品名');
+                          return;
+                        }
+                        if (per100.kcal <= 0 && dC + dP + dF <= 0) {
+                          showToast('热量或碳蛋脂至少填一项');
+                          return;
+                        }
+                        const item: DishItem = {
+                          id: dishDraft.id || `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                          name,
+                          kind: dishDraft.kind,
+                          createdAt: dishDraft.createdAt || Date.now(),
+                          cookedW: Math.round(num(dishDraft.cookedW) * 10) / 10,
+                          kcal: per100.kcal,
+                          c: per100.c,
+                          p: per100.p,
+                          f: per100.f,
+                        };
+                        // 备选营养同样按当前口径输入，统一折成每 100g
+                        const na = num(dishDraft.na) / divisor;
+                        const fb = num(dishDraft.fb) / divisor;
+                        const ca = num(dishDraft.ca) / divisor;
+                        const fe = num(dishDraft.fe) / divisor;
+                        const zn = num(dishDraft.zn) / divisor;
+                        const kk = num(dishDraft.k) / divisor;
+                        const mgo = num(dishDraft.mgo) / divisor;
+                        const vc = num(dishDraft.vc) / divisor;
+                        if (na) item.na = dishRound2(na);
+                        if (fb) item.fb = dishRound2(fb);
+                        if (ca) item.ca = dishRound2(ca);
+                        if (fe) item.fe = dishRound2(fe);
+                        if (zn) item.zn = dishRound2(zn);
+                        if (kk) item.k = dishRound2(kk);
+                        if (mgo) item.mgo = dishRound2(mgo);
+                        if (vc) item.vc = dishRound2(vc);
+                        setDishes((prev) => (dishDraft.id ? prev.map((x) => (x.id === dishDraft.id ? item : x)) : [item, ...prev]));
+                        setDishDraft(null);
+                        // 保存后停在「目录 → 食材库 → 成品熟重」子分类
+                        setTab('catalog');
+                        setCatalogSub('pantry');
+                        setPantrySub('dish');
+                        showToast(
+                          isEdit
+                            ? '已更新成品营养'
+                            : usePortion
+                              ? `已添加「${name}」：整份 ${fmt01(baseW)}g 折成 ${fmt01(per100.kcal)} kcal/100g`
+                              : `已添加成品「${name}」`
+                        );
+                      }}
+                      className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
               </div>
-              <p className="text-[10px] leading-snug text-[#94A3B8]">
-                配方页点「存成品」按实际熟重存入，中餐与烘焙共用一份；点一行再填吃了多少克。
-              </p>
-              {dishes.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#E2E8F0] px-3 py-6 text-center">
-                  <p className="text-xs font-semibold text-[#475569]">成品库还是空的</p>
-                  <p className="mt-1 text-[10px] text-[#94A3B8]">去配方页加好食材、填熟重，点右上角「存成品」</p>
-                </div>
-              ) : (
-                <div className="space-y-2.5 overflow-y-auto pr-1">
-                  {([
-                    ['cn', '中餐'],
-                    ['toast', '烘焙'],
-                  ] as const).map(([kind, kindLabel]) => {
-                    const group = dishes
-                      .filter((d) => d.kind === kind)
-                      .slice()
-                      .sort((a, b) => b.createdAt - a.createdAt);
-                    if (group.length === 0) return null;
-                    return (
-                      <div key={kind} className="space-y-1.5">
-                        <div className="flex items-center gap-1.5 px-0.5">
-                          <span
-                            className="text-[10px] font-bold"
-                            style={{ color: kind === 'cn' ? '#DC2626' : '#1D4ED8' }}
-                          >
-                            {kindLabel}
-                          </span>
-                          <span className="text-[9px] font-semibold text-[#94A3B8]">{group.length} 个</span>
-                          <div className="h-px flex-1 bg-[#E2E8F0]" />
-                        </div>
-                        {group.map((d) => (
-                          <div
-                            key={d.id}
-                            className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDishPickOpen(false);
-                                setDishGramsTarget({ dishId: d.id, g: '100' });
-                              }}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                              title="选这个成品，填实际吃了多少克"
-                            >
-                              <div className="truncate text-sm font-bold text-[#0F172A]">{d.name}</div>
-                              <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
-                                {fmtInt(d.kcal)} kcal/100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
-                                {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">（熟重 {fmtInt(d.cookedW)}g）</span>}
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDishes((prev) => prev.filter((x) => x.id !== d.id));
-                                showToast('已删除该成品');
-                              }}
-                              className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
-                              title="删除该成品"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+            );
+          })()}
 
         {/* ---------------- MODAL: DISH GRAMS (填实际摄入量) ---------------- */}
         {dishGramsTarget && (() => {
@@ -10697,7 +11573,7 @@ export default function App() {
           const ratio = g / 100;
           return (
             <div
-              onClick={(e) => { if (e.target === e.currentTarget) setDishGramsTarget(null); }}
+              onClick={(e) => { if (e.target === e.currentTarget) { setDishGramsTarget(null); setPickMeal(null); } }}
               className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
@@ -10713,6 +11589,11 @@ export default function App() {
                   >
                     {dish.kind === 'cn' ? '中餐' : '烘焙'}
                   </span>
+                  {dishGramsTarget.meal && (
+                    <span className="shrink-0 rounded-full bg-[#DBEAFE] px-1.5 py-px text-[9px] font-bold text-[#1D4ED8]">
+                      {MEAL_ORDER.find((x) => x.id === dishGramsTarget.meal)?.label}
+                    </span>
+                  )}
                 </div>
                 <p className="text-[10px] tabular-nums text-[#475569]">
                   每 100g：{fmtInt(dish.kcal)} kcal · 碳 {fmt01(dish.c)} · 蛋 {fmt01(dish.p)} · 脂 {fmt01(dish.f)}
@@ -10751,7 +11632,7 @@ export default function App() {
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => setDishGramsTarget(null)}
+                    onClick={() => { setDishGramsTarget(null); setPickMeal(null); }}
                     className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
                   >
                     取消
@@ -10780,10 +11661,14 @@ export default function App() {
                         vc: (dish.vc || 0) * ratio,
                         src: 'dish',
                         dishId: dish.id,
+                        meal: dishGramsTarget.meal,
                       };
                       setIntakeLog((prev) => [...prev, entry]);
                       setDishGramsTarget(null);
-                      showToast(`已记入 ${dish.name} ${fmt01(g)}g`);
+                      setPickMeal(null);
+                      // 从「食材库 → 成品熟重」选的，记完回摄入页看今天
+                      if (tab === 'me' || tab === 'catalog') setTab('intake');
+                      showToast(`已记入${dishGramsTarget.meal ? MEAL_ORDER.find((x) => x.id === dishGramsTarget.meal)?.label : ''} ${dish.name} ${fmt01(g)}g`);
                     }}
                     className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                   >
@@ -10795,162 +11680,386 @@ export default function App() {
           );
         })()}
 
-        {/* ---------------- MODAL: RECIPE PICKER (从配方) ---------------- */}
-        {recipePickOpen && (
-          <div
-            onClick={(e) => { if (e.target === e.currentTarget) setRecipePickOpen(false); }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-          >
-            <div className="flex max-h-[85vh] w-full max-w-sm flex-col rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#0F172A]">从配方添加</h3>
-                <button type="button" onClick={() => setRecipePickOpen(false)} className="cursor-pointer text-[#94A3B8]">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <p className="mt-0.5 text-[10px] text-[#94A3B8]">选一个已存配方，填吃了多少克，按每 100g 自动折算</p>
-              <div className="mt-2 flex-1 space-y-2 overflow-y-auto pr-1">
-                {([
-                  { kind: 'cn' as const, label: '中餐', list: allCnRecipeList as (CnRecipe | ToastRecipe)[] },
-                  { kind: 'toast' as const, label: '烘焙', list: allToastRecipeList as (CnRecipe | ToastRecipe)[] },
-                ]).map((grp) =>
-                  grp.list.length === 0 ? null : (
-                    <div key={grp.kind} className="space-y-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-[#475569]">{grp.label}</span>
-                        <span className="text-[10px] text-[#94A3B8]">{grp.list.length} 个</span>
-                        <div className="h-px flex-1 bg-[#E2E8F0]" />
-                      </div>
-                      {grp.list.map((r) => {
-                        const per = recipePer100(
-                          grp.kind,
-                          (r.items || []) as { key: string; g: number }[],
-                          grp.kind === 'cn' ? ((r as CnRecipe).cookedW || 0) : 0,
-                          grp.kind === 'toast' ? ((r as ToastRecipe).prefs || []) : []
-                        );
-                        return (
-                          <button
-                            key={`${grp.kind}_${r.id}`}
-                            type="button"
-                            onClick={() => {
-                              setRecipePickOpen(false);
-                              setRecipeGramsTarget({ kind: grp.kind, id: r.id, g: '100' });
-                            }}
-                            className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-left active:scale-[0.99] transition-transform"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{r.name}</span>
-                              <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(per.kcal)} kcal</span>
-                            </div>
-                            <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
-                              每 100g · 碳 {fmt01(per.c)} · 蛋 {fmt01(per.p)} · 脂 {fmt01(per.f)} · 整份 {fmtInt(per.baseW)}g
-                              {per.est ? (grp.kind === 'cn' ? '（按食材出成率估熟重）' : '（按 88% 出成估算）') : ''}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )
-                )}
-                {allCnRecipeList.length + allToastRecipeList.length === 0 && (
-                  <p className="py-6 text-center text-[11px] text-[#94A3B8]">还没有已存配方</p>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ---------------- MODAL: INGREDIENT PICKER (从食材) ---------------- */}
-        {ingPickOpen && (() => {
+        {/* ---------------- MODAL: UNIFIED PICKER (成品熟重 / 配方 / 食材 三页签 + 各带搜索) ---------------- */}
+        {pickTab && (() => {
+          const q = ingPickQuery.trim().toLowerCase();
+          const closePick = () => { setPickTab(null); setPickMeal(null); setIngPickQuery(''); };
+          const mealLabel = MEAL_ORDER.find((m) => m.id === pickMeal)?.label ?? '';
+          const dishGroups = ([
+            ['cn', '中餐'],
+            ['toast', '烘焙'],
+          ] as const).map(([k, label]) => ({
+            key: k,
+            label,
+            list: dishes
+              .filter((d) => d.kind === k && (!q || d.name.toLowerCase().includes(q)))
+              .slice()
+              .sort((a, b) => b.createdAt - a.createdAt),
+          }));
+          const dishHit = dishGroups.reduce((n, g) => n + g.list.length, 0);
+          const recipeGroups = [
+            { kind: 'cn' as const, label: '中餐', list: allCnRecipeList as (CnRecipe | ToastRecipe)[] },
+            { kind: 'toast' as const, label: '烘焙', list: allToastRecipeList as (CnRecipe | ToastRecipe)[] },
+          ]
+            .map((g) => ({ ...g, list: g.list.filter((r) => !q || String(r.name || '').toLowerCase().includes(q)) }))
+            .filter((g) => g.list.length > 0);
+          const recipeHit = recipeGroups.reduce((n, g) => n + g.list.length, 0);
           const lib = (ingPickKind === 'cn' ? CN_LIB : TOAST_LIB) as Record<string, any>;
           const order: string[] = ingPickKind === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER;
-          const q = ingPickQuery.trim().toLowerCase();
-          const all = Object.values(lib).filter(
+          const ingAll = Object.values(lib).filter(
             (ing: any) =>
               !q ||
               String(ing.n || '').toLowerCase().includes(q) ||
               String(ing.cat || '').toLowerCase().includes(q)
           );
-          const groups: { cat: string; list: any[] }[] = order
-            .map((cat) => ({ cat, list: all.filter((ing: any) => ing.cat === cat) }))
+          const ingGroups: { cat: string; list: any[] }[] = order
+            .map((cat) => ({ cat, list: ingAll.filter((ing: any) => ing.cat === cat) }))
             .filter((gp) => gp.list.length > 0);
-          const extra = all.filter((ing: any) => !order.includes(ing.cat));
-          if (extra.length > 0) groups.push({ cat: '其他', list: extra });
+          const ingExtra = ingAll.filter((ing: any) => !order.includes(ing.cat));
+          if (ingExtra.length > 0) ingGroups.push({ cat: '其他', list: ingExtra });
+          const searching = q.length > 0;
+          // 全域搜索：输入关键词就一次搜遍 成品熟重 / 配方 / 中餐食材 / 烘焙原料，不用先选页签
+          const searchDishes = searching
+            ? dishGroups.flatMap((g) => g.list.map((d) => ({ d, kind: g.key, kindLabel: g.label })))
+            : [];
+          const searchRecipes = searching
+            ? recipeGroups.flatMap((g) => g.list.map((r) => ({ r, kind: g.kind, kindLabel: g.label })))
+            : [];
+          const searchIngs = searching
+            ? (
+                [
+                  { kind: 'cn' as const, kindLabel: '中餐食材', lib: CN_LIB as Record<string, any> },
+                  { kind: 'toast' as const, kindLabel: '烘焙原料', lib: TOAST_LIB as Record<string, any> },
+                ] as const
+              ).flatMap((g2) =>
+                Object.values(g2.lib as Record<string, any>)
+                  .filter(
+                    (ing: any) =>
+                      // 成品熟重已并入食材库子分类，全域搜索里由「成品熟重」那一组负责，这里不重复列
+                      ing.cat !== DISH_ING_CAT &&
+                      (!q ||
+                        String(ing.n || '').toLowerCase().includes(q) ||
+                        String(ing.cat || '').toLowerCase().includes(q))
+                  )
+                  .map((ing: any) => ({ ing, kind: g2.kind, kindLabel: g2.kindLabel }))
+              )
+            : [];
+          const searchTotal = searchDishes.length + searchRecipes.length + searchIngs.length;
+          const tabs = [
+            { id: 'dish' as const, label: '成品熟重', n: dishes.length },
+            { id: 'recipe' as const, label: '配方', n: allCnRecipeList.length + allToastRecipeList.length },
+            { id: 'ing' as const, label: '食材', n: Object.keys(CN_LIB).length + Object.keys(TOAST_LIB).length },
+          ];
           return (
             <div
-              onClick={(e) => { if (e.target === e.currentTarget) setIngPickOpen(false); }}
+              onClick={(e) => { if (e.target === e.currentTarget) closePick(); }}
               className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
             >
               <div className="flex max-h-[85vh] w-full max-w-sm flex-col rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#0F172A]">从食材添加</h3>
-                  <button type="button" onClick={() => setIngPickOpen(false)} className="cursor-pointer text-[#94A3B8]">
+                  <h3 className="text-sm font-bold text-[#0F172A]">
+                    选一样{mealLabel ? `记进${mealLabel}` : '记入摄入'}
+                  </h3>
+                  <button type="button" onClick={closePick} className="cursor-pointer text-[#94A3B8]" title="关闭">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="mt-0.5 text-[10px] text-[#94A3B8]">直接选食材库里的原始食材，填克数按每 100g 折算</p>
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
-                  {([
-                    ['cn', '中餐食材'],
-                    ['toast', '烘焙原料'],
-                  ] as const).map(([k, label]) => (
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                  {tabs.map((tb) => (
                     <button
-                      key={k}
+                      key={tb.id}
                       type="button"
-                      onClick={() => setIngPickKind(k)}
-                      className={`rounded-xl px-2 py-1.5 text-xs font-bold cursor-pointer ${
-                        ingPickKind === k ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                      onClick={() => { setPickTab(tb.id); setIngPickQuery(''); }}
+                      className={`cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold ${
+                        pickTab === tb.id ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569]'
                       }`}
+                      title={`切到${tb.label}（可跨库挑，不用退出弹窗）`}
                     >
-                      {label}{' '}
-                      <span className="text-[10px] font-semibold opacity-70">
-                        {Object.keys(k === 'cn' ? CN_LIB : TOAST_LIB).length}
-                      </span>
+                      {tb.label}{' '}
+                      <span className="text-[10px] font-semibold opacity-70">{tb.n}</span>
                     </button>
                   ))}
                 </div>
+                {pickTab === 'ing' && (
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    {([
+                      ['cn', '中餐食材'],
+                      ['toast', '烘焙原料'],
+                    ] as const).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setIngPickKind(k)}
+                        className={`cursor-pointer rounded-xl px-2 py-1 text-[11px] font-bold ${
+                          ingPickKind === k ? 'bg-[#2563EB] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                        }`}
+                        title={`食材库切到${label}`}
+                      >
+                        {label}{' '}
+                        <span className="text-[10px] font-semibold opacity-70">
+                          {Object.keys(k === 'cn' ? CN_LIB : TOAST_LIB).length}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <input
                   type="text"
                   value={ingPickQuery}
                   onChange={(e) => setIngPickQuery(e.target.value)}
-                  placeholder="搜索食材名或分类..."
+                  placeholder="全域搜索：名称或分类..."
                   className="mt-2 w-full shrink-0 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                  title="一次搜成品熟重、配方、中餐食材与烘焙原料"
                 />
                 <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-                  {groups.length === 0 && (
-                    <p className="py-6 text-center text-[11px] text-[#94A3B8]">没找到匹配的食材</p>
-                  )}
-                  {groups.map((gp) => (
-                    <div key={gp.cat} className="space-y-1">
-                      <div className="flex items-center gap-1.5 px-0.5">
-                        <span className="text-[10px] font-bold text-[#475569]">{gp.cat}</span>
-                        <span className="text-[9px] font-semibold text-[#94A3B8]">{gp.list.length}</span>
-                        <div className="h-px flex-1 bg-[#E2E8F0]" />
+                  {searching && (
+                    <>
+                      <div className="flex items-center gap-1.5 rounded-xl bg-white px-2.5 py-1.5 shadow-sm">
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
+                        <span className="text-[10px] font-bold text-[#475569]">全域搜索</span>
+                        <span className="ml-auto text-[9px] font-semibold tabular-nums text-[#94A3B8]">
+                          成品 {searchDishes.length} · 配方 {searchRecipes.length} · 食材 {searchIngs.length}
+                        </span>
                       </div>
-                      {gp.list.map((ing: any) => (
-                        <button
-                          key={`${ingPickKind}_${ing.k_id}`}
-                          type="button"
-                          onClick={() => {
-                            setIngPickOpen(false);
-                            setIngGramsTarget({ kind: ingPickKind, k_id: ing.k_id, g: '100' });
-                          }}
-                          className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{ing.n}</span>
-                            <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">
-                              {fmtInt(ingKcalPer100(ing))} kcal
-                            </span>
+                      {searchTotal === 0 && (
+                        <p className="py-6 text-center text-[11px] text-[#94A3B8]">
+                          三个库都没找到「{ingPickQuery.trim()}」；也可以点上面的页签只翻某一类
+                        </p>
+                      )}
+                      {searchDishes.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 px-0.5">
+                            <span className="text-[10px] font-bold text-[#475569]">成品熟重</span>
+                            <span className="text-[9px] font-semibold text-[#94A3B8]">{searchDishes.length}</span>
+                            <div className="h-px flex-1 bg-[#E2E8F0]" />
                           </div>
-                          <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
-                            每 100g · 碳 {fmt01(ing.c || 0)} · 蛋 {fmt01(ing.p || 0)} · 脂 {fmt01(ing.f || 0)}
-                            {(ing.na || 0) > 0 && <span className="ml-1 text-[#94A3B8]">钠 {fmtInt(ing.na)}mg</span>}
+                          {searchDishes.map(({ d, kindLabel }) => (
+                            <button
+                              key={`s_dish_${d.id}`}
+                              type="button"
+                              onClick={() => {
+                                setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined });
+                                setPickTab(null);
+                              }}
+                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              title="选这个成品，填实际吃了多少克"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex min-w-0 items-center gap-1">
+                                  <span className="shrink-0 rounded bg-[#E2E8F0] px-1 text-[9px] font-bold text-[#475569]">成品</span>
+                                  <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{d.name}</span>
+                                </span>
+                                <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(d.kcal)} kcal</span>
+                              </div>
+                              <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                {kindLabel} · 每 100g 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
+                                {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">熟重 {fmtInt(d.cookedW)}g</span>}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {searchRecipes.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 px-0.5">
+                            <span className="text-[10px] font-bold text-[#475569]">配方</span>
+                            <span className="text-[9px] font-semibold text-[#94A3B8]">{searchRecipes.length}</span>
+                            <div className="h-px flex-1 bg-[#E2E8F0]" />
                           </div>
-                        </button>
+                          {searchRecipes.map(({ r, kind, kindLabel }) => {
+                            const per = recipePer100(
+                              kind,
+                              (r.items || []) as { key: string; g: number }[],
+                              kind === 'cn' ? ((r as CnRecipe).cookedW || 0) : 0,
+                              kind === 'toast' ? ((r as ToastRecipe).prefs || []) : []
+                            );
+                            return (
+                              <button
+                                key={`s_recipe_${kind}_${r.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setRecipeGramsTarget({ kind, id: r.id, g: '100', meal: pickMeal ?? undefined });
+                                  setPickTab(null);
+                                }}
+                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex min-w-0 items-center gap-1">
+                                    <span className="shrink-0 rounded bg-[#DBEAFE] px-1 text-[9px] font-bold text-[#2563EB]">配方</span>
+                                    <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{r.name}</span>
+                                  </span>
+                                  <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(per.kcal)} kcal</span>
+                                </div>
+                                <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                  {kindLabel} · 每 100g 碳 {fmt01(per.c)} · 蛋 {fmt01(per.p)} · 脂 {fmt01(per.f)} · 整份 {fmtInt(per.baseW)}g
+                                  {per.est ? (kind === 'cn' ? '（按出成率估熟重）' : '（按 88% 出成估算）') : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {searchIngs.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 px-0.5">
+                            <span className="text-[10px] font-bold text-[#475569]">食材</span>
+                            <span className="text-[9px] font-semibold text-[#94A3B8]">{searchIngs.length}</span>
+                            <div className="h-px flex-1 bg-[#E2E8F0]" />
+                          </div>
+                          {searchIngs.map(({ ing, kind, kindLabel }) => (
+                            <button
+                              key={`s_ing_${kind}_${ing.k_id}`}
+                              type="button"
+                              onClick={() => {
+                                setIngPickKind(kind);
+                                setIngGramsTarget({ kind, k_id: ing.k_id, g: '100', meal: pickMeal ?? undefined });
+                                setPickTab(null);
+                              }}
+                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex min-w-0 items-center gap-1">
+                                  <span className="shrink-0 rounded bg-[#F1F5F9] px-1 text-[9px] font-bold text-[#475569]">食材</span>
+                                  <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{ing.n}</span>
+                                </span>
+                                <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(ingKcalPer100(ing))} kcal</span>
+                              </div>
+                              <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                {kindLabel}
+                                {ing.cat ? ` · ${ing.cat}` : ''} · 每 100g 碳 {fmt01(ing.c || 0)} · 蛋 {fmt01(ing.p || 0)} · 脂 {fmt01(ing.f || 0)}
+                                {(ing.na || 0) > 0 && <span className="ml-1 text-[#94A3B8]">钠 {fmtInt(ing.na)}mg</span>}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {!searching && pickTab === 'dish' && (
+                    <>
+                      {dishHit === 0 && (
+                        <p className="py-6 text-center text-[11px] text-[#94A3B8]">
+                          {dishes.length === 0 ? '成品库还是空的，先用「手动添加成品」存一个' : '没找到匹配的成品熟重'}
+                        </p>
+                      )}
+                      {dishGroups.map((g) =>
+                        g.list.length === 0 ? null : (
+                          <div key={g.key} className="space-y-1">
+                            <div className="flex items-center gap-1.5 px-0.5">
+                              <span className="text-[10px] font-bold text-[#475569]">{g.label}</span>
+                              <span className="text-[9px] font-semibold text-[#94A3B8]">{g.list.length}</span>
+                              <div className="h-px flex-1 bg-[#E2E8F0]" />
+                            </div>
+                            {g.list.map((d) => (
+                              <button
+                                key={d.id}
+                                type="button"
+                                onClick={() => {
+                                  setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined });
+                                  setPickTab(null);
+                                }}
+                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                                title="选这个成品，填实际吃了多少克"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{d.name}</span>
+                                  <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(d.kcal)} kcal</span>
+                                </div>
+                                <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                  每 100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
+                                  {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">熟重 {fmtInt(d.cookedW)}g</span>}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )
+                      )}
+                    </>
+                  )}
+
+                  {!searching && pickTab === 'recipe' && (
+                    <>
+                      {recipeHit === 0 && (
+                        <p className="py-6 text-center text-[11px] text-[#94A3B8]">
+                          {allCnRecipeList.length + allToastRecipeList.length === 0 ? '还没有已存配方' : '没找到匹配的配方'}
+                        </p>
+                      )}
+                      {recipeGroups.map((grp) => (
+                        <div key={grp.kind} className="space-y-1">
+                          <div className="flex items-center gap-1.5 px-0.5">
+                            <span className="text-[10px] font-bold text-[#475569]">{grp.label}</span>
+                            <span className="text-[9px] font-semibold text-[#94A3B8]">{grp.list.length}</span>
+                            <div className="h-px flex-1 bg-[#E2E8F0]" />
+                          </div>
+                          {grp.list.map((r) => {
+                            const per = recipePer100(
+                              grp.kind,
+                              (r.items || []) as { key: string; g: number }[],
+                              grp.kind === 'cn' ? ((r as CnRecipe).cookedW || 0) : 0,
+                              grp.kind === 'toast' ? ((r as ToastRecipe).prefs || []) : []
+                            );
+                            return (
+                              <button
+                                key={`${grp.kind}_${r.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setRecipeGramsTarget({ kind: grp.kind, id: r.id, g: '100', meal: pickMeal ?? undefined });
+                                  setPickTab(null);
+                                }}
+                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{r.name}</span>
+                                  <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(per.kcal)} kcal</span>
+                                </div>
+                                <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                  每 100g · 碳 {fmt01(per.c)} · 蛋 {fmt01(per.p)} · 脂 {fmt01(per.f)} · 整份 {fmtInt(per.baseW)}g
+                                  {per.est ? (grp.kind === 'cn' ? '（按食材出成率估熟重）' : '（按 88% 出成估算）') : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       ))}
-                    </div>
-                  ))}
+                    </>
+                  )}
+
+                  {!searching && pickTab === 'ing' && (
+                    <>
+                      {ingGroups.length === 0 && (
+                        <p className="py-6 text-center text-[11px] text-[#94A3B8]">没找到匹配的食材</p>
+                      )}
+                      {ingGroups.map((gp) => (
+                        <div key={gp.cat} className="space-y-1">
+                          <div className="flex items-center gap-1.5 px-0.5">
+                            <span className="text-[10px] font-bold text-[#475569]">{gp.cat}</span>
+                            <span className="text-[9px] font-semibold text-[#94A3B8]">{gp.list.length}</span>
+                            <div className="h-px flex-1 bg-[#E2E8F0]" />
+                          </div>
+                          {gp.list.map((ing: any) => (
+                            <button
+                              key={`${ingPickKind}_${ing.k_id}`}
+                              type="button"
+                              onClick={() => {
+                                setIngGramsTarget({ kind: ingPickKind, k_id: ing.k_id, g: '100', meal: pickMeal ?? undefined });
+                                setPickTab(null);
+                              }}
+                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{ing.n}</span>
+                                <span className="shrink-0 text-[10px] font-bold tabular-nums text-[#2563EB]">{fmtInt(ingKcalPer100(ing))} kcal</span>
+                              </div>
+                              <div className="text-[10px] font-semibold tabular-nums text-[#475569]">
+                                每 100g · 碳 {fmt01(ing.c || 0)} · 蛋 {fmt01(ing.p || 0)} · 脂 {fmt01(ing.f || 0)}
+                                {(ing.na || 0) > 0 && <span className="ml-1 text-[#94A3B8]">钠 {fmtInt(ing.na)}mg</span>}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -10983,7 +12092,7 @@ export default function App() {
           const ratio = g / 100;
           return (
             <div
-              onClick={(e) => { if (e.target === e.currentTarget) setIngGramsTarget(null); }}
+              onClick={(e) => { if (e.target === e.currentTarget) { setIngGramsTarget(null); setPickMeal(null); } }}
               className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
@@ -10995,6 +12104,11 @@ export default function App() {
                   >
                     {t.kind === 'cn' ? '中餐' : '烘焙'}
                   </span>
+                  {t.meal && (
+                    <span className="shrink-0 rounded-full bg-[#DBEAFE] px-1.5 py-px text-[9px] font-bold text-[#1D4ED8]">
+                      {MEAL_ORDER.find((x) => x.id === t.meal)?.label}
+                    </span>
+                  )}
                 </div>
                 <p className="text-[10px] tabular-nums text-[#475569]">
                   每 100g：{fmtInt(per.kcal)} kcal · 碳 {fmt01(per.c)} · 蛋 {fmt01(per.p)} · 脂 {fmt01(per.f)}
@@ -11041,7 +12155,7 @@ export default function App() {
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => setIngGramsTarget(null)}
+                    onClick={() => { setIngGramsTarget(null); setPickMeal(null); }}
                     className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
                   >
                     取消
@@ -11071,10 +12185,12 @@ export default function App() {
                         vc: per.vc * ratio,
                         src: 'ing',
                         ingKey: t.k_id,
+                        meal: t.meal,
                       };
                       setIntakeLog((prev) => [...prev, entry]);
                       setIngGramsTarget(null);
-                      showToast(`已记入 ${ing.n} ${fmt01(g)}g`);
+                      setPickMeal(null);
+                      showToast(`已记入${t.meal ? MEAL_ORDER.find((x) => x.id === t.meal)?.label : ''} ${ing.n} ${fmt01(g)}g`);
                     }}
                     className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
                   >
@@ -11127,7 +12243,7 @@ export default function App() {
           const ratio = g / 100;
           return (
             <div
-              onClick={(e) => { if (e.target === e.currentTarget) setRecipeGramsTarget(null); }}
+              onClick={(e) => { if (e.target === e.currentTarget) { setRecipeGramsTarget(null); setPickMeal(null); } }}
               className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
@@ -11139,6 +12255,11 @@ export default function App() {
                   >
                     {isCn ? '中餐' : '烘焙'}
                   </span>
+                  {t.meal && (
+                    <span className="shrink-0 rounded-full bg-[#DBEAFE] px-1.5 py-px text-[9px] font-bold text-[#1D4ED8]">
+                      {MEAL_ORDER.find((x) => x.id === t.meal)?.label}
+                    </span>
+                  )}
                 </div>
                 <p className="text-[10px] tabular-nums text-[#475569]">
                   每 100g：{fmtInt(per.kcal)} kcal · 碳 {fmt01(per.c)} · 蛋 {fmt01(per.p)} · 脂 {fmt01(per.f)}
@@ -11185,7 +12306,7 @@ export default function App() {
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => setRecipeGramsTarget(null)}
+                    onClick={() => { setRecipeGramsTarget(null); setPickMeal(null); }}
                     className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
                   >
                     取消
@@ -11214,14 +12335,194 @@ export default function App() {
                         vc: (per.vc || 0) * ratio,
                         src: 'recipe',
                         recipeId: isCur ? undefined : t.id,
+                        meal: t.meal,
                       };
                       setIntakeLog((prev) => [...prev, entry]);
                       setRecipeGramsTarget(null);
-                      showToast(`已记入 ${name} ${fmt01(g)}g`);
+                      setPickMeal(null);
+                      showToast(`已记入${t.meal ? MEAL_ORDER.find((x) => x.id === t.meal)?.label : ''} ${name} ${fmt01(g)}g`);
                     }}
                     className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
                   >
                     记入
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ---------------- MODAL: COPY INTAKE (复制所选到某天某餐) ---------------- */}
+        {copyPanelOpen && (() => {
+          const picked = intakeLog.filter((e) => selIntake.includes(e.id));
+          const totalKcal = picked.reduce((s, e) => s + (e.kcal || 0), 0);
+          const today = localDateKey();
+          const dayOpts = [0, 1, 2, 3, 4, 5].map((i) => {
+            const key = shiftDateKey(today, i);
+            const [, mm, dd] = key.split('-');
+            const label = i === 0 ? '今天' : i === 1 ? '明天' : `${Number(mm)}月${Number(dd)}日`;
+            return { key, label, sub: i === 0 ? `${Number(mm)}/${Number(dd)}` : `+${i} 天` };
+          });
+          return (
+            <div
+              onClick={(e) => { if (e.target === e.currentTarget) setCopyPanelOpen(false); }}
+              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+            >
+              <div className="w-full max-w-sm rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0F172A]">复制到…</h3>
+                  <button type="button" onClick={() => setCopyPanelOpen(false)} className="cursor-pointer text-[#94A3B8]">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="text-[10px] text-[#94A3B8]">
+                  已选 {picked.length} 笔 · 合计 {fmtInt(totalKcal)} kcal，选好日期和餐次再复制
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {picked.slice(0, 6).map((e) => (
+                    <span key={e.id} className="rounded-lg bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
+                      {e.name}
+                    </span>
+                  ))}
+                  {picked.length > 6 && <span className="px-1 py-0.5 text-[10px] text-[#94A3B8]">+{picked.length - 6}</span>}
+                </div>
+
+                <div>
+                  <span className="text-[10px] font-semibold text-[#475569]">复制到哪一天</span>
+                  <div className="mt-1 grid grid-cols-3 gap-1.5">
+                    {dayOpts.map((d) => {
+                      const on = copyDate === d.key;
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => setCopyDate(d.key)}
+                          className={`cursor-pointer rounded-xl px-1 py-1.5 text-[11px] font-bold ${
+                            on ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                          }`}
+                        >
+                          {d.label}
+                          <span className={`ml-1 text-[9px] font-semibold ${on ? 'text-white/70' : 'text-[#94A3B8]'}`}>{d.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-[10px] font-semibold text-[#475569]">复制到哪一餐</span>
+                  <div className="mt-1 grid grid-cols-3 gap-1.5">
+                    {MEAL_ORDER.map((m) => {
+                      const on = copyMealSel === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setCopyMealSel(m.id)}
+                          className={`cursor-pointer rounded-xl px-1 py-1.5 text-[11px] font-bold ${
+                            on ? 'bg-[#2563EB] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setCopyPanelOpen(false)}
+                    className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copySelectedIntake}
+                    className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    复制
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ---------------- MODAL: SAVE AS RECIPE (多选合成新菜谱) ---------------- */}
+        {saveDishPanelOpen && (() => {
+          const picked = intakeLog.filter((e) => selIntake.includes(e.id));
+          const cnMapped = picked.filter((e) => !!e.ingKey && !!CN_LIB[e.ingKey] && e.g > 0);
+          const toastMapped = picked.filter((e) => !!e.ingKey && !!TOAST_LIB[e.ingKey] && e.g > 0);
+          const mapped = saveDishKind === 'cn' ? cnMapped : toastMapped;
+          const skipped = picked.length - mapped.length;
+          return (
+            <div
+              onClick={(e) => { if (e.target === e.currentTarget) setSaveDishPanelOpen(false); }}
+              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+            >
+              <div className="w-full max-w-sm rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0F172A]">保存成新菜谱</h3>
+                  <button type="button" onClick={() => setSaveDishPanelOpen(false)} className="cursor-pointer text-[#94A3B8]">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <input
+                  autoFocus
+                  value={saveDishName}
+                  onChange={(e) => setSaveDishName(e.target.value)}
+                  placeholder="菜名（如：芹菜豆干炒鸡胸）"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    ['cn', '中餐菜谱'],
+                    ['toast', '烘焙配方'],
+                  ] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setSaveDishKind(k)}
+                      className={`cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold ${
+                        saveDishKind === k ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="rounded-xl bg-[#F1F5F9] px-2.5 py-2 space-y-1">
+                  {mapped.length === 0 ? (
+                    <p className="text-[10px] font-semibold text-[#DC2626]">所选里没有能进这类菜谱的食材</p>
+                  ) : (
+                    mapped.map((e) => (
+                      <div key={e.id} className="flex items-center justify-between text-[10px] tabular-nums">
+                        <span className="min-w-0 truncate font-semibold text-[#0F172A]">{e.name}</span>
+                        <span className="shrink-0 text-[#475569]">{fmt01(e.g)} g</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <p className="text-[9px] leading-relaxed text-[#94A3B8]">
+                  成品 / 配方记下的条目没有原料来源，不参与合成{skipped > 0 ? `（本次跳过 ${skipped} 笔）` : ''}；存好后会出现在目录页。
+                </p>
+                <div className="flex justify-end gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSaveDishPanelOpen(false)}
+                    className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveSelectedIntakeAsRecipe}
+                    className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    保存到目录
                   </button>
                 </div>
               </div>
@@ -11247,6 +12548,20 @@ export default function App() {
                 placeholder="吃了什么（如：白吐司 2 片）"
                 className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
               />
+              <div className="flex flex-wrap items-center gap-1">
+                {MEAL_ORDER.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setIntakeDraft({ ...intakeDraft, meal: intakeDraft.meal === m.id ? '' : m.id })}
+                    className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-bold ${
+                      intakeDraft.meal === m.id ? 'bg-[#2563EB] text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 {([
                   ['kcal', '热量 kcal', '0'],
@@ -11369,7 +12684,11 @@ export default function App() {
                     if (intakeDraft.id) {
                       const id = intakeDraft.id;
                       setIntakeLog((prev) =>
-                        prev.map((x) => (x.id === id ? { ...x, name, g, kcal, c, p, f, ...extra } : x))
+                        prev.map((x) =>
+                          x.id === id
+                            ? { ...x, name, g, kcal, c, p, f, ...extra, meal: intakeDraft.meal || undefined }
+                            : x
+                        )
                       );
                       showToast('已更新这一笔');
                     } else {
@@ -11385,6 +12704,7 @@ export default function App() {
                         f,
                         ...extra,
                         src: 'manual',
+                        meal: intakeDraft.meal || undefined,
                       };
                       setIntakeLog((prev) => [...prev, entry]);
                       showToast('已记入');
@@ -11985,6 +13305,33 @@ export default function App() {
                 </button>
               </div>
               <p className="text-[11px] text-[#475569]">每 100g 营养含量（保存后实时联动所有配方热量计算）</p>
+              <div>
+                <span className="text-[11px] font-semibold text-[#475569]">分类（点选更换；换到「成品熟重」会变成一张成品卡）</span>
+                <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1">
+                  {(editIngTarget.mode === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
+                    .concat(DISH_ING_CAT)
+                    .map((cat) => {
+                      const on = editIngTarget.cat === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setEditIngTarget({ ...editIngTarget, cat })}
+                          className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                            on ? 'bg-[#0F172A] text-white' : 'bg-white text-[#475569] ring-1 ring-[#E2E8F0]'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                </div>
+                {editIngTarget.cat === DISH_ING_CAT && editIngTarget.catBase !== DISH_ING_CAT && (
+                  <p className="mt-0.5 text-[10px] leading-tight text-[#B45309]">
+                    保存后该食材会按当前数值生成一份成品（每 100g 熟重），并从食材库隐去
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block">
                   <span className="text-[11px] font-semibold text-[#2563EB]">碳水 (g/100g)</span>
@@ -12043,6 +13390,41 @@ export default function App() {
                   />
                 </label>
               </div>
+              <details
+                className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2"
+                open={MICRO_KEYS.some((mk) => String((editIngTarget.micro || {})[mk] || '').trim() !== '')}
+              >
+                <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">
+                  备选营养数据（纤维 / 钙铁锌钾镁 / 维C，选填）
+                </summary>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {[
+                    { key: 'fb' as const, label: '膳食纤维', unit: 'g' },
+                    { key: 'ca' as const, label: '钙', unit: 'mg' },
+                    { key: 'fe' as const, label: '铁', unit: 'mg' },
+                    { key: 'zn' as const, label: '锌', unit: 'mg' },
+                    { key: 'kp' as const, label: '钾', unit: 'mg' },
+                    { key: 'mgo' as const, label: '镁', unit: 'mg' },
+                    { key: 'vc' as const, label: '维C', unit: 'mg' },
+                  ].map((f) => (
+                    <label key={f.key} className="block">
+                      <span className="block text-[10px] font-semibold text-[#475569]">{f.label} ({f.unit}/100g)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        inputMode="decimal"
+                        value={(editIngTarget.micro || {})[f.key] ?? ''}
+                        onChange={(e) =>
+                          setEditIngTarget({ ...editIngTarget, micro: { ...(editIngTarget.micro || {}), [f.key]: e.target.value } })
+                        }
+                        placeholder="0"
+                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-1 text-[10px] leading-tight text-[#94A3B8]">留空 = 不覆盖，沿用参考值</p>
+              </details>
               <div className="flex items-center justify-between pt-1">
                 {editIngTarget.key.startsWith('cn_lib_custom_') || editIngTarget.key.startsWith('toast_lib_custom_') ? (
                   <button
