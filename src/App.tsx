@@ -235,6 +235,37 @@ interface ToastRecipe {
   isCustom?: boolean;
 }
 
+// ---- 安卓系统返回：模块级就挂好 window 钩子，保证 WebView 里一定存在 ----
+// 原生 MainActivity.onBackPressed() 调 window.__rmHandleBack()：非首页回上一层，已在首页才退出 App。
+const rmBackBridge: { handle: (() => void) | null } = { handle: null };
+{
+  const globalWin = window as unknown as {
+    __rmHandleBack?: () => void;
+    __rmBackBound?: boolean;
+    AndroidSystemBars?: { exitApp?: () => void };
+    Capacitor?: { Plugins?: { App?: { addListener?: (e: string, cb: () => void) => unknown } } };
+  };
+  globalWin.__rmHandleBack = () => {
+    if (rmBackBridge.handle) {
+      rmBackBridge.handle();
+      return;
+    }
+    // 还没挂上应用内逻辑时，退回上一页兜底
+    window.history.back();
+  };
+  if (!globalWin.__rmBackBound) {
+    globalWin.__rmBackBound = true;
+    const capApp = globalWin.Capacitor?.Plugins?.App;
+    if (capApp && typeof capApp.addListener === 'function') {
+      try {
+        capApp.addListener('backButton', () => globalWin.__rmHandleBack?.());
+      } catch {
+        /* 非 Capacitor 环境忽略 */
+      }
+    }
+  }
+}
+
 // 六餐：摄入页按这 6 个框分餐记录（未标餐的旧记录按时间就近归位）
 type MealId = 'breakfast' | 'am' | 'lunch' | 'pm' | 'dinner' | 'night';
 const MEAL_ORDER: { id: MealId; label: string }[] = [
@@ -618,6 +649,12 @@ interface ToastUndoSnap {
   items: ToastRecipeItem[];
   prefs?: ToastPref[];
   bakedW: number;
+}
+
+interface IntakeUndoSnap {
+  label: string;
+  sig: string;
+  entries: IntakeEntry[];
 }
 
 // ======================== CONSTANTS & DATA ========================
@@ -1152,6 +1189,61 @@ interface BodyDataset {
 }
 
 const BODY_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+// 记录页「显示列」配置：星期 / 周序 也做成可开关的列，且记住用户上一次的选择
+const BODY_REC_COLS_KEY = 'rm_body_rec_cols';
+const BODY_REC_COLS_DEFAULT = {
+  weekday: true,
+  weekNo: true,
+  waist: true,
+  skinfold: true,
+  bf: true,
+  thigh: false,
+  lean: false,
+  intake: true,
+  deficit: true,
+  del: false,
+};
+type BodyRecCols = typeof BODY_REC_COLS_DEFAULT;
+type BodyRecPreset = 'compact' | 'detail';
+// 两套预设的出厂列配置
+const BODY_REC_PRESET_COLS: Record<BodyRecPreset, BodyRecCols> = {
+  compact: { weekday: true, weekNo: false, waist: true, skinfold: true, bf: true, thigh: false, lean: false, intake: true, deficit: true, del: false },
+  detail: { weekday: true, weekNo: true, waist: true, skinfold: true, bf: true, thigh: true, lean: true, intake: true, deficit: true, del: true },
+};
+type BodyRecColsPref = {
+  cur: BodyRecCols;
+  preset: BodyRecPreset | null;
+  // 每个预设各自记一份「用过之后被手改成什么样」，再点回来还是那样
+  mem: Partial<Record<BodyRecPreset, BodyRecCols>>;
+};
+const normBodyRecCols = (v: unknown): BodyRecCols => ({
+  ...BODY_REC_COLS_DEFAULT,
+  ...(v && typeof v === 'object' ? (v as Partial<BodyRecCols>) : {}),
+});
+const loadBodyRecColsPref = (): BodyRecColsPref => {
+  try {
+    const raw = localStorage.getItem(BODY_REC_COLS_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as (Partial<BodyRecColsPref> & Partial<BodyRecCols>) | null;
+      if (saved && typeof saved === 'object') {
+        // 兼容上一版直接存列配置的格式
+        if (!('cur' in saved) && !('mem' in saved)) {
+          return { cur: normBodyRecCols(saved), preset: null, mem: {} };
+        }
+        const mem: Partial<Record<BodyRecPreset, BodyRecCols>> = {};
+        const savedMem = saved.mem as Partial<Record<BodyRecPreset, BodyRecCols>> | undefined;
+        if (savedMem?.compact) mem.compact = normBodyRecCols(savedMem.compact);
+        if (savedMem?.detail) mem.detail = normBodyRecCols(savedMem.detail);
+        const preset: BodyRecPreset | null = saved.preset === 'compact' || saved.preset === 'detail' ? saved.preset : null;
+        return { cur: normBodyRecCols(saved.cur), preset, mem };
+      }
+    }
+  } catch {
+    /* 读不到就用出厂配置 */
+  }
+  return { cur: { ...BODY_REC_COLS_DEFAULT }, preset: null, mem: {} };
+};
 
 const BODY_DEFAULT_PARAMS: BodyParams = {
   height: 1.67,
@@ -2477,6 +2569,7 @@ export default function App() {
   const [hud, setHud] = useState<SlideHud | null>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [cnUndoStack, setCnUndoStack] = useState<CnUndoSnap[]>([]);
+  const [intakeUndoStack, setIntakeUndoStack] = useState<IntakeUndoSnap[]>([]);
   const [showFloatingUndo, setShowFloatingUndo] = useState<boolean>(false);
   const undoHideTimerRef = useRef<number | null>(null);
   const revealFloatingUndo = useCallback(() => {
@@ -2520,6 +2613,51 @@ export default function App() {
       return;
     }
     showToast('已经在配方首页了');
+  };
+
+  // ---- 安卓系统返回键 / 系统边缘返回手势：垫一层 history「守卫项」，系统返回才落回应用内，而不是直接退到桌面 ----
+  // 不在配方首页时垫一个 { rmGuard:true } 的守卫项；系统返回吃掉守卫项 → popstate → 执行应用内返回；
+  // 守卫被吃掉后回到首页，再按返回就不再有守卫项，交给系统退出 App。
+  const atRootRef = useRef(true);
+  atRootRef.current = tab === 'recipe' && recipeSub === 'recipe';
+
+  useEffect(() => {
+    if (atRootRef.current) return;
+    const st = window.history.state as { rmGuard?: boolean } | null;
+    if (st && st.rmGuard) return;
+    try {
+      window.history.pushState({ rmGuard: true }, '');
+    } catch {
+      /* 个别 WebView 拒绝 pushState 时静默忽略，其它返回方式不受影响 */
+    }
+  }, [tab, recipeSub, bodySub, meSub]);
+
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { rmGuard?: boolean } | null;
+      // 落在守卫项上（浏览器的前进/后退按钮），不当作系统返回
+      if (st && st.rmGuard) return;
+      // 已经在首页：这次返回就是退出 App，交给系统处理
+      if (atRootRef.current) return;
+      goBackRef.current();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // ---- 安卓原生返回：把应用内返回逻辑挂到模块级 window 钩子（钩子本身在模块顶部注册） ----
+  rmBackBridge.handle = () => {
+    if (!atRootRef.current) {
+      goBackRef.current();
+      return;
+    }
+    const bridge = (window as unknown as { AndroidSystemBars?: { exitApp?: () => void } }).AndroidSystemBars;
+    if (bridge && typeof bridge.exitApp === 'function') {
+      bridge.exitApp();
+      return;
+    }
+    // 兜底：浏览器里就是回到上一页
+    window.history.back();
   };
 
   // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划 ----
@@ -2797,16 +2935,35 @@ export default function App() {
   const [bodyRecSort, setBodyRecSort] = useState<'desc' | 'asc'>('desc');
   const [bodyRecOnlyMeasured, setBodyRecOnlyMeasured] = useState(false);
   const [bodyRecOnlyMissing, setBodyRecOnlyMissing] = useState(false);
-  const [bodyRecCols, setBodyRecCols] = useState<{
-    waist: boolean;
-    skinfold: boolean;
-    bf: boolean;
-    thigh: boolean;
-    lean: boolean;
-    intake: boolean;
-    deficit: boolean;
-    del: boolean;
-  }>({ waist: true, skinfold: true, bf: true, thigh: false, lean: false, intake: true, deficit: true, del: false });
+  const [bodyRecInit] = useState<BodyRecColsPref>(loadBodyRecColsPref);
+  const [bodyRecCols, setBodyRecCols] = useState<BodyRecCols>(bodyRecInit.cur);
+  const bodyRecPresetRef = useRef<BodyRecPreset | null>(bodyRecInit.preset);
+  const bodyRecMemRef = useRef<Partial<Record<BodyRecPreset, BodyRecCols>>>(bodyRecInit.mem);
+  // 选过就记住：下次打开还是上一次那一套（每个预设被手改之后的样子也各自记住）
+  const persistBodyRecCols = (cols: BodyRecCols) => {
+    try {
+      localStorage.setItem(
+        BODY_REC_COLS_KEY,
+        JSON.stringify({ cur: cols, preset: bodyRecPresetRef.current, mem: bodyRecMemRef.current })
+      );
+    } catch {
+      /* 存储写满时忽略 */
+    }
+  };
+  const changeBodyRecCols = (next: BodyRecCols) => {
+    const p = bodyRecPresetRef.current;
+    if (p) bodyRecMemRef.current = { ...bodyRecMemRef.current, [p]: { ...next } };
+    persistBodyRecCols(next);
+    setBodyRecCols(next);
+  };
+  const applyBodyRecPreset = (p: BodyRecPreset) => {
+    const mem = bodyRecMemRef.current[p];
+    const next = mem ? { ...mem } : { ...BODY_REC_PRESET_COLS[p] };
+    bodyRecPresetRef.current = p;
+    bodyRecMemRef.current = { ...bodyRecMemRef.current, [p]: { ...next } };
+    persistBodyRecCols(next);
+    setBodyRecCols(next);
+  };
   const [bodyRecColsOpen, setBodyRecColsOpen] = useState(false);
   // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
   const [bodyChartRange, setBodyChartRange] = useState<'14' | '30' | '90' | 'all'>('30');
@@ -2899,6 +3056,8 @@ export default function App() {
   const [copyPanelOpen, setCopyPanelOpen] = useState(false);
   const [copyDate, setCopyDate] = useState<string>(() => localDateKey());
   const [copyMealSel, setCopyMealSel] = useState<MealId>('lunch');
+  // 用户是否手动点过餐次胶囊：没点过 = 默认「各回各餐」
+  const [copyMealTouched, setCopyMealTouched] = useState(false);
   const [saveDishPanelOpen, setSaveDishPanelOpen] = useState(false);
   const [saveDishName, setSaveDishName] = useState('');
   const [saveDishKind, setSaveDishKind] = useState<'cn' | 'toast'>('cn');
@@ -3811,6 +3970,29 @@ export default function App() {
       if (next.length > 0) revealFloatingUndo();
       else setShowFloatingUndo(false);
     }
+  };
+
+  // 摄入页撤销：记录/复制/删除/改一笔前先拍一张 intakeLog 快照
+  const pushIntakeUndo = useCallback((label: string) => {
+    const entries = intakeLog.map((e) => ({ ...e }));
+    const sig = JSON.stringify(entries);
+    setIntakeUndoStack((prev) => {
+      if (prev.length && prev[prev.length - 1].sig === sig) return prev;
+      const next = [...prev, { label, sig, entries }];
+      return next.length > 20 ? next.slice(next.length - 20) : next;
+    });
+    revealFloatingUndo();
+  }, [intakeLog, revealFloatingUndo]);
+
+  const performIntakeUndo = () => {
+    if (!intakeUndoStack.length) return;
+    const snap = intakeUndoStack[intakeUndoStack.length - 1];
+    const next = intakeUndoStack.slice(0, -1);
+    setIntakeUndoStack(next);
+    setIntakeLog(snap.entries);
+    showToast(`已撤销：${snap.label}`);
+    if (next.length > 0) revealFloatingUndo();
+    else setShowFloatingUndo(false);
   };
 
   const updateCnGrams = (idx: number, nextG: number) => {
@@ -5141,6 +5323,9 @@ export default function App() {
   const syncLastBodyRef = useRef<string>('');
   const syncPulledOnceRef = useRef(false);
   const syncAutoArmedRef = useRef(false);
+  // 上传排队：正在上传时又来新改动（比如快速记好几笔摄入），存一个待推标记，上一轮结束后补推
+  const syncQueuedRef = useRef(false);
+  const runPushRef = useRef<((cfg: SyncCfg, silent?: boolean) => Promise<void>) | null>(null);
 
   // ---- 身体数据独立同步（自己的仓库/文件） ----
   const [bSyncCfg, setBSyncCfg] = useState<BodySyncCfg>(loadBodySyncCfg);
@@ -5320,7 +5505,11 @@ export default function App() {
         if (!silent) setSyncState({ kind: 'err', text: '先把仓库、文件路径和 Token 填全', at: Date.now() });
         return;
       }
-      if (syncBusyRef.current) return;
+      if (syncBusyRef.current) {
+        // 上一轮还在上传：登记一次补推，等这轮结束后自动再传一遍（避免摄入连记几笔被吞掉）
+        syncQueuedRef.current = true;
+        return;
+      }
       syncBusyRef.current = true;
       if (!silent) setSyncState({ kind: 'busy', text: '正在上传…', at: Date.now() });
       try {
@@ -5347,10 +5536,17 @@ export default function App() {
         setSyncState({ kind: 'err', text: describeSyncError(e, '上传'), at: Date.now() });
       } finally {
         syncBusyRef.current = false;
+        if (syncQueuedRef.current) {
+          syncQueuedRef.current = false;
+          window.setTimeout(() => {
+            void runPushRef.current?.(cfg, true);
+          }, 250);
+        }
       }
     },
     [backupBody, ghReadRemote, ghWriteRemote, syncReady]
   );
+  runPushRef.current = runPush;
 
   // 自检：一步步探明上传失败的真实原因（令牌形态 → 仓库可读性 → 分支/文件）
   const runDiag = useCallback(
@@ -5443,6 +5639,30 @@ export default function App() {
       void runPush(syncCfg, true);
     }, 1800);
     return () => window.clearTimeout(timer);
+  }, [backupBody, runPush, syncCfg, syncReady]);
+
+  // 切后台 / 锁屏 / 退出：把还没推上去的改动立刻补传一次（手机上记完摄入直接退 App 也不会丢云端）
+  useEffect(() => {
+    if (!syncCfg.enabled || !syncCfg.autoPush || !syncReady(syncCfg)) return;
+    const flush = () => {
+      try {
+        if (JSON.stringify(backupBody()) === syncLastBodyRef.current) return;
+      } catch {
+        return;
+      }
+      void runPush(syncCfg, true);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+    };
   }, [backupBody, runPush, syncCfg, syncReady]);
 
   // ===== 身体数据独立同步：只搬体重 / 围度 / 皮褶 / 身体参数 =====
@@ -5856,6 +6076,67 @@ export default function App() {
           navActive: '#2563EB',
         };
 
+  // ---- 安卓输入法：弹窗里点开输入框时，把弹窗顶到上方，并给输入法留出空隙 ----
+  useEffect(() => {
+    const styleId = 'rm-kb-style';
+    if (!document.getElementById(styleId)) {
+      const styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        :root { --rm-kb: 0px; }
+        body.rm-kb-open .fixed.inset-0 { padding-bottom: calc(var(--rm-kb) + 14px); }
+        body.rm-kb-open .fixed.inset-0.flex.items-center.justify-center {
+          align-items: flex-start;
+          padding-top: 5vh;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    const vv = window.visualViewport;
+    const applyKb = () => {
+      const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+      document.documentElement.style.setProperty('--rm-kb', `${kb}px`);
+      document.body.classList.toggle('rm-kb-open', kb > 90);
+    };
+    applyKb();
+
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      // 输入法弹出有动画，等它落定再算可见区
+      window.setTimeout(() => {
+        applyKb();
+        const visibleBottom = (window.visualViewport?.height ?? window.innerHeight) - 20;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > visibleBottom || rect.top < 0) {
+          try {
+            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          } catch {
+            el.scrollIntoView();
+          }
+        }
+      }, 320);
+    };
+
+    const onFocusOut = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      window.setTimeout(applyKb, 260);
+    };
+
+    vv?.addEventListener('resize', applyKb);
+    vv?.addEventListener('scroll', applyKb);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      vv?.removeEventListener('resize', applyKb);
+      vv?.removeEventListener('scroll', applyKb);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+
   // Globally prevent text selection, dragging selection, and long-press copy/paste menu (works in Canvas & Android WebView)
   useEffect(() => {
     const styleId = 'rm-no-select-style';
@@ -5979,6 +6260,9 @@ export default function App() {
     const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
     const picked = selIntake.includes(e.id);
     const multi = selIntake.length > 0;
+    const toggleSel = () => {
+      setSelIntake((prev) => (prev.includes(e.id) ? prev.filter((x) => x !== e.id) : [...prev, e.id]));
+    };
     const clearLp = () => {
       if (longPressTimer.current) {
         window.clearTimeout(longPressTimer.current);
@@ -5990,6 +6274,11 @@ export default function App() {
         key={e.id}
         className="flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors select-none"
         style={{ backgroundColor: picked ? '#EFF6FF' : theme.cardBg, borderColor: picked ? '#2563EB' : theme.border }}
+        onClick={() => {
+          // 长按抬手后紧跟的那一次 click 吞掉；多选态下点整行任意位置都能加入/移出
+          if (longPressFired.current) { longPressFired.current = false; return; }
+          if (multi) toggleSel();
+        }}
         onPointerDown={() => {
           longPressFired.current = false;
           clearLp();
@@ -6007,8 +6296,11 @@ export default function App() {
         onPointerCancel={clearLp}
       >
         {multi ? (
-          <span
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+          <button
+            type="button"
+            onClick={(ev) => { ev.stopPropagation(); toggleSel(); }}
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full cursor-pointer active:scale-90 transition-transform"
+            title={picked ? '移出选择' : '加入选择'}
             style={
               picked
                 ? { backgroundColor: '#2563EB', color: '#FFFFFF' }
@@ -6016,18 +6308,16 @@ export default function App() {
             }
           >
             {picked && <Check className="h-3 w-3" />}
-          </span>
+          </button>
         ) : (
           <span className="w-9 shrink-0 text-[10px] font-semibold tabular-nums text-[#94A3B8]">{hhmm}</span>
         )}
         <button
           type="button"
-          onClick={() => {
+          onClick={(ev) => {
+            ev.stopPropagation();
             if (longPressFired.current) { longPressFired.current = false; return; }
-            if (multi) {
-              setSelIntake((prev) => (prev.includes(e.id) ? prev.filter((x) => x !== e.id) : [...prev, e.id]));
-              return;
-            }
+            if (multi) { toggleSel(); return; }
             setIntakeDraft({
               ...intakeDraftFromEntry(e),
               g: e.g > 0 ? fmt01(e.g) : '',
@@ -6050,10 +6340,12 @@ export default function App() {
         </button>
         <button
           type="button"
-          onClick={() => {
+          onClick={(ev) => {
+            ev.stopPropagation();
+            pushIntakeUndo(`删除「${e.name}」`);
             setIntakeLog((prev) => prev.filter((x) => x.id !== e.id));
             setSelIntake((prev) => prev.filter((x) => x !== e.id));
-            showToast('已删除这一笔');
+            showToast('已删除这一笔 · 可撤销');
           }}
           className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
           title="删除这一笔"
@@ -6077,6 +6369,7 @@ export default function App() {
       ts: base + i * 1000,
       meal: copyMealSel,
     }));
+    pushIntakeUndo(`复制 ${copies.length} 笔到 ${dateLabel(copyDate)}`);
     setIntakeLog((prev) => [...prev, ...copies]);
     setCopyPanelOpen(false);
     setSelIntake([]);
@@ -6084,6 +6377,52 @@ export default function App() {
     window.scrollTo({ top: 0 });
     const mealLabel = MEAL_ORDER.find((x) => x.id === copyMealSel)?.label || '';
     showToast(`已复制 ${copies.length} 笔到 ${dateLabel(copyDate)} · ${mealLabel}`);
+  };
+
+  // 整餐复刻：把所选记录复制到「目标日期的同一餐次」（每笔保留自己原来的餐次）
+  const copySelectedIntakeSameMeal = () => {
+    const picked = intakeLog
+      .filter((e) => selIntake.includes(e.id))
+      .sort((a, b) => a.ts - b.ts);
+    if (picked.length === 0) { setCopyPanelOpen(false); setSelIntake([]); return; }
+    const base = entryTsForDate(copyDate);
+    const [, ty, tm, td] = copyDate.match(/^(\d{4})-(\d{2})-(\d{2})$/) ?? [];
+    const stamp = Date.now();
+    const mealSet = new Set<string>();
+    const copies = picked.map((e, i) => {
+      const m = e.meal ?? mealFromTs(e.ts);
+      mealSet.add(m);
+      // 保留原记录的钟点（早餐还是 06:xx），日期换成目标日
+      const orig = new Date(e.ts);
+      const sameClock = ty
+        ? new Date(Number(ty), Number(tm) - 1, Number(td), orig.getHours(), orig.getMinutes(), orig.getSeconds()).getTime()
+        : base + i * 1000;
+      return {
+        ...e,
+        id: `i_${stamp}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        date: copyDate,
+        ts: sameClock + i,
+        meal: m,
+      };
+    });
+    pushIntakeUndo(`整餐复刻 ${copies.length} 笔到 ${dateLabel(copyDate)}`);
+    setIntakeLog((prev) => [...prev, ...copies]);
+    setCopyPanelOpen(false);
+    setSelIntake([]);
+    setIntakeDate(copyDate);
+    window.scrollTo({ top: 0 });
+    const names = MEAL_ORDER.filter((m) => mealSet.has(m.id)).map((m) => m.label).join(' / ');
+    showToast(`已整餐复刻 ${copies.length} 笔到 ${dateLabel(copyDate)}（${names}）`);
+  };
+
+  // 一键清空当天的全部摄入记录（可撤销：先把整天快照压进撤销栈）
+  const clearDayIntake = () => {
+    const list = intakeLog.filter((e) => e.date === intakeDate);
+    if (list.length === 0) return;
+    pushIntakeUndo(`清空 ${dateLabel(intakeDate)} 的 ${list.length} 笔`);
+    setIntakeLog((prev) => prev.filter((e) => e.date !== intakeDate));
+    setSelIntake([]);
+    showToast(`已清空当天 ${list.length} 笔 · 可撤销`);
   };
 
   // 把所选「食材」合成一份新菜谱存进目录
@@ -8670,24 +9009,22 @@ export default function App() {
                         <div className="mb-1.5 grid grid-cols-2 gap-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              setBodyRecCols({ waist: true, skinfold: true, bf: true, thigh: false, lean: false, intake: true, deficit: true, del: false })
-                            }
+                            onClick={() => applyBodyRecPreset('compact')}
                             className="rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                           >
-                            精简构图
+                            精简视图
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setBodyRecCols({ waist: true, skinfold: true, bf: true, thigh: true, lean: true, intake: true, deficit: true, del: true })
-                            }
+                            onClick={() => applyBodyRecPreset('detail')}
                             className="rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                           >
-                            详细构图
+                            详细视图
                           </button>
                         </div>
                         {([
+                          { key: 'weekday', label: '星期' },
+                          { key: 'weekNo', label: '周序' },
                           { key: 'waist', label: '腰围' },
                           { key: 'skinfold', label: '皮褶' },
                           { key: 'bf', label: '体脂率' },
@@ -8701,7 +9038,7 @@ export default function App() {
                             <input
                               type="checkbox"
                               checked={bodyRecCols[c.key]}
-                              onChange={(e) => setBodyRecCols({ ...bodyRecCols, [c.key]: e.target.checked })}
+                              onChange={(e) => changeBodyRecCols({ ...bodyRecCols, [c.key]: e.target.checked })}
                               className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-600"
                             />
                             {c.label}
@@ -8729,8 +9066,8 @@ export default function App() {
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
                           <th className="whitespace-nowrap px-2 py-2.5">日期</th>
-                          <th className="whitespace-nowrap px-2 py-2.5">星期</th>
-                          <th className="whitespace-nowrap px-2 py-2.5 text-center">周序</th>
+                          {bodyRecCols.weekday && <th className="whitespace-nowrap px-2 py-2.5">星期</th>}
+                          {bodyRecCols.weekNo && <th className="whitespace-nowrap px-2 py-2.5 text-center">周序</th>}
                           <th className="whitespace-nowrap px-2 py-2.5 text-right">
                             体重
                             <br />
@@ -8798,10 +9135,19 @@ export default function App() {
                           <tr>
                             <td
                               colSpan={
-                                5 +
-                                [bodyRecCols.waist, bodyRecCols.skinfold, bodyRecCols.bf, bodyRecCols.thigh, bodyRecCols.lean, bodyRecCols.intake, bodyRecCols.deficit, bodyRecCols.del].filter(
-                                  Boolean
-                                ).length
+                                3 +
+                                [
+                                  bodyRecCols.weekday,
+                                  bodyRecCols.weekNo,
+                                  bodyRecCols.waist,
+                                  bodyRecCols.skinfold,
+                                  bodyRecCols.bf,
+                                  bodyRecCols.thigh,
+                                  bodyRecCols.lean,
+                                  bodyRecCols.intake,
+                                  bodyRecCols.deficit,
+                                  bodyRecCols.del,
+                                ].filter(Boolean).length
                               }
                               className="py-10 text-center text-slate-400"
                             >
@@ -8834,8 +9180,10 @@ export default function App() {
                                 </div>
                               )}
                             </td>
-                            <td className={`whitespace-nowrap px-2 py-2 ${r.isSunday ? 'font-semibold text-blue-700' : 'text-slate-500'}`}>{r.weekday}</td>
-                            <td className="whitespace-nowrap px-2 py-2 text-center text-slate-500">W{r.weekNum}</td>
+                            {bodyRecCols.weekday && (
+                              <td className={`whitespace-nowrap px-2 py-2 ${r.isSunday ? 'font-semibold text-blue-700' : 'text-slate-500'}`}>{r.weekday}</td>
+                            )}
+                            {bodyRecCols.weekNo && <td className="whitespace-nowrap px-2 py-2 text-center text-slate-500">W{r.weekNum}</td>}
                             <td className="whitespace-nowrap px-2 py-2 text-right font-semibold text-slate-900">{bFmt(r.weight, 2)}</td>
                             <td
                               className={`whitespace-nowrap px-2 py-2 text-right ${
@@ -9787,8 +10135,24 @@ export default function App() {
                   <p className="text-[10px] leading-relaxed text-[#475569]">
                     {syncState.text
                       ? `${syncState.text}${syncState.at ? ` · ${new Date(syncState.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}`
-                      : '保存配方即自动上传到你的仓库；换个手机装 App 后填同样配置，拉取一次就能恢复。Token 只存在本机，不会写进备份文件。'}
+                      : '配方、食材库、成品熟重、摄入记录都写进同一个备份文件，改动后约 2 秒自动上传（切后台也会补传一次）；换个手机装 App 后填同样配置，拉取一次就能恢复。Token 只存在本机，不会写进备份文件。'}
                   </p>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      `配方 ${cnCustom.length + toastCustom.length}`,
+                      `食材 ${cnLibCustom.length + toastLibCustom.length}`,
+                      `成品 ${dishes.length}`,
+                      `摄入 ${intakeLog.length} 笔`,
+                      bodySyncOn ? `身体 ${bodyRecords.length} 天` : '身体 未同步',
+                    ].map((t) => (
+                      <span
+                        key={t}
+                        className="rounded-md border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#475569]"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
                   <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E8F0] bg-white/70 px-2 py-1.5">
                     <input
                       type="checkbox"
@@ -10848,15 +11212,19 @@ export default function App() {
           {/* ---------------- TAB: INTAKE (每日摄入记录) ---------------- */}
           {tab === 'intake' && (() => {
             const goal = intakeGoal;
-            const pct = goal.kcal > 0 ? Math.min(1, intakeDayTotals.kcal / goal.kcal) : 0;
+            const pctRaw = goal.kcal > 0 ? intakeDayTotals.kcal / goal.kcal : 0;
+            const pct = Math.min(1, pctRaw);
             const over = intakeDayTotals.kcal > goal.kcal;
+            // 超出目标的那一段用斜线阴影画在环上（封顶 35%，避免超标太多时整圈变成斜纹看不清颜色）
+            const overPct = over ? Math.min(0.35, pctRaw - 1) : 0;
+            const RING_LEN = 163.36;
             const isToday = intakeDate === localDateKey();
             // 允许提前记到后五天
             const canGoNext = intakeDate < shiftDateKey(localDateKey(), 5);
             const macroRows = [
-              { label: '碳水', val: intakeDayTotals.c, max: goal.c, color: '#2563EB' },
-              { label: '蛋白', val: intakeDayTotals.p, max: goal.p, color: '#3F6E82' },
-              { label: '脂肪', val: intakeDayTotals.f, max: goal.f, color: '#DC2626' },
+              { label: '碳水', val: intakeDayTotals.c, max: goal.c, color: '#2563EB', dark: '#1E3A8A' },
+              { label: '蛋白', val: intakeDayTotals.p, max: goal.p, color: '#3F6E82', dark: '#25495A' },
+              { label: '脂肪', val: intakeDayTotals.f, max: goal.f, color: '#DC2626', dark: '#7F1D1D' },
             ];
             const extraRows = [
               { label: '膳食纤维', val: intakeDayTotals.fb, max: goal.fb, unit: 'g', cap: false, color: '#6E8B3D', dp: 1 },
@@ -10934,6 +11302,18 @@ export default function App() {
                     </div>
                     <div className="relative h-[76px] w-[76px] shrink-0">
                       <svg viewBox="0 0 60 60" className="h-[76px] w-[76px] -rotate-90">
+                        <defs>
+                          {/* 超出目标：斜线阴影；斜纹间距/线宽与下面碳蛋脂条的 3px 周期、1px 线对齐（viewBox 60 → 76px，故 3px≈2.4 单位） */}
+                          <pattern
+                            id="intakeOverHatch"
+                            width="2.4"
+                            height="2.4"
+                            patternUnits="userSpaceOnUse"
+                            patternTransform="rotate(45)"
+                          >
+                            <line x1="0" y1="0" x2="0" y2="2.4" stroke="#FFFFFF" strokeWidth="0.8" strokeOpacity="0.85" />
+                          </pattern>
+                        </defs>
                         <circle cx="30" cy="30" r="26" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="6" />
                         <circle
                           cx="30"
@@ -10942,12 +11322,39 @@ export default function App() {
                           fill="none"
                           stroke={over ? '#F87171' : theme.accent}
                           strokeWidth="6"
-                          strokeLinecap="round"
-                          strokeDasharray={`${(pct * 163.36).toFixed(1)} 163.36`}
+                          strokeLinecap={over ? 'butt' : 'round'}
+                          strokeDasharray={`${(pct * RING_LEN).toFixed(1)} ${RING_LEN}`}
                         />
+                        {over && overPct > 0 && (
+                          <>
+                            {/* 超出段底色加深（与碳蛋脂条同一套：先深色底，再盖白斜纹） */}
+                            <circle
+                              cx="30"
+                              cy="30"
+                              r="26"
+                              fill="none"
+                              stroke="#991B1B"
+                              strokeWidth="6"
+                              strokeLinecap="butt"
+                              strokeDasharray={`${(overPct * RING_LEN).toFixed(1)} ${RING_LEN}`}
+                            />
+                            <circle
+                              cx="30"
+                              cy="30"
+                              r="26"
+                              fill="none"
+                              stroke="url(#intakeOverHatch)"
+                              strokeWidth="6"
+                              strokeLinecap="butt"
+                              strokeDasharray={`${(overPct * RING_LEN).toFixed(1)} ${RING_LEN}`}
+                            />
+                          </>
+                        )}
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center">
-                        <span className="text-sm font-bold leading-none">{Math.round(pct * 100)}%</span>
+                        <span className={`text-sm font-bold leading-none ${over ? 'text-rose-200' : ''}`}>
+                          {Math.round(pctRaw * 100)}%
+                        </span>
                         <span className="mt-0.5 text-[9px] opacity-70">目标</span>
                       </div>
                     </div>
@@ -10956,17 +11363,35 @@ export default function App() {
                   {/* 三大宏量进度 */}
                   <div className="mt-3 space-y-2">
                     {macroRows.map((m) => {
-                      const mp = m.max > 0 ? Math.min(1, m.val / m.max) : 0;
+                      const mRaw = m.max > 0 ? m.val / m.max : 0;
+                      const mp = Math.min(1, mRaw);
+                      const mOver = m.max > 0 && m.val > m.max;
+                      const mOverPct = mOver ? Math.min(0.35, mRaw - 1) : 0;
                       return (
                         <div key={m.label}>
                           <div className="flex items-baseline justify-between text-[11px]">
                             <span className="font-semibold opacity-80">{m.label}</span>
                             <span className="tabular-nums opacity-90">
                               {fmt01(m.val)} / {fmtInt(m.max)} g
+                              {mOver && <span className="ml-1 font-bold text-rose-300">超 {fmt01(m.val - m.max)}</span>}
                             </span>
                           </div>
-                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/15">
-                            <div className="h-full rounded-full" style={{ width: `${mp * 100}%`, backgroundColor: m.color }} />
+                          <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-white/15">
+                            <div
+                              className="absolute inset-y-0 left-0 rounded-full"
+                              style={{ width: `${mp * 100}%`, backgroundColor: m.color }}
+                            />
+                            {mOver && mOverPct > 0 && (
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full"
+                                style={{
+                                  width: `${mOverPct * 100}%`,
+                                  backgroundColor: m.dark,
+                                  backgroundImage:
+                                    'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
+                                }}
+                              />
+                            )}
                           </div>
                         </div>
                       );
@@ -11011,8 +11436,8 @@ export default function App() {
                   <details className="group pt-0.5">
                     <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-bold text-[#475569]">
                       <span>微量元素（mg）</span>
-                      <span className="flex items-center gap-1 text-[10px] font-semibold text-[#94A3B8]">
-                        6 项
+                      <span className="flex items-center gap-1.5 text-[10px] font-semibold text-[#94A3B8]">
+                        <span>6 项</span>
                         <span className="inline-block transition-transform group-open:rotate-180">▾</span>
                       </span>
                     </summary>
@@ -11042,14 +11467,78 @@ export default function App() {
 
                 {/* 当日清单 · 六餐分框，每餐自带 从成品 / 从配方 / 从食材 */}
                 <div className="space-y-2">
-                  <div className="flex items-baseline justify-between px-1">
+                  <div className="flex items-center justify-between gap-2 px-1">
                     <h2 className="text-sm font-bold text-[#0F172A]">
                       {isToday ? '今日记录 · 六餐' : `${dateLabel(intakeDate)} 记录 · 六餐`}
                     </h2>
-                    <span className="text-[10px] tabular-nums text-[#94A3B8]">
-                      {intakeDayEntries.length} 笔 · {fmt01(intakeDayTotals.g)} g
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] tabular-nums text-[#94A3B8]">
+                        {intakeDayEntries.length} 笔 · {fmt01(intakeDayTotals.g)} g
+                      </span>
+                      {/* 永久撤销：样式同配方页那颗（图标 + 撤销 (N)，空栈置灰） */}
+                      <button
+                        type="button"
+                        disabled={intakeUndoStack.length === 0}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (intakeUndoStack.length > 0) performIntakeUndo();
+                        }}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          intakeUndoStack.length > 0
+                            ? 'border-[#2563EB]/50 bg-[#DBEAFE] text-[#1D4ED8] cursor-pointer'
+                            : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
+                        }`}
+                        title="撤销上一步摄入记录操作"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        {intakeUndoStack.length > 0 ? `撤销 (${intakeUndoStack.length})` : '撤销'}
+                      </button>
+                      {/* 清空：一键把当天全部记录清掉，走撤销栈可还原 */}
+                      <button
+                        type="button"
+                        disabled={intakeDayEntries.length === 0}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          clearDayIntake();
+                        }}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          intakeDayEntries.length > 0
+                            ? 'border-[#FCA5A5] bg-[#FEE2E2] text-[#B91C1C] cursor-pointer'
+                            : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
+                        }`}
+                        title="清空当天全部记录（可撤销）"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        清空
+                      </button>
+                    </div>
                   </div>
+                  {/* 多选态：左上方总全选框（这一天的全部记录） */}
+                  {selIntake.length > 0 && intakeDayEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allIds = intakeDayEntries.map((e) => e.id);
+                        const allOn = allIds.every((id) => selIntake.includes(id));
+                        setSelIntake(allOn ? [] : allIds);
+                      }}
+                      className="flex cursor-pointer items-center gap-2 px-1 py-0.5 text-left"
+                      title="全选这一天的全部记录"
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                          intakeDayEntries.every((e) => selIntake.includes(e.id))
+                            ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                            : 'border-[#94A3B8] bg-transparent text-transparent'
+                        }`}
+                      >
+                        <Check className="h-3 w-3" strokeWidth={3.5} />
+                      </span>
+                      <span className="text-xs font-bold text-[#475569]">全选</span>
+                    </button>
+                  )}
                   {MEAL_ORDER.map((m) => {
                     const list = intakeDayEntries.filter((e) => (e.meal ?? mealFromTs(e.ts)) === m.id);
                     const mealKcal = list.reduce((s, e) => s + (e.kcal || 0), 0);
@@ -11061,6 +11550,34 @@ export default function App() {
                       >
                         <div className="flex items-center justify-between gap-2 px-0.5">
                           <span className="flex items-center gap-1.5">
+                            {selIntake.length > 0 && list.length > 0 && (() => {
+                              const ids = list.map((e) => e.id);
+                              const allOn = ids.every((id) => selIntake.includes(id));
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelIntake((prev) =>
+                                      allOn
+                                        ? prev.filter((id) => !ids.includes(id))
+                                        : Array.from(new Set([...prev, ...ids]))
+                                    )
+                                  }
+                                  className="shrink-0 cursor-pointer"
+                                  title={`全选「${m.label}」这一餐`}
+                                >
+                                  <span
+                                    className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
+                                      allOn
+                                        ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                                        : 'border-[#94A3B8] bg-transparent text-transparent'
+                                    }`}
+                                  >
+                                    <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+                                  </span>
+                                </button>
+                              );
+                            })()}
                             <span className="text-xs font-bold text-[#0F172A]">{m.label}</span>
                             <span className="rounded-full bg-[#F1F5F9] px-1.5 py-px text-[9px] font-bold tabular-nums text-[#475569]">
                               {list.length}
@@ -11200,13 +11717,14 @@ export default function App() {
                         className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-2.5 py-2 shadow-xl"
                         style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
                       >
-                        <span className="shrink-0 text-[11px] font-bold">已选 {selIntake.length}</span>
+                        <span className="shrink-0 whitespace-nowrap text-[11px] font-bold">已选 {selIntake.length}</span>
                         <button
                           type="button"
                           onClick={() => {
                             const first = picked[0];
-                            setCopyDate(intakeDate);
+                            setCopyDate(localDateKey());
                             setCopyMealSel(first ? (first.meal ?? mealFromTs(first.ts)) : 'lunch');
+                            setCopyMealTouched(false);
                             setCopyPanelOpen(true);
                           }}
                           className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-white/15 py-1.5 text-xs font-bold text-[#F8FAFC] active:scale-[0.98] transition-transform"
@@ -11415,6 +11933,24 @@ export default function App() {
           >
             <Undo2 className="h-4 w-4 text-amber-300" />
             撤销 ({mode === 'cn' ? cnUndoStack.length : toastUndoStack.length})
+          </button>
+        )}
+
+        {/* 摄入页撤销：与配方页同一套浮动按钮，位置抬高避开多选操作条 */}
+        {tab === 'intake' && showFloatingUndo && intakeUndoStack.length > 0 && (
+          <button
+            type="button"
+            onClick={performIntakeUndo}
+            style={{
+              bottom: selIntake.length > 0 ? 'calc(8.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))',
+              backgroundColor: theme.heroBg,
+              color: theme.heroText,
+            }}
+            className="fixed left-1/2 z-40 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold shadow-xl ring-1 ring-white/15 active:scale-95 transition-transform cursor-pointer"
+            title="撤销上一步摄入记录操作"
+          >
+            <Undo2 className="h-4 w-4 text-amber-300" />
+            撤销 ({intakeUndoStack.length})
           </button>
         )}
 
@@ -11756,6 +12292,7 @@ export default function App() {
                         dishId: dish.id,
                         meal: dishGramsTarget.meal,
                       };
+                      pushIntakeUndo(`记入「${dish.name} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
                       setDishGramsTarget(null);
                       setPickMeal(null);
@@ -12335,6 +12872,7 @@ export default function App() {
                         ingKey: t.k_id,
                         meal: t.meal,
                       };
+                      pushIntakeUndo(`记入「${ing.n} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
                       setIngGramsTarget(null);
                       setPickMeal(null);
@@ -12485,6 +13023,7 @@ export default function App() {
                         recipeId: isCur ? undefined : t.id,
                         meal: t.meal,
                       };
+                      pushIntakeUndo(`记入「${name} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
                       setRecipeGramsTarget(null);
                       setPickMeal(null);
@@ -12504,12 +13043,20 @@ export default function App() {
         {copyPanelOpen && (() => {
           const picked = intakeLog.filter((e) => selIntake.includes(e.id));
           const totalKcal = picked.reduce((s, e) => s + (e.kcal || 0), 0);
+          const pickedMeals = Array.from(new Set(picked.map((e) => e.meal ?? mealFromTs(e.ts))));
+          const mixedMeals = pickedMeals.length > 1;
+          const copyMealLabel = MEAL_ORDER.find((m) => m.id === copyMealSel)?.label || '';
+          // 跨餐混选且没手动指定餐次时，默认「各回各餐」，避免全套掉进同一个餐里
+          const keepMeals = mixedMeals && !copyMealTouched;
           const today = localDateKey();
-          const dayOpts = [0, 1, 2, 3, 4, 5].map((i) => {
+          const dayOpts = [-3, -2, -1, 0, 1, 2, 3, 4, 5].map((i) => {
             const key = shiftDateKey(today, i);
             const [, mm, dd] = key.split('-');
-            const label = i === 0 ? '今天' : i === 1 ? '明天' : `${Number(mm)}月${Number(dd)}日`;
-            return { key, label, sub: i === 0 ? `${Number(mm)}/${Number(dd)}` : `+${i} 天` };
+            const md = `${Number(mm)}月${Number(dd)}日`;
+            const label =
+              i === 0 ? '今天' : i === 1 ? '明天' : i === 2 ? '后天' : i === -1 ? '昨天' : i === -2 ? '前天' : md;
+            const sub = i === 0 ? `${Number(mm)}/${Number(dd)}` : i > 0 ? `+${i} 天` : `${i} 天`;
+            return { key, label, sub };
           });
           return (
             <div
@@ -12524,7 +13071,7 @@ export default function App() {
                   </button>
                 </div>
                 <p className="text-[10px] text-[#94A3B8]">
-                  已选 {picked.length} 笔 · 合计 {fmtInt(totalKcal)} kcal，选好日期和餐次再复制
+                  已选 {picked.length} 笔 · 合计 {fmtInt(totalKcal)} kcal，选好日期后点上面的按钮完成复制
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {picked.slice(0, 6).map((e) => (
@@ -12557,16 +13104,39 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={copySelectedIntakeSameMeal}
+                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
+                    title="把所选记录原样复刻到目标日期的各自原餐次"
+                  >
+                    <Copy className="h-4 w-4 text-[#1D4ED8]" />
+                    <span className="text-[11px] font-bold text-[#1D4ED8]">复制到相同餐</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={keepMeals ? copySelectedIntakeSameMeal : copySelectedIntake}
+                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
+                    title={keepMeals ? '每笔回到它原来的那一餐' : `把所选记录全部复制到「${copyMealLabel}」`}
+                  >
+                    <Columns3 className="h-4 w-4 text-[#1D4ED8]" />
+                    <span className="text-[11px] font-bold text-[#1D4ED8]">
+                      {keepMeals ? '复制到各自餐次' : `复制到「${copyMealLabel}」`}
+                    </span>
+                  </button>
+                </div>
+
                 <div>
                   <span className="text-[10px] font-semibold text-[#475569]">复制到哪一餐</span>
                   <div className="mt-1 grid grid-cols-3 gap-1.5">
                     {MEAL_ORDER.map((m) => {
-                      const on = copyMealSel === m.id;
+                      const on = copyMealSel === m.id && !keepMeals;
                       return (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => setCopyMealSel(m.id)}
+                          onClick={() => { setCopyMealSel(m.id); setCopyMealTouched(true); }}
                           className={`cursor-pointer rounded-xl px-1 py-1.5 text-[11px] font-bold ${
                             on ? 'bg-[#2563EB] text-white' : 'bg-[#F1F5F9] text-[#475569]'
                           }`}
@@ -12578,6 +13148,7 @@ export default function App() {
                   </div>
                 </div>
 
+
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
                     type="button"
@@ -12585,13 +13156,6 @@ export default function App() {
                     className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
                   >
                     取消
-                  </button>
-                  <button
-                    type="button"
-                    onClick={copySelectedIntake}
-                    className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
-                  >
-                    复制
                   </button>
                 </div>
               </div>
@@ -12837,6 +13401,7 @@ export default function App() {
                     const dayTs = entryTsForDate(intakeDate);
                     if (intakeDraft.id) {
                       const id = intakeDraft.id;
+                      pushIntakeUndo(`改「${name}」`);
                       setIntakeLog((prev) =>
                         prev.map((x) =>
                           x.id === id
@@ -12860,6 +13425,7 @@ export default function App() {
                         src: 'manual',
                         meal: intakeDraft.meal || undefined,
                       };
+                      pushIntakeUndo(`记入「${name} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
                       showToast('已记入');
                     }
