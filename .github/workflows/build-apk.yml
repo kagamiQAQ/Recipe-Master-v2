@@ -284,7 +284,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: 配方大师 (v${{ steps.ver.outputs.version }})
-          body: 配方大师 v${{ steps.ver.outputs.version }}：新增「云端同步」——备份可直接存进你自己的 GitHub 私有仓库（目录页填仓库/路径/Token），保存即自动上传，换设备填同样配置拉取后按修改时间逐条合并；备份说明补上自定义食材数量；备份 JSON 去掉写死的版本字段。
+          body: 配方大师 v${{ steps.ver.outputs.version }}：全新应用图标（紫蓝渐变餐盘·勺叉）；沿用 v2.0.7 的云同步 409 自动重试与同名校验覆盖。
           files: android/app/build/outputs/apk/debug/配方大师.apk
           overwrite_files: true
 
