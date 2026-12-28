@@ -44,6 +44,9 @@ import {
 
 type AppMode = 'cn' | 'toast';
 type AppTab = 'recipe' | 'catalog' | 'pantry' | 'kcal';
+const TAB_ORDER: AppTab[] = ['recipe', 'catalog', 'pantry', 'kcal'];
+// 行内长按滑调克重时置位，滑动切页据此让位
+const SLIDE_GATE = { active: false };
 type CnStage = '主料' | '腌料' | '调料' | '碗汁' | '油';
 type SwapMode = 'weight' | 'kcal' | 'water' | 'fat' | 'sugar';
 
@@ -668,6 +671,7 @@ function SlideAdjustRow({
     timerRef.current = window.setTimeout(() => {
       onSlideStart?.();
       slidingRef.current = true;
+      SLIDE_GATE.active = true;
       setIsSliding(true);
       const rect = rowRef.current?.getBoundingClientRect();
       onHudChange({
@@ -709,6 +713,7 @@ function SlideAdjustRow({
     clearPress();
     if (slidingRef.current) {
       slidingRef.current = false;
+      SLIDE_GATE.active = false;
       setIsSliding(false);
       onHudChange(null);
     }
@@ -866,6 +871,7 @@ function SlideEditRow({
     timerRef.current = window.setTimeout(() => {
       onSlideStart?.();
       slidingRef.current = true;
+      SLIDE_GATE.active = true;
       setIsSliding(true);
       const rect = rowRef.current?.getBoundingClientRect();
       onHudChange({
@@ -902,6 +908,7 @@ function SlideEditRow({
     clearPress();
     if (slidingRef.current) {
       slidingRef.current = false;
+      SLIDE_GATE.active = false;
       setIsSliding(false);
       onHudChange({ visible: false, label: '', value: 0, x: 0, y: 0 });
     }
@@ -1199,6 +1206,172 @@ export default function App() {
       setShowFloatingUndo(false);
       undoHideTimerRef.current = null;
     }, 3500);
+  }, []);
+
+  // ---- 底部 4 列左右滑动切换（原生触摸/鼠标手势，不打断纵向滚动与行内滑动调克数） ----
+  const mainRef = useRef<HTMLElement | null>(null);
+  const tabRef = useRef<AppTab>(tab);
+  tabRef.current = tab;
+
+  const applySwipeShift = (px: number, animate: boolean) => {
+    const el = mainRef.current;
+    if (!el) return;
+    el.style.transition = animate ? 'transform 240ms cubic-bezier(0.22,0.61,0.36,1)' : 'none';
+    el.style.transform = px === 0 ? '' : `translate3d(${px}px,0,0)`;
+  };
+
+  const isSwipeBlocked = (start: HTMLElement | null) => {
+    let node: HTMLElement | null = start;
+    while (node && node !== document.body) {
+      if (node.dataset && node.dataset.noSwipe === '1') return true;
+      const st = window.getComputedStyle(node);
+      if (
+        (st.overflowX === 'auto' || st.overflowX === 'scroll') &&
+        node.scrollWidth > node.clientWidth + 4
+      ) {
+        return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    const home = mainRef.current;
+    if (!home) return;
+    const el: Document = document;
+    let startX = 0;
+    let startY = 0;
+    let lastDx = 0;
+    let live = false;
+    let decided = false;
+    let fromTouch = false;
+
+    const resetSwipe = () => {
+      live = false;
+      decided = false;
+      lastDx = 0;
+    };
+
+    const beginSwipe = (x: number, y: number, target: EventTarget | null, touch: boolean) => {
+      const node = target as HTMLElement | null;
+      if (!node || !home.contains(node) || isSwipeBlocked(node)) {
+        resetSwipe();
+        return;
+      }
+      startX = x;
+      startY = y;
+      lastDx = 0;
+      live = true;
+      decided = false;
+      fromTouch = touch;
+      applySwipeShift(0, false);
+    };
+
+    const moveSwipe = (x: number, y: number, ev?: Event) => {
+      if (!live) return;
+      if (SLIDE_GATE.active) {
+        resetSwipe();
+        applySwipeShift(0, false);
+        return;
+      }
+      const dx = x - startX;
+      const dy = y - startY;
+      if (!decided) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          resetSwipe();
+          applySwipeShift(0, false);
+          return;
+        }
+        decided = true;
+      }
+      if (fromTouch && ev && ev.cancelable) ev.preventDefault();
+      const idx = TAB_ORDER.indexOf(tabRef.current);
+      const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= TAB_ORDER.length - 1);
+      lastDx = dx;
+      applySwipeShift(atEdge ? dx * 0.25 : dx * 0.8, false);
+    };
+
+    const endSwipe = () => {
+      const wasLive = live;
+      const dx = wasLive ? lastDx : 0;
+      resetSwipe();
+      if (!wasLive) {
+        applySwipeShift(0, true);
+        return;
+      }
+      const idx = TAB_ORDER.indexOf(tabRef.current);
+      const dir = dx < 0 ? 1 : -1;
+      const next = TAB_ORDER[idx + dir];
+      if (Math.abs(dx) >= 44 && next) {
+        blockClickUntil = performance.now() + 400;
+        setTab(next);
+        window.scrollTo({ top: 0 });
+        applySwipeShift(dir * 44, false);
+        window.requestAnimationFrame(() => applySwipeShift(0, true));
+      } else {
+        applySwipeShift(0, true);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        resetSwipe();
+        return;
+      }
+      beginSwipe(e.touches[0].clientX, e.touches[0].clientY, e.target, true);
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        resetSwipe();
+        return;
+      }
+      moveSwipe(e.touches[0].clientX, e.touches[0].clientY, e);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      beginSwipe(e.clientX, e.clientY, e.target, false);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      moveSwipe(e.clientX, e.clientY);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      endSwipe();
+    };
+    // 切页成功后短暂吞掉随之而来的 click，避免滑动被当成点按
+    let blockClickUntil = 0;
+    const onClickCapture = (e: MouseEvent) => {
+      if (performance.now() < blockClickUntil) {
+        blockClickUntil = 0;
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    };
+
+    // 挂在 document 捕获阶段：避免行内/卡片 stopPropagation 把起手事件吞掉
+    el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    el.addEventListener('touchend', endSwipe, { capture: true });
+    el.addEventListener('touchcancel', endSwipe, { capture: true });
+    el.addEventListener('pointerdown', onPointerDown, { capture: true });
+    el.addEventListener('pointermove', onPointerMove, { capture: true });
+    el.addEventListener('pointerup', onPointerUp, { capture: true });
+    el.addEventListener('pointercancel', onPointerUp, { capture: true });
+    el.addEventListener('click', onClickCapture, { capture: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart, { capture: true });
+      el.removeEventListener('touchmove', onTouchMove, { capture: true });
+      el.removeEventListener('touchend', endSwipe, { capture: true });
+      el.removeEventListener('touchcancel', endSwipe, { capture: true });
+      el.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      el.removeEventListener('pointermove', onPointerMove, { capture: true });
+      el.removeEventListener('pointerup', onPointerUp, { capture: true });
+      el.removeEventListener('pointercancel', onPointerUp, { capture: true });
+      el.removeEventListener('click', onClickCapture, { capture: true });
+    };
   }, []);
   useEffect(() => {
     return () => {
@@ -3313,7 +3486,7 @@ export default function App() {
         className="mx-auto flex min-h-screen max-w-xl flex-col transition-colors duration-200"
       >
         {/* Scrollable Content */}
-        <main className="flex-1 space-y-2.5 p-2.5">
+        <main ref={mainRef} className="flex-1 space-y-2.5 p-2.5">
           {/* ---------------- TAB: RECIPE ---------------- */}
           {tab === 'recipe' && (
             <>

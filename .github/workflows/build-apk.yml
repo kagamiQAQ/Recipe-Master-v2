@@ -284,7 +284,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: 配方大师 (v${{ steps.ver.outputs.version }})
-          body: 配方大师 v${{ steps.ver.outputs.version }}：全新应用图标（紫蓝渐变餐盘·勺叉）；沿用 v2.0.7 的云同步 409 自动重试与同名校验覆盖。
+          body: 配方大师 v${{ steps.ver.outputs.version }}：底部 4 列支持左右滑动切换（配方/目录/素材库/热量，行内长按滑调克重不冲突）；更换全新应用图标（紫蓝渐变·勺叉满版）；沿用 v2.0.7 的云同步 409 自动重试与同名覆盖。
           files: android/app/build/outputs/apk/debug/配方大师.apk
           overwrite_files: true
 
