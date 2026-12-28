@@ -174,6 +174,11 @@ jobs:
                                   c.setAppearanceLightNavigationBars(true);
                               });
                           }
+
+                          @JavascriptInterface
+                          public void exitApp() {
+                              runOnUiThread(() -> finish());
+                          }
                       }, "AndroidSystemBars");
 
                       webView.addJavascriptInterface(new Object() {
@@ -210,6 +215,17 @@ jobs:
                           }
                       }, "AndroidFileIO");
                   }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                  if (webView != null) {
+                      webView.evaluateJavascript(
+                          "(function(){try{window.__rmHandleBack&&window.__rmHandleBack();}catch(e){}})();", null);
+                      return;
+                  }
+                  super.onBackPressed();
               }
           }
           JAVA_EOF
@@ -284,7 +300,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: 配方大师 (v${{ steps.ver.outputs.version }})
-          body: 配方大师 v${{ steps.ver.outputs.version }}：底部 4 列支持左右滑动切换（配方/目录/素材库/热量，行内长按滑调克重不冲突）；更换全新应用图标（紫蓝渐变·勺叉满版）；沿用 v2.0.7 的云同步 409 自动重试与同名覆盖。
+          body: 配方大师 v2.1.3：底栏改 5 格（配方/目录/食材库/摄入/身体），设置齿轮收进配方页分段框、身体参数并入身体页规划页、删除重复的每日目标；食材库升为一级页签；新增左边缘向内滑返回并按页接管安卓返回键（不再误退出到桌面）；摄入页长按多选 + 顶部全选 + 每餐圈选、永久撤销与清空按钮、跨日整餐复制（可往前 3 天，默认各回各餐，复制面板两颗等大按钮）；热量环与碳蛋脂条超目标斜纹 + 深色暗部；显示列新增星期/周序并各自记忆、输入弹窗上移让出输入法空间。
           files: android/app/build/outputs/apk/debug/配方大师.apk
           overwrite_files: true
 
