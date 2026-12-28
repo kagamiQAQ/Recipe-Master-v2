@@ -6,6 +6,7 @@ import {
   Flame,
   Croissant,
   Soup,
+  Settings,
   Lock,
   Unlock,
   Plus,
@@ -58,10 +59,10 @@ import {
 // ======================== TYPES ========================
 
 type AppMode = 'cn' | 'toast';
-type AppTab = 'recipe' | 'catalog' | 'intake' | 'body' | 'me';
-// 一级只留 5 格；「热量」是配方页的分段二级，「食材库」挂在「我的」下（二级页栈）
+type AppTab = 'recipe' | 'catalog' | 'pantry' | 'intake' | 'body' | 'me';
+// 一级 5 格：配方 / 目录 / 食材库 / 摄入 / 身体；「热量」是配方页的分段二级；「我的」收进配方页的齿轮
 type RecipeSub = 'recipe' | 'kcal';
-const TAB_ORDER: AppTab[] = ['recipe', 'catalog', 'intake', 'body', 'me'];
+const TAB_ORDER: AppTab[] = ['recipe', 'catalog', 'pantry', 'intake', 'body', 'me'];
 // 身体页内三段：只有这一处保留左右滑动切换
 const BODY_SUB_ORDER = ['overview', 'records', 'planner'] as const;
 type BodySub = typeof BODY_SUB_ORDER[number];
@@ -648,6 +649,10 @@ const CN_CAT_ORDER: string[] = ["肉类", "水产", "蛋豆乳", "叶菜类", "�
 // 「成品熟重」作为虚拟材料注入配方选料（key = dish:<id>，营养按每 100g 熟重）
 const DISH_ING_CAT = '成品熟重';
 
+// 中餐「牛奶」已并入「重百优选纯牛奶4.0」：旧 key 保留在库内只给老配方解析，
+// 不再出现在食材库、选料弹窗和各个搜索里
+const CN_HIDDEN_KEYS = new Set<string>(['milk']);
+
 // 食材烹饪熟成率（熟重/生重，基于 USDA / FAO / 常见中餐烹饪缩水率）
 const CN_ING_YIELD: Record<string, number> = {
   chickenbreast: 0.72,
@@ -713,7 +718,7 @@ const getCnIngYield = (ing: CnIng): number => {
 };
 const CN_PRESETS: CnRecipe[] = [{"id":"qingchao_xilantai","createdAt":1798349057667,"name":"清炒西兰苔","tag":"少油 · 清淡 · 快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 西兰苔 + 3g 油 + 2g 盐 + 5g 生抽；未填实测熟重时按「花菜类」出成率 84% 估算熟重约 261.5g。","tips":["西兰苔焯水 <b>30 秒</b> 再大火快炒，脆嫩不发黄","生抽 5g 与盐 2g 同用，盐量约 <b>1.03%</b>（按主料 300g），添加糖仅 0.23g"],"items":[{"key":"xilantai","g":300,"stage":"主料"},{"key":"oil","g":3,"stage":"油"},{"key":"salt","g":2,"stage":"调料"},{"key":"lightsoy","g":5,"stage":"调料"}],"steps":[{"time":"2 分钟","title":"处理焯水","desc":"西兰苔洗净切段，水开后焯 <b>30 秒</b> 捞出沥干（焯水用盐不计入配方）。"},{"time":"1 分钟","title":"快炒调味","desc":"热锅下 <b>3g 油</b>，大火下西兰苔快炒，淋 <b>5g 生抽</b>、撒 <b>2g 盐</b> 翻匀出锅。"}]},{"id":"chickenball","name":"鸡胸肉丸","tag":"无肥肉 · 全蛋乳化 · 水煮Q弹","seasonName":"丸滑类","cookedW":1185,"splits":3,"note":"","tips":["小苏打是嫩化核心：调 pH 让肉吸水，<b>不能省</b>","全程低温，肉糜控制在 <b>10℃ 以下</b>，打浆用冰不用水","水煮全程不沸腾，大火沸煮会煮散、口感发老","过冰水不能省，骤冷让表面收缩锁水","淀粉 4% 不建议再减，它是 Q 弹骨架","肉量大时分两批打（每批 ≤1000g），防绞肉机过热"],"items":[{"key":"chickenbreast","g":1000,"stage":"主料"},{"key":"salt","g":8,"stage":"粉料"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"allulose","g":10,"stage":"腌制"},{"key":"cornstarch","g":40,"stage":"粉料"},{"key":"whitepepper","g":2,"stage":"粉料"},{"key":"soda","g":6,"stage":"粉料"},{"key":"msg","g":12,"stage":"粉料"},{"key":"onionpowder","g":3,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":180,"stage":"打水"}],"steps":[{"time":"提前冷冻 30 分钟","title":"切肉冷冻","desc":"鸡胸肉切薄片平铺，冷冻至<b>表面刚硬、内部微冻</b>。"},{"time":"高速打 · 数 123 为一次","title":"第一次打浆","desc":"<b>冷冻肉片 + 全部调味粉料</b>入绞肉机，高速打至初步成糜。"},{"time":"打 10 次","title":"加全蛋液","desc":"倒入打散蛋液，高速打 <b>10 次</b>，蛋黄卵磷脂帮助乳化。"},{"time":"每次打 15 次 × 3 次","title":"分次加冰","desc":"<b>分 3 次</b>加冰，每次 1/3、每次高速打 15 次；一次性倒入会油水分离。"},{"time":"5 秒 × 8 次","title":"收尾打浆","desc":"整理缸壁，高速 <b>5 秒一次共 8 次</b>，至肉糜粘稠发白有弹性。"},{"time":"10~12 分钟","title":"水煮丸子","desc":"水烧到密集气泡（80~85℃）关火下丸子，<b>全程不沸腾</b>，煮 10~12 分钟至浮起。"},{"time":"1~2 分钟","title":"过冰水定型","desc":"捞出立即冰水浸 <b>1~2 分钟</b>，骤冷锁水更脆弹。"}]},{"id":"lunchmeat","name":"午餐肉","tag":"无肥肉 · 蒸制 · 冷藏定型","seasonName":"午餐肉灌肠","cookedW":1277,"splits":4,"note":"","tips":["打肉全程低温，升温明显时冷冻 10 分钟再打","冰水必须分次加，一次倒入会油水分离","无肥肉成品偏紧实弹牙、水润不柴","觉得偏紧可增加补偿冰水 10~20g","肉量少可缩短蒸制，以中心熟透为准","红曲粉只上色，按需可减半"],"items":[{"key":"porklean","g":1000,"stage":"主料"},{"key":"salt","g":3.3,"stage":"腌制"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"potatostarch","g":10,"stage":"腌制"},{"key":"redyeast","g":1.6,"stage":"腌制"},{"key":"water","g":40,"stage":"腌制"},{"key":"salt","g":8.4,"stage":"粉料"},{"key":"sugar","g":10,"stage":"粉料"},{"key":"potatostarch","g":50,"stage":"粉料"},{"key":"redyeast","g":0.4,"stage":"粉料"},{"key":"msg","g":6,"stage":"粉料"},{"key":"chickenbouillon","g":6,"stage":"粉料"},{"key":"whitepepper","g":1,"stage":"粉料"},{"key":"blackpepper","g":2,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":160,"stage":"打水"}],"steps":[{"time":"冷冻 1 小时","title":"切肉腌制","desc":"取 <b>30%</b> 瘦肉切薄片刀背拍散，加腌制料抓匀；其余切小块入冷冻 1 小时。"},{"time":"5 分钟","title":"混合粉料","desc":"盐、糖、淀粉、红曲粉、味精、鸡精、黑白胡椒混合均匀。"},{"time":"8~10 分钟","title":"打肉起胶","desc":"肉块 + 粉料 + 全蛋液高速打 5 下；<b>分 3~4 次加冰水</b>，每次打 10~12 下；打至发白起胶；最后放腌制肉片打 3 下保留颗粒。"},{"time":"蒸 40 分钟 + 焖 15 分钟","title":"装模蒸制","desc":"模具喷油，肉馅单向搅拌排气，<b>分层铺入压紧</b>；盖锡纸，上汽后最小火蒸 40 分钟，关火焖 15 分钟。"},{"time":"冷藏 4 小时以上","title":"冷却定型","desc":"完全冷却脱模，冷藏 <b>4 小时以上</b>再切片，紧实不散。"}]},{"id":"cucumberpork","name":"黄瓜木耳炒肉35g油生重","tag":"炒菜 · 家常快炒 · 约 1292 kcal（生料）","seasonName":"炒菜","cookedW":0,"splits":1,"note":"截图参考口径：生料投入总热量约 1292 kcal（碳水 47g / 蛋白 116g / 脂肪 73g）。黑木耳按干重 20g 计，提前泡发后沥干再炒；出锅称重后可在「热量」页填入实测熟重，自动核算每 100g 熟重热量与碳蛋脂。","tips":["黑木耳按<b>干重 20g</b> 入账，泡发后重量会增加约 6~8 倍，不影响热量计算","老抽 25g 与蚝油 5g 已含不少钠，咸度已按非小苏打钠折算盐当量显示","控制油脂时可按需减少菜籽油克数，整批热量与脂肪供能比会实时下降","出锅冷却称一次<b>实测熟重</b>填入输入框，每 100g 熟重碳蛋脂即准确"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"cucumber","g":620,"stage":"主料"},{"key":"blackfungus","g":20,"stage":"主料"},{"key":"cornstarch","g":10,"stage":"腌料"},{"key":"oyster","g":5,"stage":"腌料"},{"key":"darksoy","g":25,"stage":"腌料"},{"key":"rapeseedoil","g":35,"stage":"油"}],"steps":[{"time":"提前泡发","title":"泡发木耳","desc":"干黑木耳 <b>20g</b> 提前泡发洗净、去根撕小朵，沥干水分备用。"},{"time":"10 分钟","title":"切配腌肉","desc":"猪通脊切片，加<b>生粉 10g、海天蚝油 5g、老抽 25g</b> 抓匀腌制 10 分钟；黄瓜切片。"},{"time":"中大火 2~3 分钟","title":"滑炒肉片","desc":"热锅下部分菜籽油（共 <b>35g</b>），滑炒肉片至变色断生后盛出备用。"},{"time":"大火 2~3 分钟","title":"合炒出锅","desc":"余油下木耳、黄瓜大火快炒断生，倒回肉片翻匀收汁即可；出锅后可称量实测熟重填入「热量」页。"}]},{"id":"steamedchicken","name":"粉蒸鸡胸肉土豆（桥头调料）","tag":"蒸菜 · 高蛋白低脂 · 桥头粉蒸肉调料实测营养表","seasonName":"蒸菜","cookedW":0,"splits":1,"note":"按包装实拍营养表录入「桥头粉蒸肉调料」（每100g：1495kJ≈357kcal / 蛋白6.9g / 脂肪7.1g / 碳水65.6g / 钠2088mg）。原帖按普通蒸肉米粉整份约512kcal；改用桥头调料50g后整份约570kcal，且调料本身已含较足钠（约1044mg），生抽老抽蚝油按原方即可不用再额外加盐。小苏打腌后已洗净沥干，不计入最终食盐摄入。","tips":["小苏打腌后已清水洗净，仅起嫩化作用，配方清单不将其钠计入","桥头粉蒸肉调料 50g 已含钠 <b>1044mg</b>，叠加生抽/老抽/蚝油后咸度足够，无需额外放盐","原图普通蒸肉米粉 50g 计 126kcal（整份约 512kcal）；桥头调料 50g 为 178.5kcal，热量略高约 52kcal","葱姜少许、葱花点缀热量极低，未单独入账；如加较多可从搜索栏补充"],"items":[{"key":"chickenbreast","g":200,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌制"},{"key":"darksoy","g":3,"stage":"腌制"},{"key":"oyster","g":5,"stage":"腌制"},{"key":"blackpepper","g":1,"stage":"腌制"},{"key":"qiaotou_steammix","g":50,"stage":"粉料"},{"key":"potato","g":200,"stage":"后加"}],"steps":[{"time":"腌 15 分钟","title":"小苏打腌肉洗净","desc":"鸡胸肉 <b>200g</b> 切片，加适量小苏打抓匀腌 15 分钟，再用清水洗净、<b>沥干水分</b>。"},{"time":"抓匀入味","title":"调味去腥","desc":"加少许葱姜去腥，依次放入<b>生抽 8g、老抽 3g、蚝油 5g、黑胡椒粉 适量</b>，抓匀入味。"},{"time":"均匀裹粉","title":"裹蒸肉米粉","desc":"倒入<b>桥头粉蒸肉调料 50g</b>，抓拌均匀，让每片肉都裹上米粉。"},{"time":"铺盘","title":"土豆铺底","desc":"土豆 <b>200g</b>（约 1 个）切片铺在盘底，再将裹好粉的鸡胸肉均匀铺在上面。"},{"time":"水开蒸 20 分钟","title":"中大火蒸制","desc":"水开后中大火蒸 <b>20 分钟</b>至鸡肉和土豆熟透。"},{"time":"出锅","title":"撒葱花","desc":"出锅撒少许葱花点缀即可；冷却后称重可填入「热量」页实测熟重。"}]},{"id":"yuxiangchicken","name":"鱼香肉丝","tag":"炒菜 · 仅 3g 油 · 鱼香碗汁 · 含木耳 · 低脂高蛋白","seasonName":"炒菜","cookedW":0,"splits":1,"note":"已计入植物油 3g。黑木耳按干重 15g 计，提前泡发切丝后入锅。代糖暂按阿洛酮糖 5g 计；若使用 0kcal 赤藓糖醇可在参数页替换。已按丹丹郫县豆瓣酱营养表（碳16.9/蛋7.4/脂1.3，约109 kcal/100g）录入，钠可按瓶身微调。","tips":["下碗汁前务必<b>重新搅匀</b>，避免玉米淀粉沉底结块","小苏打 <b>1.5g</b> 嫩化鸡胸肉，若偏重碱味可先用清水抓洗后再调味","郫县豆瓣酱 20g 含钠约 <b>1240mg</b>，叠加两份生抽/老抽后整体偏咸口，无需另加盐","已计入 <b>植物油 3g</b>（约 27 kcal），如额外补油请在配方页调整克重"],"items":[{"key":"chickenbreast","g":375,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"blackfungus","g":15,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"darksoy","g":2,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"pixiandouban","g":20,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":70,"stage":"碗汁"},{"key":"whitevinegar","g":10,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 15 分钟","title":"鸡胸肉腌制","desc":"鸡胸肉 <b>375g（7两）</b> 切丝，加<b>生抽 8g、老抽 2g、黑胡椒粉 0.5g、玉米淀粉 5g、小苏打 1.5g</b> 抓匀腌 15 分钟。"},{"time":"提前备好","title":"调鱼香碗汁","desc":"碗中加入<b>生抽 8g、老抽 4g、代糖 5g、郫县豆瓣酱 20g、玉米淀粉 5g、清水 70g、白醋 10g</b>，搅匀备用。"},{"time":"泡发切丝","title":"处理配菜","desc":"胡萝卜 <b>500g（1斤）</b>、青椒 <b>250g（半斤）</b> 切丝；干黑木耳 <b>15g</b> 提前泡发洗净切丝。"},{"time":"中大火炒熟","title":"合炒勾芡","desc":"热锅放<b>植物油 3g</b> 先滑熟鸡丝，再下胡萝卜与木耳翻炒断生，放青椒与搅匀的碗汁大火翻炒收汁至芡亮挂匀即可。"}]},{"id":"shuihuajipian","name":"水滑鸡片","tag":"汤羹类 · 极低脂高蛋白 · 仅 3g 油 · 清爽脆嫩","seasonName":"汤羹类","cookedW":0,"splits":1,"note":"高蛋白极低脂家常快手菜，仅用 3g 油。胡萝卜、青椒、黄瓜共 1000g 蔬菜配 300g 鸡胸肉；小苏打 1g 嫩化鸡片，出锅称重后可在「热量」页填入实测熟重自动核算每 100g 熟重热量与碳蛋脂。","tips":["油仅 <b>3g</b>，建议用不粘锅配合少许热水“水煎/水滑”防粘","小苏打 <b>1g</b> 嫩化效果明显，腌制时间不宜过长（10~15 分钟即可）","整体盐仅 1g + 生抽 8g（约 937mg 钠），偏清淡；重口可按需补盐或生抽","出锅冷却称一次<b>实测熟重</b>填入「热量」页，即可获得准确每 100g 熟重碳蛋脂"],"items":[{"key":"chickenbreast","g":300,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"cucumber","g":250,"stage":"主料"},{"key":"salt","g":1,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"gingerpowder","g":1,"stage":"腌料"},{"key":"soda","g":1,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡片调碗汁腌制","desc":"鸡胸肉 <b>300g</b> 切薄片，拌入碗汁料（<b>白胡椒粉 1g、生姜粉 1g、小苏打 1g、生抽 8g、玉米淀粉 8g</b>）与<b>盐 1g</b> 抓匀上浆。"},{"time":"切配焯水/炒软","title":"处理蔬菜","desc":"胡萝卜 <b>500g</b>、青椒 <b>250g</b>、黄瓜 <b>250g</b> 切片；锅内刷 <b>油 3g</b>（或加水焯烫）先将胡萝卜炒/烫至断生。"},{"time":"中火 1~2 分钟","title":"水滑鸡片","desc":"另起水锅微沸转小火，滑入腌好的鸡片定型变白后捞出（或同锅少油滑熟）。"},{"time":"大火 1 分钟","title":"合炒出锅","desc":"下青椒、黄瓜与滑好的鸡片大火快炒匀即可出锅。"}]},{"id":"shuinenjipai","name":"水嫩鸡排","tag":"煎炸类 · 高蛋白 · 小苏打+打水嫩化 · 煎/烤/空气炸通用","seasonName":"煎炸类","cookedW":0,"splits":3,"note":"1200g 鸡胸肉配 250g 清水（打水率约 20.8%）、7g 小苏打（约 5.8‰）和 90g 玉米淀粉（约 7.5%）锁水，成品鲜嫩多汁。极美滋新奥尔良腌料浓香本身含盐较高，建议长按食材库中对应材料按包装营养表微调；已计入 12g 植物油。","tips":["打水率 <b>20.8%</b>，清水建议分 2~3 次加入抓打至发粘，一次倒入难吸收","小苏打 <b>7g</b>（约 5.8‰），处于嫩化常规区间，嫩感明显","极美滋新奥尔良腌料浓香 20g 已带较多隐形钠（参考 3000mg），搭配盐 3g、味精 5g 后咸度充足","已计入 <b>植物油 12g</b>（约 108 kcal），如另刷油请再补录克重"],"items":[{"key":"chickenbreast","g":1200,"stage":"主料"},{"key":"soda","g":7,"stage":"粉料"},{"key":"onionpow","g":2,"stage":"粉料"},{"key":"garlicpow","g":2,"stage":"粉料"},{"key":"whitepepper","g":0.5,"stage":"粉料"},{"key":"msg","g":5,"stage":"粉料"},{"key":"salt","g":3,"stage":"粉料"},{"key":"orleansmix","g":20,"stage":"粉料"},{"key":"cornstarch","g":90,"stage":"粉料"},{"key":"water","g":250,"stage":"打水"},{"key":"oil","g":12,"stage":"后加"}],"steps":[{"time":"预处理","title":"切厚片/拍松","desc":"鸡胸肉 <b>1200g</b> 横片成厚度均匀的鸡排，刀背轻拍松散筋膜。"},{"time":"分次抓打","title":"打水嫩化","desc":"先将<b>小苏打 7g、盐 3g、味精 5g、白胡椒粉 0.5g、洋葱粉 2g、大蒜粉 2g、极美滋新奥尔良腌料浓香 20g</b> 与<b>清水 250g</b> 分 2~3 次抓打至鸡肉完全吸收水分。"},{"time":"锁水冷藏","title":"挂浆静置","desc":"加入<b>玉米淀粉 90g</b> 抓匀锁水，再拌入<b>植物油 12g</b> 封油，冷藏腌制 1~4 小时（过夜更入味）。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"按需煎熟、空气炸锅 180℃ 约 12~15 分钟或烤箱烤至中心熟透（≥75℃）；冷却称重可填入「热量」页实测熟重。"}]},{"id":"suancaiyu","name":"酸菜鱼","tag":"汤羹 · 低脂高蛋白 · 仅 3g 油 · 酸辣开胃","seasonName":"汤羹","cookedW":0,"splits":2,"note":"以 500g 巴沙鱼柳配 400g 酸菜、200g 金针菇、200g 莴笋，仅用 3g 食用油。酸味与咸鲜主要来自酸菜、酸姜、泡椒、泡椒水（70g）与白醋（50g）；干辣椒 4 个按约 4g 计。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["干辣椒 <b>4 个</b>按常规约 <b>4g</b> 计入；花椒与干辣椒若只炝味不吃，实际摄入热量与脂肪会略低","酸菜、酸姜、泡椒与泡椒水自带较多钠，出锅前先尝咸度再决定是否另补盐","仅用 <b>3g 食用油</b>，建议用不粘锅炒香配料，避免糊底","汤汁总量较大（含 700g 水），若不喝汤，实际摄入的钠与热量会明显低于整锅数值"],"items":[{"key":"fishmeat","g":500,"stage":"主料"},{"key":"pickledmustard","g":400,"stage":"主料"},{"key":"enoki","g":200,"stage":"主料"},{"key":"celtuce","g":200,"stage":"主料"},{"key":"salt","g":2.5,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"eggwhite","g":27,"stage":"腌料"},{"key":"cornstarch","g":20,"stage":"腌料"},{"key":"pickledginger","g":50,"stage":"调料"},{"key":"pickledchili","g":50,"stage":"调料"},{"key":"ginger","g":20,"stage":"调料"},{"key":"garlic","g":20,"stage":"调料"},{"key":"drychili","g":4,"stage":"调料"},{"key":"sichuanpepper","g":10,"stage":"调料"},{"key":"whitevinegar","g":50,"stage":"调料"},{"key":"pickledchiliwater","g":70,"stage":"调料"},{"key":"water","g":700,"stage":"调料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鱼片上浆腌制","desc":"巴沙鱼柳 <b>500g</b>（两片）斜刀片成薄片，加入<b>食盐 2.5g、白胡椒粉 1g、蛋白 27g（约 1 个）</b>抓匀至发粘，再加<b>玉米淀粉 20g</b> 锁水腌制。"},{"time":"炒香底料","title":"煸炒酸菜与料头","desc":"锅内放<b>植物油 3g</b>（可搭配少许热水防粘），小火炒香<b>姜 20g、大蒜 20g、酸姜 50g、泡椒 50g、花椒 10g、干辣椒 4 个（≈4g）</b>，再下<b>酸菜 400g</b> 炒出酸香。"},{"time":"煮 3~5 分钟","title":"熬汤烫配菜","desc":"倒入<b>清水 700g、泡椒水 70g</b> 大火煮沸，先下<b>莴笋 200g</b> 与<b>金针菇 200g</b> 煮熟捞出垫碗底。"},{"time":"小火滑熟","title":"下鱼片与白醋","desc":"转小火滑入腌好的鱼片定型，煮约 1~2 分钟至变白断生，淋入<b>白醋 50g</b> 增酸提香，连汤带鱼倒入碗中即可。"}]},{"id":"orleanschicken","name":"奥尔良鸡胸肉","tag":"高蛋白低脂 · 仅 3ml 油 · 煎/烤/空气炸快手","seasonName":"其他","cookedW":0,"splits":1,"note":"360g 鸡胸肉配极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g 与 3ml 豆油（按植物油 3g 计）。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["截图原配料为 <b>豆油 3.0 毫升</b>，此处按植物油 <b>3g</b> 计入（实际约 2.8g，热量差不到 2 kcal）","<b>极美滋新奥尔良腌料浓香 15g</b> 已含较多钠，无需另加食盐","大蒜粉 <b>6g</b> 香气较浓，偏清淡可酌情减至 2~3g"],"items":[{"key":"chickenbreast","g":360,"stage":"主料"},{"key":"orleansmix","g":15,"stage":"腌料"},{"key":"garlicpow","g":6,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"shisanxiang","g":0.5,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"预处理","title":"切块或片薄","desc":"鸡胸肉 <b>360g</b> 切块或片成厚度均匀的薄片，便于快速入味与受热均匀。"},{"time":"腌 20~30 分钟","title":"干粉腌制封油","desc":"加入<b>极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g</b> 抓匀，最后淋入<b>植物油（豆油）3g</b> 拌匀封油腌制。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"不粘锅小火煎熟，或空气炸锅 180℃ 约 10~12 分钟至表面微焦、中心熟透即可。"}]},{"id":"tomatoscramble","name":"番茄炒蛋","tag":"炒菜 · 少油低卡 · 阿洛酮糖控糖 · 酸甜家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 番茄配 110g 鸡蛋、仅 3g 油，并用阿洛酮糖 5g 替代白糖控糖增鲜；出锅称重后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["用<b>阿洛酮糖 5g</b> 替代传统白糖，大幅减少游离糖与热量","<b>亨氏0脂番茄沙司 10g</b> 为常规参考参数，不同款糖/钠差异较大，长按食材库卡片可按瓶身微调","整份盐 3g + 生抽 5g 偏咸口（约 1500mg 钠），清淡饮食可将盐减至 1.5~2g"],"items":[{"key":"egg","g":110,"stage":"主料"},{"key":"tomato_provence","g":300,"stage":"后加"},{"key":"heinz_ketchup0","g":10,"stage":"后加"},{"key":"salt","g":3,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"后加"},{"key":"scallion","g":10,"stage":"后加"},{"key":"garlic","g":10,"stage":"后加"},{"key":"allulose","g":5,"stage":"后加"},{"key":"oil","g":3,"stage":"后加"}],"steps":[{"time":"切制备料","title":"处理番茄与蛋液","desc":"番茄 <b>300g</b> 切块，蒜 <b>10g</b> 切末、小葱 <b>10g</b> 切葱花；鸡蛋 <b>110g</b> 打散备用。"},{"time":"少油滑蛋","title":"炒熟鸡蛋盛出","desc":"不粘锅放少量油（整份共 <b>3g</b> 油），先滑熟蛋液至嫩滑凝固后盛出备用。"},{"time":"煸炒出汁","title":"炒软番茄调味","desc":"余油爆香蒜末与部分葱花，下番茄块与<b>盐 3g</b> 炒出沙，加入<b>亨氏0脂番茄沙司 10g、生抽 5g、阿洛酮糖 5g</b> 翻炒匀。"},{"time":"大火合炒","title":"回锅出锅","desc":"倒回鸡蛋与番茄汁快速翻拌裹匀，撒剩余葱花即可出锅。"}]},{"id":"dikashizitou","name":"低卡狮子头","tag":"丸滑类 · 嫩豆腐+燕麦控卡增嫩 · 猪通脊高蛋白","seasonName":"丸滑类","cookedW":0,"splits":4,"note":"以 500g 猪通脊配 100g 嫩豆腐与 100g 山姆高纤快熟燕麦片增嫩顶饱，加入干香菇与胡萝卜提鲜增脆；万字日式寿喜烧调味汁 10g 增甜鲜。参考截图总热量约 1376 kcal（碳 75g / 蛋白 133g / 脂 61g）。","tips":["山姆高纤快熟燕麦片 <b>100g</b> 替代部分肥肉与淀粉，吸水后口感松软且饱腹感强","本配方未另加食盐，仅靠生抽 5g 与寿喜烧汁 10g 调味，偏清淡；重口可按需补盐","若使用其他品牌嫩豆腐/燕麦片/寿喜烧汁，长按 <b>食材库</b> 卡片可按包装营养表微调"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"tofu","g":100,"stage":"主料"},{"key":"egg","g":55,"stage":"主料"},{"key":"sams_oats","g":100,"stage":"粉料"},{"key":"cornstarch","g":5,"stage":"粉料"},{"key":"carrot","g":50,"stage":"后加"},{"key":"driedshiitake","g":8,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"打水"},{"key":"kikkoman_sukiyaki","g":10,"stage":"打水"}],"steps":[{"time":"预处理","title":"泡发干香菇与备菜","desc":"<b>香菇(干) 8g</b> 泡发切碎，<b>胡萝卜 50g</b> 切细丁；<b>嫩豆腐 100g</b> 捏碎备用。"},{"time":"拌馅上劲","title":"肉馅与燕麦混合","desc":"<b>猪通脊 500g</b> 剁碎/绞碎，加入嫩豆腐、<b>鸡蛋 55g、山姆高纤快熟燕麦片 100g、玉米淀粉 5g</b>，调入<b>生抽 5g、万字日式寿喜烧调味汁 10g</b> 朝同一方向搅打至抱团。"},{"time":"团丸定型","title":"静置吸水后搓丸","desc":"拌入香菇碎与胡萝卜丁，静置 10 分钟让燕麦充分吸水，分成 4 颗大狮子头（或 8 颗中丸）。"},{"time":"蒸/煮/气炸","title":"熟制出锅","desc":"水开上锅蒸 20~25 分钟，或空气炸锅 180℃ 约 18~20 分钟至中心熟透；出锅称重填入「热量」页即可得精确熟重热量。"}]},{"id":"mapodofu","name":"麻婆豆腐","tag":"炒菜 · 嫩豆腐滑嫩 · 仅 2g 油 · 肉臊子提鲜","seasonName":"炒菜","cookedW":0,"splits":1,"note":"以 500g 嫩豆腐配 90g 豪华肉臊子与 2g 菜籽油，生抽 10g 调味、玉米淀粉 15g 勾芡。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["肉臊子本身含油与咸味，仅需 <b>菜籽油 2g</b> 与生抽 10g，无需另加盐","<b>嫩豆腐</b> 易碎，全程用勺背轻推而非翻炒，并分次勾薄芡锁住汤汁","水淀粉用清水未计入总生重；若收汁较稀，称实测熟重填入「热量」页即可精确核算每 100g 热量"],"items":[{"key":"tofu","g":500,"stage":"主料"},{"key":"meat_saozi","g":90,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"调料"},{"key":"cornstarch","g":15,"stage":"碗汁"},{"key":"rapeseedoil","g":2,"stage":"油"}],"steps":[{"time":"预处理","title":"嫩豆腐切块焯水","desc":"<b>嫩豆腐 500g</b> 切小块，淡盐水轻焯 1 分钟捞出沥干，炒制不易碎。"},{"time":"煸香肉臊","title":"炒香肉臊子与调味","desc":"锅内放<b>菜籽油 2g</b>，下<b>豪华肉臊子 90g</b> 炒出香气，加入<b>生抽 10g</b> 与适量清水煮沸。"},{"time":"轻推勾芡","title":"炖煮入味收汁","desc":"轻轻推入嫩豆腐小火焖 2~3 分钟，分 2 次淋入<b>玉米淀粉 15g</b> 调成的水淀粉推匀收亮汁即可。"}]},{"id":"qingjiaorousi","name":"青椒肉丝","tag":"炒菜 · 小苏打+打水嫩化 · 2.5g 油 · 家常快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"250g 猪里脊（按猪通脊计）配 350g 青椒，打水 60g（约 24%）、小苏打 2g、淀粉 8g 锁水嫩化，已计入 2.5g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["打水 <b>60g</b>（占肉重 24%），务必分 3 次打入至发粘不泄水","小苏打 <b>2g</b>（约 8‰）嫩化效果很强，腌制 10~15 分钟即可，避免发苦或过软","盐 3g + 生抽 10g + 老抽 5g + 蚝油 10g 整体偏重口，清淡饮食可将盐减至 1~1.5g"],"items":[{"key":"porkloin","g":250,"stage":"主料"},{"key":"greenpepper","g":350,"stage":"主料"},{"key":"soda","g":2,"stage":"腌料"},{"key":"salt","g":3,"stage":"腌料"},{"key":"sugar","g":3,"stage":"腌料"},{"key":"whitepepper","g":0.2,"stage":"腌料"},{"key":"onionpowder","g":2,"stage":"腌料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"darksoy","g":5,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"water","g":60,"stage":"腌料"},{"key":"oil","g":2.5,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"肉丝打水上浆","desc":"猪里脊 <b>250g</b> 切丝，加入<b>小苏打 2g、盐 3g、糖 3g、白胡椒粉 0.2g、葱姜蒜粉 2g、生抽 10g、老抽 5g、蚝油 10g</b> 抓匀；<b>清水 60g</b> 分 3 次抓打至吸收。"},{"time":"锁水封油","title":"加淀粉与油","desc":"加入<b>玉米淀粉 8g</b> 抓匀锁水，再拌入<b>植物油 2.5g</b> 封油静置。"},{"time":"大火快炒","title":"滑肉炒青椒","desc":"不粘锅烧热滑熟肉丝盛出（或推至一侧），下<b>青椒 350g</b> 切丝快炒断生，合炒匀即可出锅。"}]},{"id":"qincaidouganji","name":"芹菜豆干炒鸡胸","tag":"炒菜 · 双蛋白高饱腹 · 10g 油 · 清爽家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"220g 鸡胸肉搭配 150g 低盐非油炸豆干（双蛋白）与 200g 芹菜，用 10g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["豆干优先选<b>低盐、非油炸款</b>；不同品牌豆干钠与脂肪差异较大，长按食材库卡片可按包装营养表微调","玉米淀粉 <b>5g</b> 为上浆锁水用，不加也可进一步减碳","豆干和生抽已有咸味，建议<b>最后尝味再补盐 1g</b>"],"items":[{"key":"chickenbreast","g":220,"stage":"主料"},{"key":"tofugan","g":150,"stage":"主料"},{"key":"celery","g":200,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":8,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"garlic","g":10,"stage":"调料"},{"key":"ginger","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"oil","g":10,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡胸肉上浆腌制","desc":"鸡胸肉 <b>220g</b> 去筋膜切薄片或丝，加入<b>生抽 10g（可留一半炒制调味）、料酒 8g、黑胡椒 0.5g、玉米淀粉 5g</b> 抓匀腌制。"},{"time":"切制备料","title":"处理配菜与料头","desc":"芹菜 <b>200g</b> 去老筋斜切段，豆干 <b>150g</b> 切条，大蒜 <b>10g</b>（约 3 瓣）切片，生姜 <b>5g</b> 切丝。"},{"time":"滑熟盛出","title":"先滑鸡肉","desc":"锅中放<b>植物油 10g</b> 爆香姜蒜，下鸡胸肉大火快炒至变白断生盛出。"},{"time":"合炒调味","title":"炒芹菜与豆干","desc":"下芹菜段与豆干条中大火翻炒 2 分钟至断生，倒回鸡肉与剩余生抽快速翻匀，尝味后再补入<b>盐 1g</b> 即可出锅。"}]},{"id":"apple_chicken_leg","name":"苹果焖鸡腿","tag":"一人份 · 先煎后炖 · 带皮去骨鸡腿+脆苹果","seasonName":"炒菜","cookedW":0,"splits":1,"note":"腌料（生抽10g+料酒10g+蚝油10g+白胡椒1g+淀粉3g）；料汁（生抽15g+老抽4g+蚝油10g+阿洛酮糖5g+清水120g）；收汁水淀粉（淀粉3g+清水12g）。苹果选脆富士带皮切厚片。","tips":["带皮鸡腿肉先煎出油脂再炖，更香且能锁住肉汁。","减脂版可替换为去皮去骨鸡腿肉，整份可降至约 652 kcal。"],"items":[{"key":"chickenleg_skinon_boneless","g":300,"stage":"主料"},{"key":"apple","g":200,"stage":"主料"},{"key":"onion","g":150,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":10,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"cornstarch","g":3,"stage":"腌料"},{"key":"ginger","g":6,"stage":"调料"},{"key":"garlic","g":12,"stage":"调料"},{"key":"lightsoy","g":15,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"cornstarch","g":3,"stage":"碗汁"},{"key":"water","g":132,"stage":"碗汁"},{"key":"oil","g":1,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡腿肉","desc":"去骨带皮鸡腿肉加生抽 10g、料酒 10g、蚝油 10g、白胡椒粉 1g、玉米淀粉 3g 抓匀腌制。"},{"time":"煎至两面焦香","title":"煎出焦壳","desc":"锅刷食用油 1g，皮朝下煎出油脂与焦壳锁住肉汁，加入姜 6g、蒜 12g、洋葱 150g 炒香。"},{"time":"焖煮入味","title":"苹果焖煮","desc":"放入带皮苹果厚片 200g，倒入料汁（生抽 15g、老抽 4g、蚝油 10g、阿洛酮糖 5g、清水 120g），加盖焖煮至鸡肉熟透。"},{"time":"大火收汁","title":"勾芡出锅","desc":"淋入收汁水淀粉（淀粉 3g + 清水 12g），大火收汁至浓稠挂壁即可。"}]},{"id":"tomato_chicken_breast","name":"番茄鸡胸","tag":"两人份 · 3g少油 · 嫩滑低卡茄汁","seasonName":"炒菜","cookedW":0,"splits":2,"note":"腌料（生抽10g+白胡椒粉1g+小苏打1.5g+玉米淀粉5g）；碗汁（蚝油10g+生抽10g+玉米淀粉5g+清水50g）；小葱20g（可不放）。参考「三克油减脂实验室」两人份配方（原视频画面与标题均为鸡胸肉）。","tips":["小苏打 1.5g 配合玉米淀粉 5g 腌制，能让鸡胸肉保持嫩滑不柴。","想做滑嫩口感也可把鸡胸肉换成去皮去骨鸡腿肉。","小葱 20g 为出锅点缀，不放也可。"],"items":[{"key":"chickenbreast","g":500,"stage":"主料"},{"key":"tomato_provence","g":500,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"scallion","g":20,"stage":"调料"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"lightsoy","g":10,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":50,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡胸肉","desc":"鸡胸肉 500g 切块或切条，加生抽 10g、白胡椒粉 1g、小苏打 1.5g、玉米淀粉 5g 抓匀腌制。"},{"time":"提前调匀","title":"调碗汁","desc":"碗中加入蚝油 10g、生抽 10g、玉米淀粉 5g、清水 50g，充分搅匀备用。"},{"time":"少油翻炒","title":"煎炒鸡胸与番茄","desc":"锅中放植物油 3g，下腌好的鸡胸肉炒至变色盛出；再下番茄 500g 翻炒出沙出汁。"},{"time":"勾芡收汁","title":"倒碗汁出锅","desc":"倒回鸡胸肉，淋入搅匀的碗汁大火翻炒至茄汁浓稠挂壁，出锅撒小葱 20g（可不放）。"}]},{"id":"qincaichaoxianggan","name":"芹菜炒香干","tag":"炒菜 · 低卡快手 · 5g 油 · 清香下饭","seasonName":"炒菜","cookedW":0,"splits":1,"note":"200g 香芹（约 2~3 根）配 100g 豆干/香干（约 2 块），仅用 5g 食用油。白糖取 1~2g 中间值 1.5g 提鲜；不吃辣可省去小米辣，蚝油亦可选。","tips":["豆干本身有咸度、生抽也含盐，食盐 <b>1g</b> 即可，出锅前先尝味","白糖 <b>1~2g</b> 仅作提鲜平衡咸味，吃不出甜味","小米辣 <b>10g</b>（约 1~2 个）切圈增辣，不吃辣可直接省略","香芹去老筋斜切段，大火快炒断生即可保持脆嫩"],"items":[{"key":"celery","g":200,"stage":"主料"},{"key":"tofugan","g":100,"stage":"主料"},{"key":"garlic","g":6,"stage":"调料"},{"key":"xiaomila","g":10,"stage":"调料"},{"key":"lightsoy","g":8,"stage":"调料"},{"key":"oyster","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"sugar","g":1.5,"stage":"调料"},{"key":"oil","g":5,"stage":"油"}],"steps":[{"time":"备料","title":"切配食材与辅料","desc":"香芹 <b>200g</b>（约 2~3 根）洗净斜切段；豆干/香干 <b>100g</b>（约 2 块）切条或切片；大蒜 <b>6g</b>（约 2 瓣）切末或切片；小米辣 <b>10g</b>（约 1~2 个）切圈（不吃辣可不放）。"},{"time":"爆香","title":"蒜辣煸出香味","desc":"锅热倒入<b>食用油 5g</b>，下大蒜与小米辣小火爆香。"},{"time":"大火快炒","title":"合炒调味出锅","desc":"先下<b>豆干 100g</b> 翻炒至微香，再倒入<b>香芹 200g</b> 大火快炒断生；调入<b>生抽 8g、蚝油 5g（可选）、盐 1g、白糖 1~2g</b> 翻炒均匀即可出锅。"}]}];
 const CN_SUBST: Record<string, string[]> = {"chickenbreast": ["chickenleg", "porklean", "fishmeat", "shrimp", "tofu"], "chickenleg": ["chickenbreast", "porklean", "beeflean"], "porklean": ["chickenbreast", "beeflean", "porkbelly", "fishmeat"], "porkbelly": ["porklean", "porkfat", "chickenleg"], "beeflean": ["porklean", "chickenbreast"], "porkfat": ["porkbelly", "oil", "lard"], "fishmeat": ["chickenbreast", "shrimp", "porklean"], "shrimp": ["fishmeat", "chickenbreast"], "tofu": ["chickenbreast", "fishmeat"], "egg": ["eggwhite", "milk", "yolk"], "eggwhite": ["egg", "milk"], "yolk": ["egg"], "milk": ["water", "stock"], "cornstarch": ["potatostarch", "tapioca", "wheatflour", "riceflour"], "potatostarch": ["cornstarch", "tapioca", "wheatflour"], "tapioca": ["cornstarch", "potatostarch"], "wheatflour": ["cornstarch", "riceflour", "breadcrumb"], "riceflour": ["wheatflour", "cornstarch"], "breadcrumb": ["wheatflour", "cornstarch"], "salt": ["lightsoy", "msg", "chickenbouillon"], "lightsoy": ["salt", "darksoy", "oyster"], "darksoy": ["lightsoy", "oyster"], "oyster": ["lightsoy", "darksoy"], "sugar": ["allulose", "allulose45", "erythritol", "honey"], "honey": ["sugar", "allulose"], "allulose": ["sugar", "allulose45", "erythritol"], "allulose45": ["sugar", "allulose", "erythritol"], "erythritol": ["sugar", "allulose"], "msg": ["chickenbouillon", "salt"], "chickenbouillon": ["msg", "salt"], "ice": ["water", "stock"], "water": ["ice", "stock", "milk"], "stock": ["water", "ice"], "porkloin": ["porklean", "chickenbreast", "beeflean"], "rapeseedoil": ["oil", "lard", "butter"], "oil": ["lard", "butter", "sesameoil"], "lard": ["oil", "butter"], "butter": ["oil", "lard"], "sesameoil": ["oil"], "whitepepper": ["blackpepper"], "blackpepper": ["whitepepper"], "soda": [], "shaojiaojiang": ["pixiandouban", "pickledchili", "xiaomila"]};
-const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "绢豆腐（内酯豆腐）", "cat": "液体", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "g": 150.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 884.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}};
+const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "绢豆腐（内酯豆腐）", "cat": "液体", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "g": 150.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cocoablue": {"k_id": "cocoablue", "n": "蓝黛可可粉", "cat": "粉类", "w": 5.0, "f": 10.8, "c": 53.3, "p": 25.1, "k": 414.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 884.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}};
 // 膳食纤维 + 六种微量营养素（每 100g 可食部）：fb 纤维 g；ca 钙 / fe 铁 / zn 锌 / kp 钾 / mgo 镁 / vc 维C，单位 mg
 // 取值参考《中国食物成分表》第 6 版与 USDA FoodData Central 的常见食材均值，干制品按干重、调味料按市售标签口径估算
 type MicroRef = { fb: number; ca: number; fe: number; zn: number; kp: number; mgo: number; vc: number };
@@ -1490,9 +1495,10 @@ interface BodyDraft {
   phaseMarker: '' | 'cut_start' | 'bulk_start';
 }
 
-const emptyBodyDraft = (date: string): BodyDraft => ({
+// 新建记录时默认把体重填成最近一次更新的体重，方便用下方 ± 快速改
+const emptyBodyDraft = (date: string, weight = ''): BodyDraft => ({
   date,
-  weight: '',
+  weight,
   intake: '',
   exercise: '',
   sfChest: '',
@@ -2489,6 +2495,33 @@ export default function App() {
   const bodySubRef = useRef<BodySub>(bodySub);
   bodySubRef.current = bodySub;
 
+  // ---- 边缘滑动返回：从左边缘向内滑 = 回上一层（子页 → 概览，其他页 → 配方首页） ----
+  const goBackRef = useRef<() => void>(() => {});
+  goBackRef.current = () => {
+    if (tab === 'body' && bodySub !== 'overview') {
+      setBodySub('overview');
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (tab === 'recipe' && recipeSub !== 'recipe') {
+      setRecipeSub('recipe');
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (tab === 'me' && meSub !== 'menu') {
+      setMeSub('menu');
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (tab !== 'recipe') {
+      setTab('recipe');
+      setRecipeSub('recipe');
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    showToast('已经在配方首页了');
+  };
+
   // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划 ----
   const mainRef = useRef<HTMLElement | null>(null);
   const tabRef = useRef<AppTab>(tab);
@@ -2527,16 +2560,25 @@ export default function App() {
     let live = false;
     let decided = false;
     let fromTouch = false;
+    let edgeBack = false;
 
     const resetSwipe = () => {
       live = false;
       decided = false;
       lastDx = 0;
+      edgeBack = false;
     };
 
     const beginSwipe = (x: number, y: number, target: EventTarget | null, touch: boolean) => {
       const node = target as HTMLElement | null;
-      if (tabRef.current !== 'body' || !node || !home.contains(node) || isSwipeBlocked(node)) {
+      if (!node || !home.contains(node)) {
+        resetSwipe();
+        return;
+      }
+      const blocked = isSwipeBlocked(node);
+      // 屏幕左边缘（含屏幕外起手）向内滑 = 返回上一层，任意页面可用，优先于身体页横滑
+      const isEdge = !blocked && x <= 24;
+      if (!isEdge && (tabRef.current !== 'body' || blocked)) {
         resetSwipe();
         return;
       }
@@ -2546,6 +2588,7 @@ export default function App() {
       live = true;
       decided = false;
       fromTouch = touch;
+      edgeBack = isEdge;
       applySwipeShift(0, false);
     };
 
@@ -2568,6 +2611,16 @@ export default function App() {
         decided = true;
       }
       if (fromTouch && ev && ev.cancelable) ev.preventDefault();
+      if (edgeBack) {
+        if (dx <= 0) {
+          lastDx = 0;
+          applySwipeShift(0, false);
+          return;
+        }
+        lastDx = dx;
+        applySwipeShift(Math.min(dx * 0.55, 120), false);
+        return;
+      }
       const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
       const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= BODY_SUB_ORDER.length - 1);
       lastDx = dx;
@@ -2576,10 +2629,19 @@ export default function App() {
 
     const endSwipe = () => {
       const wasLive = live;
+      const wasEdge = edgeBack;
       const dx = wasLive ? lastDx : 0;
       resetSwipe();
       if (!wasLive) {
         applySwipeShift(0, true);
+        return;
+      }
+      if (wasEdge) {
+        applySwipeShift(0, true);
+        if (dx >= 56) {
+          blockClickUntil = performance.now() + 400;
+          goBackRef.current();
+        }
         return;
       }
       const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
@@ -2720,6 +2782,15 @@ export default function App() {
     } catch {}
   }, [bodySyncOn]);
   const [bodyRecDraft, setBodyRecDraft] = useState<BodyDraft | null>(null);
+  // 最近一次更新的体重（按日期取最新一条有体重的记录），新记录默认带出来
+  const latestBodyWeight = (() => {
+    for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
+      const w = bodyRecords[i].weight;
+      if (w !== null && w !== undefined) return String(w);
+    }
+    return bodyProfile.weight > 0 ? String(bodyProfile.weight) : '';
+  })();
+  const newBodyDraft = (date: string): BodyDraft => emptyBodyDraft(date, latestBodyWeight);
   const [bodyParamDraft, setBodyParamDraft] = useState<BodyParams | null>(null);
   // 记录页工具条：周次筛选 / 排序 / 只看有测量 / 只看未录摄入 / 显示列
   const [bodyRecWeek, setBodyRecWeek] = useState<number | 'all'>('all');
@@ -2815,6 +2886,8 @@ export default function App() {
 
   // 统一选料弹窗：成品熟重 / 配方 / 食材 三个页签，每个都带搜索框
   const [pickTab, setPickTab] = useState<'dish' | 'recipe' | 'ing' | null>(null);
+  // 选料排序：默认按「最近选择」（取自摄入记录里最后一次用它的时间），可切回「添加时间」
+  const [pickSort, setPickSort] = useState<'recent' | 'time'>('recent');
   const [ingPickKind, setIngPickKind] = useState<'cn' | 'toast'>('cn');
   const [ingPickQuery, setIngPickQuery] = useState('');
   const [ingGramsTarget, setIngGramsTarget] = useState<{ kind: 'cn' | 'toast'; k_id: string; g: string; meal?: MealId } | null>(null);
@@ -2859,9 +2932,10 @@ export default function App() {
       if (cnOverrides[base.k_id]?.cat === DISH_ING_CAT) return;
       out[base.k_id] = applyCnOv(base.k_id, base);
     });
-    // 中餐成品熟重 → 可当材料选（每 100g 熟重的碳蛋脂/热量/钠与备选营养）
+    // 成品熟重 → 可当材料选（每 100g 熟重的碳蛋脂/热量/钠与备选营养）
+    // 中餐、烘焙成品都收：成品熟重是食材库里一个公共子分类，配方里两种菜谱都能选
     dishes.forEach((d) => {
-      if (!d || d.kind !== 'cn') return;
+      if (!d) return;
       const key = `dish:${d.id}`;
       out[key] = {
         k_id: key,
@@ -2915,9 +2989,9 @@ export default function App() {
       if (toastOverrides[base.k_id]?.cat === DISH_ING_CAT) return;
       out[base.k_id] = applyToastOv(base.k_id, base);
     });
-    // 烘焙成品熟重 → 也可当原料选
+    // 成品熟重 → 也可当原料选（中餐、烘焙成品都收，理由同上）
     dishes.forEach((d) => {
-      if (!d || d.kind !== 'toast') return;
+      if (!d) return;
       const key = `dish:${d.id}`;
       out[key] = {
         k_id: key,
@@ -5725,6 +5799,7 @@ export default function App() {
         .sort((a, b) => catRank(TOAST_CAT_ORDER, a.cat) - catRank(TOAST_CAT_ORDER, b.cat));
     }
     return Object.values(CN_LIB)
+      .filter((ing) => !CN_HIDDEN_KEYS.has(ing.k_id))
       .filter((ing) => (q ? matchQ(ing) : !pickerCat || ing.cat === pickerCat))
       .sort((a, b) => catRank(CN_CAT_ORDER, a.cat) - catRank(CN_CAT_ORDER, b.cat));
   }, [pickerStage, pickerCat, pickerQuery, CN_LIB, TOAST_LIB]);
@@ -5862,6 +5937,8 @@ export default function App() {
     setCatalogFilter('全部');
     setCatalogSearch('');
     setPantrySearch('');
+    // 食材库页停在「中餐食材/烘焙原料」时跟模式一起切（成品熟重不受影响）
+    if (pantrySub !== 'dish') setPantrySub(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showToast(next === 'toast' ? '已切换到烘焙室' : '已切换到中餐配方');
   };
@@ -5877,6 +5954,22 @@ export default function App() {
       {mode === 'cn' ? <Soup className="h-3.5 w-3.5" /> : <Croissant className="h-3.5 w-3.5" />}
       {mode === 'cn' ? '中餐' : '烘焙'}
       <ArrowLeftRight className="h-3 w-3 opacity-60" />
+    </button>
+  );
+
+  // 「我的」入口：只放在配方页「热量」右边的方角齿轮，样式与分段切换按钮一致
+  const renderGearButton = (extra = '') => (
+    <button
+      type="button"
+      onClick={() => {
+        setTab('me');
+        setMeSub('menu');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+      title="我的 / 设置"
+      className={`flex items-center justify-center rounded-[10px] px-2.5 py-1.5 text-[#475569] active:scale-95 transition-transform cursor-pointer ${extra}`}
+    >
+      <Settings className="h-3.5 w-3.5" />
     </button>
   );
 
@@ -5994,16 +6087,46 @@ export default function App() {
   };
 
   // 把所选「食材」合成一份新菜谱存进目录
+  // 把一笔摄入记录映射成配方材料：普通食材直接取 ingKey；成品熟重映射成 dish:<id>
+  // （成品熟重已并入食材库子分类，配方页本来就能直接选，所以这里同样可以参与合成）
+  const intakeEntryAsIng = (
+    e: IntakeEntry,
+    kind: 'cn' | 'toast'
+  ): { key: string; name: string; g: number; cat: string } | null => {
+    if (!e || !(e.g > 0)) return null;
+    if (e.src === 'dish' && e.dishId) {
+      const d = dishes.find((x) => x.id === e.dishId);
+      if (!d) return null;
+      const key = `dish:${d.id}`;
+      const lib = kind === 'cn' ? CN_LIB[key] : TOAST_LIB[key];
+      if (!lib) return null;
+      return { key, name: d.name, g: e.g, cat: (lib as any).cat || DISH_ING_CAT };
+    }
+    const key = e.ingKey;
+    if (!key) return null;
+    const lib = kind === 'cn' ? CN_LIB[key] : TOAST_LIB[key];
+    if (!lib) return null;
+    return { key, name: e.name || (lib as any).n, g: e.g, cat: (lib as any).cat || '' };
+  };
+
   const saveSelectedIntakeAsRecipe = () => {
     const picked = intakeLog.filter((e) => selIntake.includes(e.id));
     const name = saveDishName.trim();
     if (!name) { showToast('先写个菜名'); return; }
     const stamp = Date.now();
+    // 映射 + 同 key 合并克重（成品也会被折算成一条 dish:<id> 材料）
+    const mergedMap = new Map<string, { key: string; name: string; g: number; cat: string }>();
+    picked.forEach((e) => {
+      const it = intakeEntryAsIng(e, saveDishKind);
+      if (!it) return;
+      const old = mergedMap.get(it.key);
+      if (old) old.g = Math.round((old.g + it.g) * 100) / 100;
+      else mergedMap.set(it.key, { ...it });
+    });
+    const resolved = Array.from(mergedMap.values());
     if (saveDishKind === 'cn') {
-      const items = picked
-        .filter((e) => !!e.ingKey && !!CN_LIB[e.ingKey] && e.g > 0)
-        .map((e) => ({ key: e.ingKey as string, g: e.g, stage: '主料' }));
-      if (items.length === 0) { showToast('所选里没有能识别的中餐食材'); return; }
+      const items = resolved.map((it) => ({ key: it.key, g: it.g, stage: '主料' }));
+      if (items.length === 0) { showToast('所选里没有能识别的中餐食材或中餐成品'); return; }
       const rec: CnRecipe = {
         id: `cn_custom_${stamp}`,
         createdAt: stamp,
@@ -6018,19 +6141,17 @@ export default function App() {
         isCustom: true,
       };
       setCnCustom((prev) => [rec, ...prev]);
-      const skipped = picked.length - items.length;
-      showToast(`已存「${name}」到目录（${items.length} 种食材${skipped > 0 ? `，跳过 ${skipped} 笔非食材记录` : ''}）`);
+      const skipped = picked.length - resolved.length;
+      showToast(`已存「${name}」到目录（${items.length} 种材料${skipped > 0 ? `，跳过 ${skipped} 笔非同类型记录` : ''}）`);
     } else {
-      const items = picked
-        .filter((e) => !!e.ingKey && !!TOAST_LIB[e.ingKey] && e.g > 0)
-        .map((e) => ({
-          key: e.ingKey as string,
-          name: e.name,
-          cat: (TOAST_LIB[e.ingKey as string] as any).cat || '其他',
-          g: e.g,
-          note: '',
-        }));
-      if (items.length === 0) { showToast('所选里没有能识别的烘焙原料'); return; }
+      const items = resolved.map((it) => ({
+        key: it.key,
+        name: it.name,
+        cat: it.cat || '其他',
+        g: it.g,
+        note: '',
+      }));
+      if (items.length === 0) { showToast('所选里没有能识别的烘焙原料或烘焙成品'); return; }
       const rec: ToastRecipe = {
         id: `toast_custom_${stamp}`,
         createdAt: stamp,
@@ -6044,8 +6165,8 @@ export default function App() {
         isCustom: true,
       };
       setToastCustom((prev) => [rec, ...prev]);
-      const skipped = picked.length - items.length;
-      showToast(`已存「${name}」到目录（${items.length} 种原料${skipped > 0 ? `，跳过 ${skipped} 笔非原料记录` : ''}）`);
+      const skipped = picked.length - resolved.length;
+      showToast(`已存「${name}」到目录（${items.length} 种材料${skipped > 0 ? `，跳过 ${skipped} 笔非同类型记录` : ''}）`);
     }
     setSaveDishPanelOpen(false);
     setSelIntake([]);
@@ -6124,7 +6245,7 @@ export default function App() {
         <main ref={mainRef} className="flex-1 space-y-2.5 p-2.5">
           {/* ---------------- 配方页二级头：配方 / 热量 分段 + 模式胶囊 ---------------- */}
           {tab === 'recipe' && (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <div className="flex rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-0.5">
                 {(
                   [
@@ -6149,8 +6270,10 @@ export default function App() {
                     </button>
                   );
                 })}
+                <span className="mx-0.5 my-1 w-px shrink-0 bg-[#E2E8F0]" />
+                {renderGearButton()}
               </div>
-              {renderModePill()}
+              <div className="ml-auto flex items-center">{renderModePill()}</div>
             </div>
           )}
 
@@ -7545,34 +7668,10 @@ export default function App() {
 
           {/* ---------------- TAB: CATALOG ---------------- */}
           {/* ---------------- TAB: CATALOG（目录） ---------------- */}
-          {tab === 'catalog' && (
-            <div className="flex gap-1 overflow-x-auto pb-0.5">
-              {([
-                { id: 'recipes' as const, label: '配方目录' },
-                { id: 'pantry' as const, label: '食材库' },
-              ]).map((c) => {
-                const on = catalogSub === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setCatalogSub(c.id);
-                      if (c.id === 'pantry') setPantrySub(mode);
-                      window.scrollTo({ top: 0 });
-                    }}
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
-                      on ? 'bg-[#0F172A] text-[#F1F5F9]' : 'bg-[#F1F5F9] text-[#475569]'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* 食材库已升为一级页签（底栏「目录」右边），目录页不再挂二级胶囊 */}
 
-          {tab === 'catalog' && catalogSub === 'recipes' && (
+
+          {tab === 'catalog' && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-[#475569]">
@@ -7845,23 +7944,23 @@ export default function App() {
           {tab === 'body' && (
             <div className="space-y-3 text-slate-900">
               <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
-                {([
-                  { id: 'overview', label: '概览' },
-                  { id: 'records', label: '记录' },
-                  { id: 'planner', label: '规划' },
-                ] as const).map((it) => (
-                  <button
-                    key={it.id}
-                    type="button"
-                    onClick={() => setBodySub(it.id)}
-                    className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      bodySub === it.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {it.label}
-                  </button>
-                ))}
-              </div>
+                  {([
+                    { id: 'overview', label: '概览' },
+                    { id: 'records', label: '记录' },
+                    { id: 'planner', label: '规划' },
+                  ] as const).map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => setBodySub(it.id)}
+                      className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        bodySub === it.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {it.label}
+                    </button>
+                  ))}
+                </div>
 
               {bodySub === 'overview' && (
                 <div className="space-y-3">
@@ -8466,7 +8565,7 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setBodyRecDraft(emptyBodyDraft(localDateKey()))}
+                        onClick={() => setBodyRecDraft(newBodyDraft(localDateKey()))}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -8715,7 +8814,7 @@ export default function App() {
                             key={r.date}
                             onClick={() => {
                               const src = bodyRecords.find((x) => x.date === r.date);
-                              setBodyRecDraft(src ? bodyDraftFromRecord(src) : emptyBodyDraft(r.date));
+                              setBodyRecDraft(src ? bodyDraftFromRecord(src) : newBodyDraft(r.date));
                             }}
                             className={`cursor-pointer transition-colors ${r.isSunday ? 'bg-blue-50 hover:bg-blue-100/70' : 'hover:bg-slate-50'}`}
                           >
@@ -8797,6 +8896,19 @@ export default function App() {
 
               {bodySub === 'planner' && (
                 <div className="space-y-4">
+                  {/* 身体参数（从「我的」搬来）：身高、年龄、活动系数、目标体脂、周掉重区间 */}
+                  <button
+                    type="button"
+                    onClick={() => setBodyParamDraft({ ...bodyParams })}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-left shadow-sm transition active:bg-slate-50 cursor-pointer"
+                  >
+                    <Activity className="h-4 w-4 shrink-0 text-blue-600" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-900">身体参数</div>
+                      <p className="mt-0.5 text-[11px] text-slate-500">身高、年龄、活动系数、目标体脂、周掉重区间</p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
+                  </button>
                   {/* 周期切换（从身体参数弹窗移到规划页，点即生效） */}
                   <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -8804,7 +8916,7 @@ export default function App() {
                         <h3 className="text-sm font-semibold text-slate-900">训练周期</h3>
                         <p className="text-[11px] text-slate-500">切换后全站 BMR、TDEE、建议摄入与本周规划立刻按新周期重算</p>
                       </div>
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                      <div className="inline-flex gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
                         {([
                           { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white', desc: '按周降幅算缺口' },
                           { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white', desc: '按周增重算盈余' },
@@ -8818,7 +8930,7 @@ export default function App() {
                               setBodyParams({ ...bodyParams, mode: o.v });
                               showToast(o.v === 'bulk' ? '已切到增肌期，规划按周增重重算' : '已切到减脂期，规划按周降幅重算');
                             }}
-                            className={`rounded-md px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                            className={`rounded-lg px-5 py-2 text-sm font-semibold transition cursor-pointer ${
                               bodyParams.mode === o.v ? o.on : 'text-slate-500 hover:bg-slate-100'
                             }`}
                           >
@@ -8974,7 +9086,7 @@ export default function App() {
                         <span>·</span>
                         <span>预计 <b className="text-slate-800">{bodyData.summary?.estDate ?? '—'}</b></span>
                       </div>
-                      <p className="mt-2 text-[10px] leading-relaxed text-slate-400">建议摄入仅作参考，不自动覆盖「我的 → 每日目标」里的手填值。</p>
+                      <p className="mt-2 text-[10px] leading-relaxed text-slate-400">建议摄入仅作参考，不自动覆盖「摄入 → 改目标」里的手填值。</p>
                     </div>
                   ) : (
                     <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">先记录一条带体重的数据，才会生成下周计划</div>
@@ -9164,7 +9276,7 @@ export default function App() {
                           ))}
                         </div>
                         <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
-                          模拟器只做推演：不会改动上面的每周比例，也不会覆盖「我的 → 每日目标」。
+                          模拟器只做推演：不会改动上面的每周比例，也不会覆盖「摄入 → 改目标」里的手填目标。
                         </p>
                       </div>
                     );
@@ -9437,7 +9549,7 @@ export default function App() {
             </div>
           )}
 
-          {/* ---------------- 身体参数弹窗（从「我的」打开） ---------------- */}
+          {/* ---------------- 身体参数弹窗（从「身体 → 规划」打开） ---------------- */}
           {bodyParamDraft && (
             <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4">
               <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 shadow-xl sm:rounded-2xl">
@@ -9624,35 +9736,8 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]">
-                <button
-                  type="button"
-                  onClick={() => setIntakeGoalDraft(goalDraftFromGoal(intakeGoal))}
-                  className="flex w-full items-center gap-3 border-b border-[#E2E8F0]/70 px-3.5 py-3 text-left active:bg-[#F1F5F9] transition-colors cursor-pointer"
-                >
-                  <Flame className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[#0F172A]">每日目标</div>
-                    <div className="mt-0.5 text-[10px] text-[#475569]">热量与碳蛋脂、膳食纤维、钠等 13 项手填</div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#CBD5E1]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBodyParamDraft({ ...bodyParams })}
-                  className="flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-[#F1F5F9] transition-colors cursor-pointer"
-                >
-                  <Activity className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[#0F172A]">身体参数</div>
-                    <div className="mt-0.5 text-[10px] text-[#475569]">身高、年龄、活动系数、目标体脂、周掉重区间</div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#CBD5E1]" />
-                </button>
-              </div>
-
-              {/* Bottom Backup / Restore Card */}
-              <div className="mt-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
+              {/* 每日目标已并入「摄入 → 改目标」；身体参数搬到「身体 → 规划」，这里不再重复入口 */}
+              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
@@ -10116,9 +10201,15 @@ export default function App() {
             </div>
           )}
 
-          {/* ---------------- TAB: CATALOG → 食材库 ---------------- */}
-          {tab === 'catalog' && catalogSub === 'pantry' && (
+          {/* ---------------- TAB: PANTRY（食材库，一级页签） ---------------- */}
+          {tab === 'pantry' && (
             <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#475569]">
+                  食材库 · {pantrySub === 'dish' ? '成品熟重' : mode === 'cn' ? '中餐食材' : '烘焙原料'}
+                </span>
+                {renderModePill()}
+              </div>
               {/* 子分类：中餐食材 / 烘焙原料 / 成品熟重 */}
               <div className="grid grid-cols-3 gap-1.5">
                 {([
@@ -10269,7 +10360,9 @@ export default function App() {
                       const list =
                         pantrySub === 'cn'
                           ? Object.values(CN_LIB).filter(
-                              (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
+                              (i) =>
+                                !CN_HIDDEN_KEYS.has(i.k_id) &&
+                                i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
                             )
                           : Object.values(TOAST_LIB).filter(
                               (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
@@ -11125,8 +11218,8 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            const cnHits = picked.filter((e) => e.ingKey && CN_LIB[e.ingKey]).length;
-                            const toastHits = picked.filter((e) => e.ingKey && TOAST_LIB[e.ingKey]).length;
+                            const cnHits = picked.filter((e) => intakeEntryAsIng(e, 'cn')).length;
+                            const toastHits = picked.filter((e) => intakeEntryAsIng(e, 'toast')).length;
                             setSaveDishKind(toastHits > cnHits ? 'toast' : 'cn');
                             const [, m, d] = intakeDate.split('-');
                             setSaveDishName(`${Number(m)}月${Number(d)}日 组合餐`);
@@ -11170,9 +11263,9 @@ export default function App() {
               [
                 { id: 'recipe', label: '配方', icon: UtensilsCrossed },
                 { id: 'catalog', label: '目录', icon: BookOpen },
+                { id: 'pantry', label: '食材库', icon: Package },
                 { id: 'intake', label: '摄入', icon: ClipboardList },
                 { id: 'body', label: '身体', icon: Activity },
-                { id: 'me', label: '我的', icon: User },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
               const active = tab === id;
@@ -11213,7 +11306,7 @@ export default function App() {
                       bodyTabTimerRef.current = window.setTimeout(() => {
                         bodyTabLongFiredRef.current = true;
                         bodyTabTimerRef.current = null;
-                        setBodyRecDraft(emptyBodyDraft(localDateKey()));
+                        setBodyRecDraft(newBodyDraft(localDateKey()));
                         showToast('已打开身体数据录入');
                       }, 420);
                     }
@@ -11249,6 +11342,8 @@ export default function App() {
                     }
                     setTab(id);
                     if (id === 'recipe') setRecipeSub('recipe');
+                    // 进食材库默认落在当前模式的食材表（成品熟重仍可手动切）
+                    if (id === 'pantry') setPantrySub(mode);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   onContextMenu={(e) => e.preventDefault()}
@@ -11357,9 +11452,8 @@ export default function App() {
             const isEdit = !!dishDraft.id;
             const closeDraft = () => {
               setDishDraft(null);
-              // 回到「目录 → 食材库 → 成品熟重」子分类
-              setTab('catalog');
-              setCatalogSub('pantry');
+              // 回到「食材库 → 成品熟重」
+              setTab('pantry');
               setPantrySub('dish');
             };
             const mainFields = [
@@ -11543,9 +11637,8 @@ export default function App() {
                         if (vc) item.vc = dishRound2(vc);
                         setDishes((prev) => (dishDraft.id ? prev.map((x) => (x.id === dishDraft.id ? item : x)) : [item, ...prev]));
                         setDishDraft(null);
-                        // 保存后停在「目录 → 食材库 → 成品熟重」子分类
-                        setTab('catalog');
-                        setCatalogSub('pantry');
+                        // 保存后停在「食材库 → 成品熟重」
+                        setTab('pantry');
                         setPantrySub('dish');
                         showToast(
                           isEdit
@@ -11685,6 +11778,28 @@ export default function App() {
           const q = ingPickQuery.trim().toLowerCase();
           const closePick = () => { setPickTab(null); setPickMeal(null); setIngPickQuery(''); };
           const mealLabel = MEAL_ORDER.find((m) => m.id === pickMeal)?.label ?? '';
+          // 最近选择：取摄入记录里最后一次用它的时间（成品 dish:<id> / 配方 recipe:<id> / 食材 ing:<key>）
+          const recentMap: Record<string, number> = {};
+          intakeLog.forEach((e) => {
+            const k =
+              e.src === 'dish' && e.dishId
+                ? `dish:${e.dishId}`
+                : e.src === 'recipe' && e.recipeId
+                  ? `recipe:${e.recipeId}`
+                  : e.ingKey
+                    ? `ing:${e.ingKey}`
+                    : '';
+            if (!k) return;
+            if (!recentMap[k] || e.ts > recentMap[k]) recentMap[k] = e.ts;
+          });
+          // 排序口径：recent = 最近选择优先，没用过的按添加时间；time = 纯添加时间倒序
+          const cmpPick = (aKey: string, aTime: number, bKey: string, bTime: number) => {
+            if (pickSort === 'recent') {
+              const d = (recentMap[bKey] || 0) - (recentMap[aKey] || 0);
+              if (d !== 0) return d;
+            }
+            return bTime - aTime;
+          };
           const dishGroups = ([
             ['cn', '中餐'],
             ['toast', '烘焙'],
@@ -11694,28 +11809,45 @@ export default function App() {
             list: dishes
               .filter((d) => d.kind === k && (!q || d.name.toLowerCase().includes(q)))
               .slice()
-              .sort((a, b) => b.createdAt - a.createdAt),
+              .sort((a, b) => cmpPick(`dish:${a.id}`, a.createdAt, `dish:${b.id}`, b.createdAt)),
           }));
           const dishHit = dishGroups.reduce((n, g) => n + g.list.length, 0);
           const recipeGroups = [
             { kind: 'cn' as const, label: '中餐', list: allCnRecipeList as (CnRecipe | ToastRecipe)[] },
             { kind: 'toast' as const, label: '烘焙', list: allToastRecipeList as (CnRecipe | ToastRecipe)[] },
           ]
-            .map((g) => ({ ...g, list: g.list.filter((r) => !q || String(r.name || '').toLowerCase().includes(q)) }))
+            .map((g) => ({
+              ...g,
+              list: g.list
+                .filter((r) => !q || String(r.name || '').toLowerCase().includes(q))
+                .slice()
+                .sort((a, b) =>
+                  cmpPick(`recipe:${a.id}`, (a as any).createdAt || 0, `recipe:${b.id}`, (b as any).createdAt || 0)
+                ),
+            }))
             .filter((g) => g.list.length > 0);
           const recipeHit = recipeGroups.reduce((n, g) => n + g.list.length, 0);
           const lib = (ingPickKind === 'cn' ? CN_LIB : TOAST_LIB) as Record<string, any>;
           const order: string[] = ingPickKind === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER;
           const ingAll = Object.values(lib).filter(
             (ing: any) =>
-              !q ||
-              String(ing.n || '').toLowerCase().includes(q) ||
-              String(ing.cat || '').toLowerCase().includes(q)
+              (ingPickKind !== 'cn' || !CN_HIDDEN_KEYS.has(ing.k_id)) &&
+              (!q ||
+                String(ing.n || '').toLowerCase().includes(q) ||
+                String(ing.cat || '').toLowerCase().includes(q))
           );
+          const sortIngs = (list: any[]) =>
+            pickSort === 'recent'
+              ? list
+                  .slice()
+                  .sort(
+                    (a, b) => (recentMap[`ing:${b.k_id}`] || 0) - (recentMap[`ing:${a.k_id}`] || 0)
+                  )
+              : list;
           const ingGroups: { cat: string; list: any[] }[] = order
-            .map((cat) => ({ cat, list: ingAll.filter((ing: any) => ing.cat === cat) }))
+            .map((cat) => ({ cat, list: sortIngs(ingAll.filter((ing: any) => ing.cat === cat)) }))
             .filter((gp) => gp.list.length > 0);
-          const ingExtra = ingAll.filter((ing: any) => !order.includes(ing.cat));
+          const ingExtra = sortIngs(ingAll.filter((ing: any) => !order.includes(ing.cat)));
           if (ingExtra.length > 0) ingGroups.push({ cat: '其他', list: ingExtra });
           const searching = q.length > 0;
           // 全域搜索：输入关键词就一次搜遍 成品熟重 / 配方 / 中餐食材 / 烘焙原料，不用先选页签
@@ -11737,6 +11869,7 @@ export default function App() {
                     (ing: any) =>
                       // 成品熟重已并入食材库子分类，全域搜索里由「成品熟重」那一组负责，这里不重复列
                       ing.cat !== DISH_ING_CAT &&
+                      (g2.kind !== 'cn' || !CN_HIDDEN_KEYS.has(ing.k_id)) &&
                       (!q ||
                         String(ing.n || '').toLowerCase().includes(q) ||
                         String(ing.cat || '').toLowerCase().includes(q))
@@ -11803,14 +11936,29 @@ export default function App() {
                     ))}
                   </div>
                 )}
-                <input
-                  type="text"
-                  value={ingPickQuery}
-                  onChange={(e) => setIngPickQuery(e.target.value)}
-                  placeholder="全域搜索：名称或分类..."
-                  className="mt-2 w-full shrink-0 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
-                  title="一次搜成品熟重、配方、中餐食材与烘焙原料"
-                />
+                <div className="mt-2 flex shrink-0 items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={ingPickQuery}
+                    onChange={(e) => setIngPickQuery(e.target.value)}
+                    placeholder="全域搜索：名称或分类..."
+                    className="min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                    title="一次搜成品熟重、配方、中餐食材与烘焙原料"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPickSort((s) => (s === 'recent' ? 'time' : 'recent'))}
+                    className={`flex shrink-0 items-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold transition cursor-pointer active:scale-[0.98] ${
+                      pickSort === 'recent'
+                        ? 'bg-[#0F172A] text-white'
+                        : 'bg-[#DBEAFE] text-[#1D4ED8]'
+                    }`}
+                    title="点一下切换排序：最近选择 / 添加时间"
+                  >
+                    <ArrowUpDown className="h-3.5 w-3.5" />
+                    {pickSort === 'recent' ? '最近选择' : '添加时间'}
+                  </button>
+                </div>
                 <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                   {searching && (
                     <>
@@ -12454,9 +12602,12 @@ export default function App() {
         {/* ---------------- MODAL: SAVE AS RECIPE (多选合成新菜谱) ---------------- */}
         {saveDishPanelOpen && (() => {
           const picked = intakeLog.filter((e) => selIntake.includes(e.id));
-          const cnMapped = picked.filter((e) => !!e.ingKey && !!CN_LIB[e.ingKey] && e.g > 0);
-          const toastMapped = picked.filter((e) => !!e.ingKey && !!TOAST_LIB[e.ingKey] && e.g > 0);
-          const mapped = saveDishKind === 'cn' ? cnMapped : toastMapped;
+          const mapped = picked
+            .map((e) => {
+              const it = intakeEntryAsIng(e, saveDishKind);
+              return it ? { id: e.id, name: it.name, g: it.g, isDish: e.src === 'dish' } : null;
+            })
+            .filter((x): x is { id: string; name: string; g: number; isDish: boolean } => !!x);
           const skipped = picked.length - mapped.length;
           return (
             <div
@@ -12500,14 +12651,17 @@ export default function App() {
                   ) : (
                     mapped.map((e) => (
                       <div key={e.id} className="flex items-center justify-between text-[10px] tabular-nums">
-                        <span className="min-w-0 truncate font-semibold text-[#0F172A]">{e.name}</span>
+                        <span className="min-w-0 truncate font-semibold text-[#0F172A]">
+                          {e.isDish && <span className="mr-1 rounded bg-[#E2E8F0] px-1 text-[9px] font-bold text-[#475569]">成品</span>}
+                          {e.name}
+                        </span>
                         <span className="shrink-0 text-[#475569]">{fmt01(e.g)} g</span>
                       </div>
                     ))
                   )}
                 </div>
                 <p className="text-[9px] leading-relaxed text-[#94A3B8]">
-                  成品 / 配方记下的条目没有原料来源，不参与合成{skipped > 0 ? `（本次跳过 ${skipped} 笔）` : ''}；存好后会出现在目录页。
+                  成品熟重的条目会按每 100g 熟重折成一条材料（就是食材库里的「成品熟重」子分类）一起参与合成，中餐成品、烘焙成品都能进这两类菜谱。来自「从配方」的记录暂时没有原料来源，会跳过{skipped > 0 ? `（本次跳过 ${skipped} 笔）` : ''}；存好后会出现在目录页。
                 </p>
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
@@ -13811,7 +13965,7 @@ export default function App() {
                   className="flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-xs"
                 >
                   <option value="">＋ 选择材料添加到此配方...</option>
-                  {Object.values(CN_LIB).map((ing) => (
+                  {Object.values(CN_LIB).filter((ing) => !CN_HIDDEN_KEYS.has(ing.k_id)).map((ing) => (
                     <option key={ing.k_id} value={ing.k_id}>{ing.n}（{ing.cat} · {fmt01(ing.g)}g）</option>
                   ))}
                 </select>
