@@ -941,6 +941,55 @@ function fmtInt(v: number): string {
 }
 
 // 摄入记录用本地日期键（YYYY-MM-DD），避免 toISOString 的时区偏移
+// 全屏二级页（记进某餐 / 选料）打开时锁住背后页面滚动：
+// 否则手机上会同时存在「外层页面」和「页内列表」两层可滑，拖动外层会把整页连顶栏一起推走，看着就像状态栏/时间被藏了
+function useOverlayScrollLock() {
+  useEffect(() => {
+    const b = document.body;
+    let saved: { y: number; position: string; top: string; left: string; right: string; width: string; overflow: string } | null = null;
+    const lock = () => {
+      if (saved) return;
+      saved = {
+        y: window.scrollY || 0,
+        position: b.style.position,
+        top: b.style.top,
+        left: b.style.left,
+        right: b.style.right,
+        width: b.style.width,
+        overflow: b.style.overflow,
+      };
+      b.style.position = 'fixed';
+      b.style.top = `-${saved.y}px`;
+      b.style.left = '0';
+      b.style.right = '0';
+      b.style.width = '100%';
+      b.style.overflow = 'hidden';
+    };
+    const unlock = () => {
+      if (!saved) return;
+      const prev = saved;
+      saved = null;
+      b.style.position = prev.position;
+      b.style.top = prev.top;
+      b.style.left = prev.left;
+      b.style.right = prev.right;
+      b.style.width = prev.width;
+      b.style.overflow = prev.overflow;
+      window.scrollTo(0, prev.y);
+    };
+    const sync = () => {
+      if (document.querySelector('.rm-full-overlay')) lock();
+      else unlock();
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(b, { childList: true, subtree: true });
+    return () => {
+      mo.disconnect();
+      unlock();
+    };
+  }, []);
+}
 function localDateKey(d: Date = new Date()): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -1213,6 +1262,25 @@ const BODY_DEFAULT_PARAMS: BodyParams = {
   bulkCapMaxKg: 4,
   baseDate: '',
 };
+
+// 规划页「目标模拟器」滑块值的自动保存（localStorage 独立键，退出重进沿用上次拖动结果）
+const SIM_PREFS_KEY = 'recipe_master_sim_prefs_v2';
+const clampSim = (v: unknown, lo: number, hi: number, dflt: number, step = 0): number => {
+  const raw = Number(v);
+  let out = Number.isFinite(raw) ? Math.max(lo, Math.min(hi, raw)) : dflt;
+  if (step > 0) out = Math.max(lo, Math.min(hi, lo + Math.round((out - lo) / step) * step));
+  return Math.round(out * 1000) / 1000;
+};
+function readSimPrefs(): { targetBf?: number; weeklyRate?: number; bulkGainKg?: number; bulkWeeklyRate?: number } {
+  try {
+    const raw = localStorage.getItem(SIM_PREFS_KEY);
+    if (!raw) return {};
+    const o = JSON.parse(raw);
+    return o && typeof o === 'object' ? (o as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
 
 // 目标模拟器滑块 · iOS 风格（细轨道 + 左侧蓝色已选段 + 白色圆钮带投影）
 const IOS_RANGE_CSS = `
@@ -2715,8 +2783,9 @@ export default function App() {
   ) => {
     const el = mainRef.current;
     if (!el) return;
-    const ms = typeof animate === 'number' ? animate : animate ? 240 : 0;
-    const easing = opts?.easing || 'cubic-bezier(0.22,0.61,0.36,1)';
+    // 最原始分页回弹：松手后一律用带轻微过冲的弹簧曲线归位（300ms）
+    const ms = typeof animate === 'number' ? animate : animate ? 300 : 0;
+    const easing = opts?.easing || 'cubic-bezier(0.34,1.45,0.64,1)';
     el.style.transition = ms > 0 ? `transform ${ms}ms ${easing}` : 'none';
     el.style.transform = px === 0 ? '' : `translate3d(${px}px,0,0)`;
   };
@@ -2867,9 +2936,10 @@ export default function App() {
         // 概览 ↔ 规划：手指近似 1:1 跟手（收 0.9），位移封顶 42% 屏宽
         const w = mainRef.current ? mainRef.current.clientWidth : window.innerWidth;
         const cap = w * 0.42;
-        // 那一侧没有下一段时不跟手（不回弹、也没有橡皮筋效果）
+        // 那一侧没有下一页时也跟手（橡皮筋阻尼 0.32），松手回弹
         const canGo = dx < 0 ? bodySubRef.current === 'overview' : bodySubRef.current === 'planner';
-        applySwipeShift(canGo ? Math.max(-cap, Math.min(cap, dx * 0.9)) : 0, false);
+        const damp = canGo ? 0.9 : 0.32;
+        applySwipeShift(Math.max(-cap, Math.min(cap, dx * damp)), false);
         return;
       }
       // 身体页其它情况不再跟随横滑位移
@@ -2921,74 +2991,48 @@ export default function App() {
         }
         return;
       }
-      // 摄入页：左滑看后一天，右滑看前一天（iOS 分页手感：顺势滑出 → 换内容 → 从反方向滑入）
+      // 摄入页：左滑看后一天，右滑看前一天（最原始分页：松手就地换日，整页从当前位置弹性弹回）
       if (wasIntake) {
         if (Math.abs(dx) >= 44) {
           blockClickUntil = performance.now() + 400;
           const delta = dx < 0 ? 1 : -1;
-          // 与顶部「›」按钮同一口径：未来最多 5 天，超出直接回弹不换日（原来手势可无限往后翻）
+          // 与顶部「›」按钮同一口径：未来最多 5 天，超出直接回弹不换日
           if (delta === 1 && intakeDateRef.current >= shiftDateKey(localDateKey(), 5)) {
-            applySwipeShift(0, 140, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' });
+            applySwipeShift(0, true);
             return;
           }
-          const el = mainRef.current;
-          const w = el ? el.clientWidth : window.innerWidth;
-          const out = Math.min(w * 0.3, 120) * (dx < 0 ? -1 : 1);
           intakeAnim = true;
-          // 1) 旧内容顺着手指方向继续滑出（纯位移，不做淡出）
-          applySwipeShift(out, 90, { easing: 'cubic-bezier(0.32,0.72,0,1)' });
+          // 就地换内容（位移保持在手指位置），随后整页弹性弹回原位
+          setIntakeDate((prev) => shiftDateKey(prev, delta));
+          window.scrollTo({ top: 0 });
+          window.requestAnimationFrame(() => applySwipeShift(0, true));
           window.setTimeout(() => {
-            setIntakeDate((prev) => shiftDateKey(prev, delta));
-            window.scrollTo({ top: 0 });
-            // 2) 新内容先落到反方向（无过渡），再从反方向滑入归位
-            applySwipeShift(-out, false);
-            window.requestAnimationFrame(() => {
-              window.requestAnimationFrame(() =>
-                applySwipeShift(0, 140, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' }),
-              );
-            });
-            window.setTimeout(() => {
-              intakeAnim = false;
-              applySwipeShift(0, 0);
-            }, 170);
-          }, 90);
+            intakeAnim = false;
+          }, 300);
         } else {
-          // 未过阈值：顺势回位，没有“先反向跳一下再弹回”的过冲
-          applySwipeShift(0, 160, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' });
+          // 未过阈值：直接弹回原位
+          applySwipeShift(0, true);
         }
         return;
       }
-      // 身体页：概览 ↔ 规划（左滑去规划、右滑回概览；到头就不再换页，也不回弹）
+      // 身体页：概览 ↔ 规划（左滑去规划、右滑回概览；最原始分页，松手就地换页再弹回）
       if (wasBodySub) {
         const cur = bodySubRef.current;
         const next: BodySub = dx < 0 ? 'planner' : 'overview';
         if (Math.abs(dx) >= 44 && cur !== next) {
           blockClickUntil = performance.now() + 400;
-          const el = mainRef.current;
-          const w = el ? el.clientWidth : window.innerWidth;
-          const out = Math.min(w * 0.3, 120) * (dx < 0 ? -1 : 1);
           // 复用 intakeAnim 作为「切页动画进行中」的总闸，期间不再接受新手势
           intakeAnim = true;
-          // 1) 旧内容顺着手指方向继续滑出（纯位移，不淡出）
-          applySwipeShift(out, 90, { easing: 'cubic-bezier(0.32,0.72,0,1)' });
+          // 就地换内容（位移保持在手指位置），随后整页弹性弹回原位
+          setBodySub(next);
+          window.scrollTo({ top: 0 });
+          window.requestAnimationFrame(() => applySwipeShift(0, true));
           window.setTimeout(() => {
-            setBodySub(next);
-            window.scrollTo({ top: 0 });
-            // 2) 新内容先落到反方向（无过渡），再从反方向滑入归位
-            applySwipeShift(-out, false);
-            window.requestAnimationFrame(() => {
-              window.requestAnimationFrame(() =>
-                applySwipeShift(0, 140, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' }),
-              );
-            });
-            window.setTimeout(() => {
-              intakeAnim = false;
-              applySwipeShift(0, 0);
-            }, 170);
-          }, 90);
+            intakeAnim = false;
+          }, 300);
         } else {
-          // 没换页（到头 / 没过阈值）：原地顺势回位
-          applySwipeShift(0, 160, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' });
+          // 没换页（到头 / 没过阈值）：直接弹回原位
+          applySwipeShift(0, true);
         }
         return;
       }
@@ -3067,18 +3111,7 @@ export default function App() {
       el.removeEventListener('click', onClickCapture, { capture: true });
     };
   }, []);
-  // 身体页往下滑之后，顶部三段按钮浮出来（浮动框左右顶满整屏宽度）
-  const [bodyTabsFloat, setBodyTabsFloat] = useState(false);
-  useEffect(() => {
-    if (tab !== 'body' || bodyParamPage) {
-      setBodyTabsFloat(false);
-      return;
-    }
-    const onScroll = () => setBodyTabsFloat(window.scrollY > 96);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [tab, bodyParamPage]);
+
   // 摄入页往下滑之后，顶部浮出一条实时碳蛋脂（热量 + 碳/蛋/脂，超目标标红）
   const [intakeFloat, setIntakeFloat] = useState(false);
   useEffect(() => {
@@ -3214,11 +3247,29 @@ export default function App() {
   const [bodyWeightMain, setBodyWeightMain] = useState<'ma7' | 'actual'>('ma7');
   // 概览：起始基准日编辑态
   const [bodyBaseEdit, setBodyBaseEdit] = useState(false);
-  // 规划页 · 目标模拟器（只做推演，不写回参数/目标）
-  const [simTargetBf, setSimTargetBf] = useState<number>(() => Math.max(7, Math.min(22, Number(BODY_DEFAULT_PARAMS.targetBf) || 10)));
-  const [simWeeklyRate, setSimWeeklyRate] = useState<number>(0.8);
-  const [simBulkGainKg, setSimBulkGainKg] = useState<number>(3);
-  const [simBulkWeeklyRate, setSimBulkWeeklyRate] = useState<number>(0.3);
+  // 规划页 · 目标模拟器（只做推演，不写回参数/目标；滑块值自动保存，退出重进沿用）
+  const [simTargetBf, setSimTargetBf] = useState<number>(() =>
+    clampSim(readSimPrefs().targetBf, 7, 22, 10, 0.5),
+  );
+  const [simWeeklyRate, setSimWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().weeklyRate, 0.4, 1.9, 0.9, 0.5));
+  const [simBulkGainKg, setSimBulkGainKg] = useState<number>(() => clampSim(readSimPrefs().bulkGainKg, 1, 8, 3));
+  const [simBulkWeeklyRate, setSimBulkWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().bulkWeeklyRate, 0.1, 1, 0.3));
+  // 模拟器滑块值随拖随存：任何一次改动立刻落盘（隐私模式写失败则静默忽略）
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SIM_PREFS_KEY,
+        JSON.stringify({
+          targetBf: simTargetBf,
+          weeklyRate: simWeeklyRate,
+          bulkGainKg: simBulkGainKg,
+          bulkWeeklyRate: simBulkWeeklyRate,
+        }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [simTargetBf, simWeeklyRate, simBulkGainKg, simBulkWeeklyRate]);
   const bodyData = useMemo(() => bodyCompute(bodyRecords, bodyParams), [bodyRecords, bodyParams]);
   const bodyWeekNums = useMemo(() => {
     const set = new Set<number>();
@@ -3303,8 +3354,12 @@ export default function App() {
   const [intakeAddMeal, setIntakeAddMeal] = useState<MealId | null>(null);
   const intakeAddMealRef = useRef<MealId | null>(null);
   intakeAddMealRef.current = intakeAddMeal;
+  // 任何整页浮层（带 .rm-full-overlay）出现时锁住背后滚动，只留页内一层可滑
+  useOverlayScrollLock();
   // 这一页自带全域搜索：输入即跨 成品/配方/食材 出结果
   const [intakeAddQuery, setIntakeAddQuery] = useState('');
+  // 「最近添加」列表视图：按时间倒序 / 按类型分组
+  const [recentSort, setRecentSort] = useState<'recent' | 'kind'>('recent');
   // 选料整页（点三个入口后打开）：单独一层，返回时先关它
   const pickTabRef = useRef<'dish' | 'recipe' | 'ing' | null>(null);
   pickTabRef.current = pickTab;
@@ -5364,6 +5419,10 @@ export default function App() {
       if (ts > (nextDeleted[k] || 0)) nextDeleted[k] = ts;
     });
     let updatedCount = 0;
+    let overCount = 0;
+    let addedCount = 0;
+    let keptLocal = 0;
+    let droppedLocal = 0;
     let bodyRecTouched = 0;
     let bodyRemoteCount = 0;
     let bodyParamsApplied = false;
@@ -5378,17 +5437,27 @@ export default function App() {
           map.set(item.id, item);
         } else {
           updatedCount++;
+          droppedLocal++;
         }
       });
       incArr.forEach((item) => {
         const mk = `${prefix}:${item.id}`;
         const incTs = getIncomingTs(mk);
         if (isDeletedAfter(mk, incTs)) return;
-        if (!map.has(item.id) || incTs >= getLocalTs(mk)) {
+        if (!map.has(item.id)) {
           map.set(item.id, item);
           nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
           delete nextDeleted[mk];
           updatedCount++;
+          addedCount++;
+        } else if (incTs >= getLocalTs(mk)) {
+          map.set(item.id, item);
+          nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
+          delete nextDeleted[mk];
+          updatedCount++;
+          overCount++;
+        } else {
+          keptLocal++;
         }
       });
       return Array.from(map.values());
@@ -5402,17 +5471,27 @@ export default function App() {
           map.set(item.k_id, item);
         } else {
           updatedCount++;
+          droppedLocal++;
         }
       });
       incArr.forEach((item) => {
         const mk = `${prefix}:${item.k_id}`;
         const incTs = getIncomingTs(mk);
         if (isDeletedAfter(mk, incTs)) return;
-        if (!map.has(item.k_id) || incTs >= getLocalTs(mk)) {
+        if (!map.has(item.k_id)) {
           map.set(item.k_id, item);
           nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
           delete nextDeleted[mk];
           updatedCount++;
+          addedCount++;
+        } else if (incTs >= getLocalTs(mk)) {
+          map.set(item.k_id, item);
+          nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
+          delete nextDeleted[mk];
+          updatedCount++;
+          overCount++;
+        } else {
+          keptLocal++;
         }
       });
       return Array.from(map.values());
@@ -5426,17 +5505,27 @@ export default function App() {
           out[k] = v;
         } else {
           updatedCount++;
+          droppedLocal++;
         }
       });
       Object.entries(incRec).forEach(([k, v]) => {
         const mk = `${prefix}:${k}`;
         const incTs = getIncomingTs(mk);
         if (isDeletedAfter(mk, incTs)) return;
-        if (!(k in out) || incTs >= getLocalTs(mk)) {
+        if (!(k in out)) {
           out[k] = v;
           nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
           delete nextDeleted[mk];
           updatedCount++;
+          addedCount++;
+        } else if (incTs >= getLocalTs(mk)) {
+          out[k] = v;
+          nextMeta[mk] = Math.max(incTs, getLocalTs(mk));
+          delete nextDeleted[mk];
+          updatedCount++;
+          overCount++;
+        } else {
+          keptLocal++;
         }
       });
       return out;
@@ -5493,23 +5582,30 @@ export default function App() {
           delete nextDeleted[mk];
           updatedCount++;
           bodyRecTouched++;
+          if (!cur) addedCount++;
+          else overCount++;
+        } else {
+          keptLocal++;
         }
       });
       setBodyRecords(Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date)));
     }
     if (parsed.bodyParams && typeof parsed.bodyParams === 'object' && bodySyncOn) {
       const incTs = getIncomingTs('bodyParams') || fallbackIncomingTs;
+      if (!isDeletedAfter('bodyParams', incTs) && incTs < getLocalTs('bodyParams') && !forceBody) keptLocal++;
       if (!isDeletedAfter('bodyParams', incTs) && (forceBody || incTs >= getLocalTs('bodyParams'))) {
         setBodyParams({ ...BODY_DEFAULT_PARAMS, ...(parsed.bodyParams as Partial<BodyParams>) });
         nextMeta.bodyParams = Math.max(incTs, getLocalTs('bodyParams'));
         delete nextDeleted.bodyParams;
         updatedCount++;
+        overCount++;
         bodyParamsApplied = true;
       }
     }
     if (parsed.intakeGoal && typeof parsed.intakeGoal === 'object') {
       const gg = parsed.intakeGoal as Record<string, unknown>;
       const incTs = getIncomingTs('intakeGoal');
+      if (!isDeletedAfter('intakeGoal', incTs) && incTs < getLocalTs('intakeGoal')) keptLocal++;
       if (!isDeletedAfter('intakeGoal', incTs)) {
         setIntakeGoal({
           kcal: Number(gg.kcal) || EMPTY_INTAKE_GOAL.kcal,
@@ -5529,11 +5625,13 @@ export default function App() {
         nextMeta.intakeGoal = Math.max(incTs, getLocalTs('intakeGoal'));
         delete nextDeleted.intakeGoal;
         updatedCount++;
+        overCount++;
       }
     }
     if (parsed.bodyProfile && typeof parsed.bodyProfile === 'object') {
       const bp = parsed.bodyProfile as Record<string, unknown>;
       const incTs = getIncomingTs('bodyProfile');
+      if (!isDeletedAfter('bodyProfile', incTs) && incTs < getLocalTs('bodyProfile')) keptLocal++;
       if (!isDeletedAfter('bodyProfile', incTs) && incTs >= getLocalTs('bodyProfile')) {
         setBodyProfile({
           sex: bp.sex === 'female' ? 'female' : 'male',
@@ -5549,6 +5647,7 @@ export default function App() {
         nextMeta.bodyProfile = Math.max(incTs, getLocalTs('bodyProfile'));
         delete nextDeleted.bodyProfile;
         updatedCount++;
+        overCount++;
       }
     }
     if (parsed.tempCnDraft && typeof parsed.tempCnDraft === 'object') {
@@ -5581,7 +5680,12 @@ export default function App() {
     }
     setMetaUpdatedAt(nextMeta);
     setMetaDeletedAt(nextDeleted);
-    showToast(`已按修改时间合并（更新 ${updatedCount} 项）`);
+    const remoteNewer = overCount + addedCount;
+    const keptText = `，本机较新保留 ${keptLocal} 项`;
+    const dropText = droppedLocal > 0 ? `，剔除本机已删 ${droppedLocal} 项` : '';
+    showToast(
+      `已按修改时间合并：云端较新 ${remoteNewer} 项（覆盖 ${overCount} / 新增 ${addedCount}）${keptText}${dropText}`
+    );
     return { updatedCount, bodyRecTouched, bodyRemoteCount, bodyParamsApplied, bodySyncOn };
   };
 
@@ -8496,48 +8600,7 @@ export default function App() {
           )}
           {tab === 'body' && (
             <div className="space-y-3 text-slate-900">
-              {/* 下滑后浮出的三段切换条：左右顶满整屏宽度 */}
-              {bodyTabsFloat && !bodyParamPage && (
-                <div
-                  style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-                  className="fixed inset-x-0 top-0 z-30  bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur"
-                >
-                  <div className="grid w-full grid-cols-2 gap-1 px-1.5 py-1.5">
-                    {([
-                      { id: 'overview', label: '概览' },
-                      { id: 'planner', label: '规划' },
-                    ] as const).map((it) => (
-                      <button
-                        key={it.id}
-                        type="button"
-                        onClick={() => setBodySub(it.id)}
-                        className={`w-full rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          bodySub === it.id ? 'bg-blue-600 text-white' : 'bg-[#F1F5F9] text-[#475569]'
-                        }`}
-                      >
-                        {it.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="inline-flex rounded-xl  bg-[#F1F5F9] p-1 gap-1">
-                  {([
-                    { id: 'overview', label: '概览' },
-                    { id: 'planner', label: '规划' },
-                  ] as const).map((it) => (
-                    <button
-                      key={it.id}
-                      type="button"
-                      onClick={() => setBodySub(it.id)}
-                      className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                        bodySub === it.id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {it.label}
-                    </button>
-                  ))}
-                </div>
+
 
               {bodySub === 'overview' && (
                 <div className="space-y-3">
@@ -8731,9 +8794,26 @@ export default function App() {
                               >
                                 <div className="mb-1 flex items-center justify-between">
                                   <span className="text-xs text-slate-500">当前体重</span>
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-600">
-                                    <Plus className="h-2.5 w-2.5" />
-                                    录入
+                                  <span
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setBodySub('records');
+                                      window.scrollTo({ top: 0 });
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setBodySub('records');
+                                        window.scrollTo({ top: 0 });
+                                      }
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-600 transition-transform active:scale-95"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                    记录
                                   </span>
                                 </div>
                                 <div className="flex items-baseline gap-1.5">
@@ -10354,8 +10434,8 @@ export default function App() {
                                 setSimBulkGainKg(3);
                                 setSimBulkWeeklyRate(0.3);
                               } else {
-                                setSimTargetBf(Math.max(7, Math.min(22, Number(bodyParams.targetBf) || 10)));
-                                setSimWeeklyRate(0.8);
+                                setSimTargetBf(10);
+                                setSimWeeklyRate(0.9);
                               }
                             }}
                             className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
@@ -10438,17 +10518,17 @@ export default function App() {
                                 </div>
                                 <input
                                   type="range"
-                                  min="0.3"
-                                  max="1.8"
-                                  step="0.1"
+                                  min="0.4"
+                                  max="1.9"
+                                  step="0.5"
                                   value={simWeeklyRate}
                                   onChange={(e) => setSimWeeklyRate(Number(e.target.value))}
-                                  style={rangeStyle(simWeeklyRate, 0.3, 1.8)}
+                                  style={rangeStyle(simWeeklyRate, 0.4, 1.9)}
                                   className="rm-ios-range mt-2 w-full"
                                 />
                                 <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
-                                  <span>0.3</span>
-                                  <span>1.8 %/周</span>
+                                  <span>0.4</span>
+                                  <span>1.9 %/周</span>
                                 </div>
                               </label>
                             </>
@@ -10477,7 +10557,7 @@ export default function App() {
 
           {/* ---------------- 身体记录录入整页 ---------------- */}
           {bodyRecDraft && (
-            <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
               <div className="flex shrink-0 items-center gap-1.5  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
@@ -10699,7 +10779,7 @@ export default function App() {
 
           {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
           {bodyParamDraft && bodyParamPage && (
-            <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
               <div className="flex shrink-0 items-center gap-1.5  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
@@ -13099,7 +13179,7 @@ export default function App() {
             setIngGramsTarget({ kind, k_id: ing.k_id, g: lastIntakeG(`ing:${kind}:${ing.k_id}`), meal: intakeAddMeal });
           };
           return (
-            <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]">
+            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[#F8FAFC]">
               <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
@@ -13111,32 +13191,10 @@ export default function App() {
                 </button>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold text-[#0F172A]">记进{addMealLabel}</div>
-                  <p className="mt-0.5 truncate text-[10px] text-[#64748B]">
-                    {dateLabel(intakeDate)} · 成品 / 配方 / 食材都能混着加
-                  </p>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
-                <div className="grid grid-cols-3 gap-2">
-                  {addEntries.map((en) => (
-                    <button
-                      key={en.id}
-                      type="button"
-                      onClick={() => {
-                        setPickMeal(intakeAddMeal);
-                        setPickTab(en.id);
-                        setIngPickQuery('');
-                      }}
-                      className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl  bg-white px-2 py-3 text-center shadow-sm transition-transform active:scale-[0.98]"
-                      title={`从${en.sub}挑一样记进${addMealLabel}`}
-                    >
-                      <span className="text-[#2563EB]">{en.icon}</span>
-                      <span className="text-xs font-bold text-[#0F172A]">{en.label}</span>
-                      <span className="text-[10px] font-semibold tabular-nums text-[#94A3B8]">{en.n}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-2 flex items-center gap-1.5 rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5">
+              <div className="shrink-0 px-3 pb-1 pt-2">
+                <div className="flex items-center gap-1.5 rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5">
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
                   <input
                     type="text"
@@ -13157,18 +13215,71 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                {searchingAll && (
-                  <div className="mt-2 overflow-hidden rounded-2xl  bg-white">
-                    <div className="flex items-center justify-between gap-2  px-3.5 py-2.5">
-                      <span className="text-sm font-bold text-[#0F172A]">全域搜索</span>
-                      <span className="text-[10px] font-semibold tabular-nums text-[#94A3B8]">
-                        成品 {hitDishes.length} · 配方 {hitRecipes.length} · 食材 {hitIngs.length}
-                      </span>
+              </div>
+              <div className="shrink-0 px-3 pb-0 pt-1">
+                <div className="grid grid-cols-3 gap-2">
+                  {addEntries.map((en) => (
+                    <button
+                      key={en.id}
+                      type="button"
+                      onClick={() => {
+                        setPickMeal(intakeAddMeal);
+                        setPickTab(en.id);
+                        setIngPickQuery('');
+                      }}
+                      className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl  bg-white px-2 py-3 text-center shadow-sm transition-transform active:scale-[0.98]"
+                      title={`从${en.sub}挑一样记进${addMealLabel}`}
+                    >
+                      <span className="text-[#2563EB]">{en.icon}</span>
+                      <span className="text-xs font-bold text-[#0F172A]">{en.label}</span>
+                      <span className="text-[10px] font-semibold tabular-nums text-[#94A3B8]">{en.n}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="shrink-0 px-3 pt-1">
+                <div className="flex items-center justify-between gap-2 rounded-t-2xl bg-white px-3.5 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-[#0F172A]">
+                      {searchingAll ? '全域搜索' : '最近添加'}
                     </div>
+
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-[#F1F5F9] p-0.5">
+                    {([
+                      { id: 'recent' as const, label: '最近添加' },
+                      { id: 'kind' as const, label: '类型排序' },
+                    ]).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRecentSort(opt.id)}
+                        className={`cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                          recentSort === opt.id
+                            ? 'bg-white text-[#0F172A] shadow-sm'
+                            : 'text-[#94A3B8]'
+                        }`}
+                        title={opt.id === 'recent' ? '按最近一次记录排序' : '按 成品 / 配方 / 食材 分组'}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-0">
+
+                {searchingAll && (
+                  <div className="overflow-hidden rounded-b-2xl  bg-white">
                     {hitTotal === 0 && (
                       <p className="px-3.5 py-6 text-center text-[11px] text-[#94A3B8]">
                         三个库都没找到「{intakeAddQuery.trim()}」
                       </p>
+                    )}
+                    {recentSort === 'kind' && hitDishes.length > 0 && (
+                      <div className="bg-[#F8FAFC] px-3.5 py-1 text-[10px] font-bold text-[#64748B]">
+                        成品 {hitDishes.length}
+                      </div>
                     )}
                     {hitDishes.map((d) => (
                       <div key={`sd_${d.id}`} className="flex items-center gap-2.5  px-3.5 py-2.5">
@@ -13191,6 +13302,11 @@ export default function App() {
                         </button>
                       </div>
                     ))}
+                    {recentSort === 'kind' && hitRecipes.length > 0 && (
+                      <div className="bg-[#F8FAFC] px-3.5 py-1 text-[10px] font-bold text-[#64748B]">
+                        配方 {hitRecipes.length}
+                      </div>
+                    )}
                     {hitRecipes.map(({ r, kind, kindLabel }) => {
                       const per = recipePer100(
                         kind,
@@ -13220,6 +13336,11 @@ export default function App() {
                         </div>
                       );
                     })}
+                    {recentSort === 'kind' && hitIngs.length > 0 && (
+                      <div className="bg-[#F8FAFC] px-3.5 py-1 text-[10px] font-bold text-[#64748B]">
+                        食材 {hitIngs.length}
+                      </div>
+                    )}
                     {hitIngs.map(({ ing, kind, kindLabel }) => (
                       <div key={`si_${kind}_${ing.k_id}`} className="flex items-center gap-2.5  px-3.5 py-2.5">
                         <button type="button" onClick={() => openHitIng(kind, ing)} className="min-w-0 flex-1 cursor-pointer text-left">
@@ -13244,35 +13365,47 @@ export default function App() {
                   </div>
                 )}
                 {!searchingAll && (
-                <div className="mt-3 overflow-hidden rounded-2xl  bg-white">
-                  <div className="flex items-center justify-between gap-2  px-3.5 py-2.5">
-                    <span className="text-sm font-bold text-[#0F172A]">最近添加</span>
-                    <span className="text-[10px] font-semibold text-[#94A3B8]">不分成品 / 配方 / 食材，按最近一次</span>
-                  </div>
+                <div className="overflow-hidden rounded-b-2xl  bg-white">
                   {recentAdds.length === 0 ? (
                     <p className="px-3.5 py-6 text-center text-[11px] text-[#94A3B8]">还没有记录，先从上面挑一样试试</p>
                   ) : (
-                    recentAdds.map((r) => (
-                      <div
-                        key={r.key}
-                        className="flex items-center gap-2 px-3.5 py-1.5 last:border-b-0"
-                      >
-                        <button type="button" onClick={() => openAdd(r)} className="min-w-0 flex-1 cursor-pointer text-left">
-                          <span className="block truncate text-[13px] font-semibold text-[#0F172A]">{r.name}</span>
-                          <span className="mt-px block text-[8.5px] font-semibold tabular-nums text-[#475569]">
-                            {fmtInt(r.kcal)} kcal / {fmt01(r.g)} g
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openAdd(r)}
-                          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
-                          title={`把「${r.name}」记进${addMealLabel}`}
+                    (() => {
+                      const row = (r: RecentAdd) => (
+                        <div
+                          key={r.key}
+                          className="flex items-center gap-2 px-3.5 py-1.5 last:border-b-0"
                         >
-                          <Plus className="h-4 w-4" strokeWidth={3} />
-                        </button>
-                      </div>
-                    ))
+                          <button type="button" onClick={() => openAdd(r)} className="min-w-0 flex-1 cursor-pointer text-left">
+                            <span className="block truncate text-[13px] font-semibold text-[#0F172A]">{r.name}</span>
+                            <span className="mt-px block text-[8.5px] font-semibold tabular-nums text-[#475569]">
+                              {fmtInt(r.kcal)} kcal / {fmt01(r.g)} g
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAdd(r)}
+                            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
+                            title={`把「${r.name}」记进${addMealLabel}`}
+                          >
+                            <Plus className="h-4 w-4" strokeWidth={3} />
+                          </button>
+                        </div>
+                      );
+                      if (recentSort === 'kind') {
+                        return (['dish', 'recipe', 'ing'] as const).map((gk) => {
+                          const rows = recentAdds.filter((r) => r.kind === gk);
+                          if (rows.length === 0) return null;
+                          const label = gk === 'dish' ? '成品' : gk === 'recipe' ? '配方' : '食材';
+                          return (
+                            <div key={gk}>
+                              <div className="bg-[#F8FAFC] px-3.5 py-1 text-[10px] font-bold text-[#64748B]">{label}</div>
+                              {rows.map(row)}
+                            </div>
+                          );
+                        });
+                      }
+                      return recentAdds.map(row);
+                    })()
                   )}
                 </div>
                 )}
@@ -13327,7 +13460,7 @@ export default function App() {
               { key: 'vc' as const, label: '维C', unit: 'mg' },
             ];
             return (
-              <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+              <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
                 <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
@@ -13745,7 +13878,7 @@ export default function App() {
             { id: 'ing' as const, label: '食材', n: Object.keys(CN_LIB).length + Object.keys(TOAST_LIB).length },
           ];
           return (
-            <div className="fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC]">
+            <div className="rm-full-overlay fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC]">
               <div className="mx-auto flex h-full min-h-0 w-full max-w-xl flex-col px-3 pb-4 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <div className="flex shrink-0 items-center gap-1 pb-1">
                   <button
@@ -14996,7 +15129,7 @@ export default function App() {
 
         {/* ---------------- PAGE: CREATE CUSTOM INGREDIENT（整页，同身体参数逻辑） ---------------- */}
         {createIngTarget && (
-          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+          <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
             <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
@@ -15728,7 +15861,7 @@ export default function App() {
 
         {/* ---------------- PAGE: EDIT CN CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogCn && (
-          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+          <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
             <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
@@ -15893,7 +16026,7 @@ export default function App() {
 
         {/* ---------------- PAGE: EDIT TOAST CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogToast && (
-          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+          <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
             <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
