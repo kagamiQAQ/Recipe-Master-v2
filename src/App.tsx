@@ -2595,10 +2595,8 @@ export default function App() {
     setShowFloatingUndo(false);
   }, []);
 
-  // ---- 身体页内三段（概览 / 记录 / 规划）：唯一保留左右滑动的地方 ----
+  // ---- 身体页内三段（概览 / 记录 / 规划）：点按切换，已取消左右滑动切段 ----
   const [bodySub, setBodySub] = useState<BodySub>('overview');
-  const bodySubRef = useRef<BodySub>(bodySub);
-  bodySubRef.current = bodySub;
   // 身体参数改成整页打开（同「配方页齿轮 → 我的」的逻辑），左右滑动 / 左边缘滑返回
   const [bodyParamPage, setBodyParamPage] = useState(false);
   const bodyParamPageRef = useRef(false);
@@ -2722,6 +2720,8 @@ export default function App() {
     let node: HTMLElement | null = start;
     while (node && node !== document.body) {
       if (node.dataset && node.dataset.noSwipe === '1') return true;
+      // 滑块（range）拖动本身就是横滑，不能被识别成切页/切日期/返回手势
+      if (node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'range') return true;
       const st = window.getComputedStyle(node);
       if (
         (st.overflowX === 'auto' || st.overflowX === 'scroll') &&
@@ -2777,7 +2777,8 @@ export default function App() {
       // 整页子页：任意方向滑一下就返回
       const isSubPage = !blocked && !isEdge && subPageOpen;
       const isIntake = !blocked && !isEdge && !isSubPage && tabRef.current === 'intake';
-      if (!isEdge && !isSubPage && !isIntake && (tabRef.current !== 'body' || blocked)) {
+      // 身体页已取消左右滑动切段，只剩边缘返回 / 整页子页返回 / 摄入页切日期
+      if (!isEdge && !isSubPage && !isIntake) {
         resetSwipe();
         return;
       }
@@ -2827,10 +2828,8 @@ export default function App() {
         applySwipeShift(dx * 0.3, false);
         return;
       }
-      const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
-      const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= BODY_SUB_ORDER.length - 1);
+      // 身体页不再跟随横滑位移
       lastDx = dx;
-      applySwipeShift(atEdge ? dx * 0.25 : dx * 0.8, false);
     };
 
     const endSwipe = () => {
@@ -2903,18 +2902,8 @@ export default function App() {
         }
         return;
       }
-      const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
-      const dir = dx < 0 ? 1 : -1;
-      const next = BODY_SUB_ORDER[idx + dir];
-      if (Math.abs(dx) >= 44 && next) {
-        blockClickUntil = performance.now() + 400;
-        setBodySub(next);
-        // 切段后停在原来的滚动位置，不再强制回到顶部
-        applySwipeShift(dir * 44, false);
-        window.requestAnimationFrame(() => applySwipeShift(0, true));
-      } else {
-        applySwipeShift(0, true);
-      }
+      // 身体页不再左右滑动切段（旧逻辑：BODY_SUB_ORDER 顺序切上一段/下一段）
+      applySwipeShift(0, true);
     };
 
     const onTouchStart = (e: TouchEvent) => {
@@ -8413,7 +8402,10 @@ export default function App() {
             <div className="space-y-3 text-slate-900">
               {/* 下滑后浮出的三段切换条：左右顶满整屏宽度 */}
               {bodyTabsFloat && !bodyParamPage && (
-                <div className="fixed inset-x-0 top-0 z-30 border-b border-[#E2E8F0] bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur">
+                <div
+                  style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+                  className="fixed inset-x-0 top-0 z-30 border-b border-[#E2E8F0] bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur"
+                >
                   <div className="grid w-full grid-cols-3 gap-1 px-1.5 py-1.5">
                     {([
                       { id: 'overview', label: '概览' },
