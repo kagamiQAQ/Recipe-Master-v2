@@ -8979,10 +8979,9 @@ export default function App() {
                             const avgV = pts.length ? pts.reduce((a, b) => a + b.v, 0) / pts.length : null;
                             const dayAvg = dayPts.length ? dayPts.reduce((a, b) => a + b.v, 0) / dayPts.length : null;
                             const rangeLabel = `近 ${cheatCycle} 天`;
-                            // 放纵日额度：以最近一次「放纵餐」标记为锚点做热量账本
-                            // 标了放纵餐就从锚点重新起算：本轮周期 = 锚点次日 → 今天（最长该周期天数），
-                            // 额度 = 模拟每日摄入 T + k ×（周期内每天 T − 实际摄入），再按该周期单日上限封顶
-                            // 周期由卡片上的 7/14/30 胶囊独立控制（不再跟图表区间走）：7 天 k=1.0 上限 1.6T / 14 天 k=0.7 上限 1.5T / 30 天 k=0.5 上限 1.4T
+                            // 放纵日额度：最基础的滚动算法——周期预算（日常上限 × 周期天数）减掉其余天数按滚动日均吃掉的量
+                            // 不做「结余 × 系数」，不设上限封顶，也不回头惩罚上一顿吃超的部分
+                            // 周期由卡片上的 7/14/30 蓝色胶囊独立控制（不再跟图表区间走）
                             const keepV = dayAvg;
                             const nwSim = bodyData.nextWeek;
                             const kcalPerKgSim = Number(bodyParams.kcalPerKgFat) || 7700;
@@ -8992,44 +8991,26 @@ export default function App() {
                                 : nwSim.tdee - ((nwSim.baseWeight * Number(simWeeklyRate || 0) * kcalPerKgSim) / 100 / 7)
                               : null;
                             const capDaily = simIntake ?? sMax;
-                            const weekBudget = capDaily * 7;
-                            // 周期参数
                             const cycleN = cheatCycle;
-                            const cycleK = cycleN === 7 ? 1 : cycleN === 14 ? 0.7 : 0.5;
-                            const cycleCapMul = cycleN === 7 ? 1.6 : cycleN === 14 ? 1.5 : 1.4;
-                            const capCeil = capDaily * cycleCapMul;
+                            const cycleBudget = capDaily * cycleN;
                             const dayGap = (a: string, b: string) => {
                               const [y1, m1, d1] = a.split('-').map((s) => parseInt(s, 10));
                               const [y2, m2, d2] = b.split('-').map((s) => parseInt(s, 10));
                               return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
                             };
-                            // 锚点：最近一次标了「放纵餐」的记录
+                            // 锚点：最近一次标了「放纵餐」的记录，只用来定「下一顿是哪天」
                             const cheatAnchor = bodyRecords
                               .filter((r) => r.phaseMarker === 'cheat' && r.date <= todayK)
                               .sort((a, b) => a.date.localeCompare(b.date))
                               .pop() ?? null;
-                            // 下一顿放纵日 = 锚点 + 周期天数（周期最后一天，含 1 顿放纵）
                             const nextCheatKey = cheatAnchor ? shiftDateKey(cheatAnchor.date, cycleN) : null;
                             const nextCheatGap = nextCheatKey ? dayGap(todayK, nextCheatKey) : null;
-                            // 本轮周期窗口：锚点次日起算（锚点 = 上一轮放纵日，这里重新归零），用满整个周期天数
-                            const cycleStart = cheatAnchor ? shiftDateKey(cheatAnchor.date, 1) : shiftDateKey(todayK, -(cycleN - 1));
-                            const ledgerFrom = cheatAnchor && shiftDateKey(todayK, -(cycleN - 1)) > cycleStart
-                              ? shiftDateKey(todayK, -(cycleN - 1))
-                              : cycleStart;
-                            const ledgerRows = bodyRecords.filter(
-                              (r) => r.date >= ledgerFrom && r.date <= todayK && r.intake !== null && r.phaseMarker !== 'cheat',
-                            );
-                            const ledgerSum = ledgerRows.reduce((a, r) => a + (capDaily - (r.intake as number)), 0);
-                            const ledgerDays = ledgerRows.length;
-                            // 上一顿超过该周期单日上限的部分，负结转扣本轮
-                            const negCarry = cheatAnchor && cheatAnchor.intake !== null ? Math.max(0, cheatAnchor.intake - capCeil) : 0;
-                            const allowRaw = capDaily + cycleK * ledgerSum - negCarry;
-                            const cheatAllow = Math.min(allowRaw, capCeil);
-                            const cheatCap = cheatAnchor
-                              ? Math.max(0, cheatAllow)
-                              : keepV === null
-                                ? null
-                                : weekBudget - 6 * keepV;
+                            // 那天吃得不高于日常上限，就不算放纵餐：按「无放纵餐」显示，不给下一顿日期
+                            const cheatIsReal =
+                              cheatAnchor !== null && cheatAnchor.intake !== null && Number(cheatAnchor.intake) > capDaily;
+                            const anchorEff = cheatIsReal ? cheatAnchor : null;
+                            // 额度 = 周期预算 −（周期 − 1）天 × 滚动日均
+                            const cheatCap = keepV === null ? null : cycleBudget - (cycleN - 1) * keepV;
                             return (
                               <div className="rounded-2xl  bg-white p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -9210,16 +9191,16 @@ export default function App() {
                                   <div className="flex items-baseline gap-1.5">
                                     {cheatCap === null ? (
                                       <span className="text-[10.5px] text-slate-400">先记一天摄入，再在身体录入里标「放纵餐」</span>
-                                    ) : cheatAnchor ? (
+                                    ) : anchorEff ? (
                                       <>
                                         <span className="shrink-0 text-[10.5px] text-slate-400">下一顿放纵餐</span>
                                         <b className="text-[15px] leading-none text-slate-900">{nextCheatKey ? nextCheatKey.slice(5) : '—'}</b>
                                         {nextCheatGap !== null && nextCheatGap > 0 ? (
                                           <span className="text-[10.5px] text-slate-400">还有 {nextCheatGap} 天</span>
                                         ) : nextCheatGap === 0 ? (
-                                          <span className="text-[10.5px] font-semibold text-rose-500">今天 · 已到期</span>
+                                          <span className="text-[10.5px] font-semibold text-slate-400">今天 · 已到期</span>
                                         ) : (
-                                          <span className="text-[10.5px] font-semibold text-rose-500">已到期 {Math.abs(nextCheatGap ?? 0)} 天</span>
+                                          <span className="text-[10.5px] font-semibold text-slate-400">已到期 {Math.abs(nextCheatGap ?? 0)} 天</span>
                                         )}
                                         <span className="ml-auto whitespace-nowrap">
                                           ≤ <b className="text-[15px] leading-none text-slate-900">{bFmt(cheatCap, 0)}</b> kcal
@@ -9227,7 +9208,7 @@ export default function App() {
                                       </>
                                     ) : (
                                       <>
-                                        <span className="shrink-0 text-[10.5px] text-slate-400">放纵日额度</span>
+                                        <span className="shrink-0 text-[10.5px] text-slate-400">{cheatAnchor ? '无放纵餐' : '放纵日额度'}</span>
                                         <span className="ml-auto whitespace-nowrap">
                                           ≤ <b className="text-[15px] leading-none text-slate-900">{bFmt(cheatCap, 0)}</b> kcal
                                         </span>
@@ -9239,15 +9220,19 @@ export default function App() {
                                       <span>记完一天摄入后，在身体录入的「阶段标记」里选「放纵餐」，这里会给下一顿的日期和额度</span>
                                     ) : cheatCap <= 0 ? (
                                       <span className="text-rose-500">
-                                        这周期没有额度：锚点以来结余 {bFmtSigned(ledgerSum, 0)}，连日常 {bFmt(capDaily, 0)} 都补不回来，先把日均吃回区间内
+                                        这周期没有额度：{cycleN} 天预算 {bFmt(cycleBudget, 0)} 已被 {cycleN - 1} 天日均 {bFmt(keepV ?? 0, 0)} 吃光，先把日均吃回区间内
+                                      </span>
+                                    ) : anchorEff ? (
+                                      <span>
+                                        锚点 {anchorEff.date.slice(5)} · {cycleN} 天预算 {bFmt(cycleBudget, 0)} − {cycleN - 1} 天日均 {bFmt(keepV ?? 0, 0)}
+                                        {` = ${bFmt(cheatCap ?? 0, 0)}`}
                                       </span>
                                     ) : cheatAnchor ? (
                                       <span>
-                                        锚点 {cheatAnchor.date.slice(5)} · {cycleN} 天周期从 {ledgerFrom.slice(5)} 起 {ledgerDays} 天结余 {bFmtSigned(ledgerSum, 0)}×{cycleK} + 日常 {bFmt(capDaily, 0)}
-                                        {negCarry > 0 ? ` − 上顿超限 ${bFmt(negCarry, 0)}` : ''} = {bFmt(allowRaw, 0)}，本档上限 {bFmt(capCeil, 0)}
+                                        {cheatAnchor.date.slice(5)} 只吃了 {bFmt(Number(cheatAnchor.intake ?? 0), 0)} kcal，没超过日常 {bFmt(capDaily, 0)}，不算放纵餐 · 额度按{rangeLabel}日均 {bFmt(keepV ?? 0, 0)} 估
                                       </span>
                                     ) : (
-                                      <span>还没标放纵餐，先按{rangeLabel}日均 {bFmt(keepV ?? 0, 0)} 估：周预算 {bFmt(weekBudget, 0)} − 6 天 {bFmt(6 * (keepV ?? 0), 0)}</span>
+                                      <span>还没标放纵餐，先按{rangeLabel}日均 {bFmt(keepV ?? 0, 0)} 估：{cycleN} 天预算 {bFmt(cycleBudget, 0)} − {cycleN - 1} 天 {bFmt((cycleN - 1) * (keepV ?? 0), 0)}</span>
                                     )}
                                   </div>
                                 </div>
