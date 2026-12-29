@@ -1027,7 +1027,7 @@ interface BodyRecord {
   intake: number | null;
   exercise?: number | null;
   note?: string | null;
-  phaseMarker?: 'bulk_start' | 'bulk_end' | 'cut_start' | 'cut_end' | null;
+  phaseMarker?: 'bulk_start' | 'bulk_end' | 'cut_start' | 'cut_end' | 'cheat' | null;
   updatedAt?: number;
 }
 
@@ -1562,7 +1562,7 @@ interface BodyDraft {
   arm: string;
   thigh: string;
   note: string;
-  phaseMarker: '' | 'cut_start' | 'bulk_start';
+  phaseMarker: '' | 'cut_start' | 'bulk_start' | 'cheat';
 }
 
 // 新建记录时默认把体重填成最近一次更新的体重，方便用下方 ± 快速改
@@ -1600,7 +1600,9 @@ const bodyDraftFromRecord = (r: BodyRecord): BodyDraft => ({
   thigh: r.thigh !== null ? String(r.thigh) : '',
   note: r.note ? String(r.note) : '',
   phaseMarker:
-    r.phaseMarker === 'cut_start' || r.phaseMarker === 'bulk_start' ? (r.phaseMarker as 'cut_start' | 'bulk_start') : '',
+    r.phaseMarker === 'cut_start' || r.phaseMarker === 'bulk_start' || r.phaseMarker === 'cheat'
+      ? (r.phaseMarker as 'cut_start' | 'bulk_start' | 'cheat')
+      : '',
 });
 
 const bodyNumOrNull = (s: string): number | null => {
@@ -2576,6 +2578,8 @@ export default function App() {
   const [bodySub, setBodySub] = useState<BodySub>('overview');
   // 「建议摄入区间」落点口径：每日（逐天） / 周均（按自然周聚合）
   const [bandMode, setBandMode] = useState<'day' | 'week'>('day');
+  // 放纵日周期：锚点之后第 N 天可安排下一顿（7 / 14 / 30 天，独立于图表区间胶囊）
+  const [cheatCycle, setCheatCycle] = useState<7 | 14 | 30>(7);
   // 身体参数改成整页打开（同「配方页齿轮 → 我的」的逻辑），左右滑动 / 左边缘滑返回
   const [bodyParamPage, setBodyParamPage] = useState(false);
   const bodyParamPageRef = useRef(false);
@@ -3256,7 +3260,8 @@ export default function App() {
       intake: bodyNumOrNull(d.intake),
       exercise: bodyNumOrNull(d.exercise),
       note: d.note.trim() ? d.note.trim() : null,
-      phaseMarker: d.phaseMarker === 'cut_start' || d.phaseMarker === 'bulk_start' ? d.phaseMarker : null,
+      phaseMarker:
+        d.phaseMarker === 'cut_start' || d.phaseMarker === 'bulk_start' || d.phaseMarker === 'cheat' ? d.phaseMarker : null,
       updatedAt: Date.now(),
     };
     setBodyRecords((prev) => {
@@ -3712,7 +3717,13 @@ export default function App() {
         r.thigh !== null ? bFmt(r.thigh, 1) : '',
         r.intake !== null ? bFmt(r.intake, 0) : '',
         r.deficit !== null ? bFmtSigned(r.deficit, 0) : '',
-        r.phaseMarker === 'bulk_start' ? '增肌开始' : r.phaseMarker === 'cut_start' ? '减脂开始' : '',
+        r.phaseMarker === 'bulk_start'
+          ? '增肌开始'
+          : r.phaseMarker === 'cut_start'
+            ? '减脂开始'
+            : r.phaseMarker === 'cheat'
+              ? '放纵餐'
+              : '',
         r.note ? String(r.note) : '',
       ];
       lines.push(cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
@@ -8902,7 +8913,11 @@ export default function App() {
                             const sMin = s.sugIntakeMin;
                             const sMax = s.sugIntakeMax;
                             if (sMin === null || sMax === null) return null;
-                            const raw = chartRows
+                            // 区间条窗口由卡片上那颗「周期」胶囊决定（7/14/30 天），与图表的时间区间互不影响
+                            const todayK = localDateKey();
+                            const bandFrom = shiftDateKey(todayK, -(cheatCycle - 1));
+                            const raw = rows
+                              .filter((r) => r.date >= bandFrom && r.date <= todayK)
                               .filter((r) => r.intake !== null && Number.isFinite(Number(r.intake)))
                               .map((r) => ({
                                 date: r.date,
@@ -8953,10 +8968,9 @@ export default function App() {
                             const overCnt = isBulk
                               ? pts.filter((p) => p.v > sMax).length
                               : pts.filter((p) => p.tdee !== null && p.v > p.tdee).length;
-                            const todayK = localDateKey();
-                            const focusKey = weekly ? weekKeyOf(todayK) : todayK;
-                            const focusDate = pts.some((p) => p.key === focusKey)
-                              ? focusKey
+                            const focusK = weekly ? weekKeyOf(todayK) : todayK;
+                            const focusDate = pts.some((p) => p.key === focusK)
+                              ? focusK
                               : pts.length
                                 ? pts[pts.length - 1].key
                                 : null;
@@ -8964,16 +8978,12 @@ export default function App() {
                             const bandW = Math.max(2, pct(sMax) - bandL);
                             const avgV = pts.length ? pts.reduce((a, b) => a + b.v, 0) / pts.length : null;
                             const dayAvg = dayPts.length ? dayPts.reduce((a, b) => a + b.v, 0) / dayPts.length : null;
-                            const rangeLabel = bodyChartRange === 'all' ? '全部记录' : `近 ${bodyChartRange} 天`;
-                            // 放纵日额度：一周 7 天里 6 天按「本周（周一起）」的日均吃，剩 1 天吃到「周预算 = 目标模拟器的模拟每日摄入 × 7」为止
-                            // 口径是自然周而不是滚动 7 天：本周日均 = 本周已记录天数的平均摄入
-                            const curWeekK = weekKeyOf(localDateKey());
-                            const curWeekG = wMap[curWeekK];
-                            const keepV = curWeekG
-                              ? curWeekG.sum / Math.max(1, curWeekG.cnt)
-                              : weekPts.length
-                                ? weekPts[weekPts.length - 1].v
-                                : null;
+                            const rangeLabel = `近 ${cheatCycle} 天`;
+                            // 放纵日额度：以最近一次「放纵餐」标记为锚点做热量账本
+                            // 标了放纵餐就从锚点重新起算：本轮周期 = 锚点次日 → 今天（最长该周期天数），
+                            // 额度 = 模拟每日摄入 T + k ×（周期内每天 T − 实际摄入），再按该周期单日上限封顶
+                            // 周期由卡片上的 7/14/30 胶囊独立控制（不再跟图表区间走）：7 天 k=1.0 上限 1.6T / 14 天 k=0.7 上限 1.5T / 30 天 k=0.5 上限 1.4T
+                            const keepV = dayAvg;
                             const nwSim = bodyData.nextWeek;
                             const kcalPerKgSim = Number(bodyParams.kcalPerKgFat) || 7700;
                             const simIntake = nwSim
@@ -8983,7 +8993,43 @@ export default function App() {
                               : null;
                             const capDaily = simIntake ?? sMax;
                             const weekBudget = capDaily * 7;
-                            const cheatCap = keepV === null ? null : weekBudget - 6 * keepV;
+                            // 周期参数
+                            const cycleN = cheatCycle;
+                            const cycleK = cycleN === 7 ? 1 : cycleN === 14 ? 0.7 : 0.5;
+                            const cycleCapMul = cycleN === 7 ? 1.6 : cycleN === 14 ? 1.5 : 1.4;
+                            const capCeil = capDaily * cycleCapMul;
+                            const dayGap = (a: string, b: string) => {
+                              const [y1, m1, d1] = a.split('-').map((s) => parseInt(s, 10));
+                              const [y2, m2, d2] = b.split('-').map((s) => parseInt(s, 10));
+                              return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+                            };
+                            // 锚点：最近一次标了「放纵餐」的记录
+                            const cheatAnchor = bodyRecords
+                              .filter((r) => r.phaseMarker === 'cheat' && r.date <= todayK)
+                              .sort((a, b) => a.date.localeCompare(b.date))
+                              .pop() ?? null;
+                            // 下一顿放纵日 = 锚点 + 周期天数（周期最后一天，含 1 顿放纵）
+                            const nextCheatKey = cheatAnchor ? shiftDateKey(cheatAnchor.date, cycleN) : null;
+                            const nextCheatGap = nextCheatKey ? dayGap(todayK, nextCheatKey) : null;
+                            // 本轮周期窗口：锚点次日起算（锚点 = 上一轮放纵日，这里重新归零），用满整个周期天数
+                            const cycleStart = cheatAnchor ? shiftDateKey(cheatAnchor.date, 1) : shiftDateKey(todayK, -(cycleN - 1));
+                            const ledgerFrom = cheatAnchor && shiftDateKey(todayK, -(cycleN - 1)) > cycleStart
+                              ? shiftDateKey(todayK, -(cycleN - 1))
+                              : cycleStart;
+                            const ledgerRows = bodyRecords.filter(
+                              (r) => r.date >= ledgerFrom && r.date <= todayK && r.intake !== null && r.phaseMarker !== 'cheat',
+                            );
+                            const ledgerSum = ledgerRows.reduce((a, r) => a + (capDaily - (r.intake as number)), 0);
+                            const ledgerDays = ledgerRows.length;
+                            // 上一顿超过该周期单日上限的部分，负结转扣本轮
+                            const negCarry = cheatAnchor && cheatAnchor.intake !== null ? Math.max(0, cheatAnchor.intake - capCeil) : 0;
+                            const allowRaw = capDaily + cycleK * ledgerSum - negCarry;
+                            const cheatAllow = Math.min(allowRaw, capCeil);
+                            const cheatCap = cheatAnchor
+                              ? Math.max(0, cheatAllow)
+                              : keepV === null
+                                ? null
+                                : weekBudget - 6 * keepV;
                             return (
                               <div className="rounded-2xl  bg-white p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -9140,25 +9186,70 @@ export default function App() {
                                   )}
                                 </div>
 
-                                {/* 放纵日额度：保持当前摄入不超周预算，剩下那 1 天最多能吃多少 */}
-                                <div className="mt-2 rounded-xl bg-[#F1F5F9] px-2.5 py-1.5 text-[11px] tabular-nums text-slate-500">
-                                  {cheatCap === null ? (
-                                    <span>还没有摄入记录，先记一天就能算放纵日额度</span>
-                                  ) : cheatCap > 0 ? (
-                                    <>
-                                      <span className="font-semibold text-slate-800">放纵日 ≤ {bFmt(cheatCap, 0)} kcal</span>
-                                      <span className="ml-1 text-slate-400">
-                                        （本周日均 {bFmt(keepV ?? 0, 0)}（周一起）×6 天 + 放纵 1 天 = 周预算 {bFmt(weekBudget, 0)}，＝目标模拟器模拟每日摄入 {bFmt(capDaily, 0)}×7）
+                                {/* 周期：卡片内独立控件，既管上方区间条的窗口（7/14/30 天），也管下一顿放纵餐的周期；图表的时间区间单独切换，互不影响 */}
+                                <div className="mt-2 flex items-center justify-between gap-2">
+                                  <span className="text-[11px] text-slate-400">周期</span>
+                                  <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5">
+                                    {([7, 14, 30] as const).map((n) => (
+                                      <button
+                                        key={n}
+                                        type="button"
+                                        onClick={() => setCheatCycle(n)}
+                                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                                          cheatCycle === n ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-200/60'
+                                        }`}
+                                      >
+                                        {n} 天
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {/* 下一顿放纵餐：锚点 + 周期天数给出日期与当日额度 */}
+                                <div className="mt-1.5 rounded-xl bg-[#F1F5F9] px-2.5 py-2 text-[11px] tabular-nums text-slate-500">
+                                  <div className="flex items-baseline gap-1.5">
+                                    {cheatCap === null ? (
+                                      <span className="text-[10.5px] text-slate-400">先记一天摄入，再在身体录入里标「放纵餐」</span>
+                                    ) : cheatAnchor ? (
+                                      <>
+                                        <span className="shrink-0 text-[10.5px] text-slate-400">下一顿放纵餐</span>
+                                        <b className="text-[15px] leading-none text-slate-900">{nextCheatKey ? nextCheatKey.slice(5) : '—'}</b>
+                                        {nextCheatGap !== null && nextCheatGap > 0 ? (
+                                          <span className="text-[10.5px] text-slate-400">还有 {nextCheatGap} 天</span>
+                                        ) : nextCheatGap === 0 ? (
+                                          <span className="text-[10.5px] font-semibold text-rose-500">今天 · 已到期</span>
+                                        ) : (
+                                          <span className="text-[10.5px] font-semibold text-rose-500">已到期 {Math.abs(nextCheatGap ?? 0)} 天</span>
+                                        )}
+                                        <span className="ml-auto whitespace-nowrap">
+                                          ≤ <b className="text-[15px] leading-none text-slate-900">{bFmt(cheatCap, 0)}</b> kcal
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="shrink-0 text-[10.5px] text-slate-400">放纵日额度</span>
+                                        <span className="ml-auto whitespace-nowrap">
+                                          ≤ <b className="text-[15px] leading-none text-slate-900">{bFmt(cheatCap, 0)}</b> kcal
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                  <div className="mt-1 text-[10.5px] leading-relaxed text-slate-400">
+                                    {cheatCap === null ? (
+                                      <span>记完一天摄入后，在身体录入的「阶段标记」里选「放纵餐」，这里会给下一顿的日期和额度</span>
+                                    ) : cheatCap <= 0 ? (
+                                      <span className="text-rose-500">
+                                        这周期没有额度：锚点以来结余 {bFmtSigned(ledgerSum, 0)}，连日常 {bFmt(capDaily, 0)} 都补不回来，先把日均吃回区间内
                                       </span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span className="font-semibold text-rose-600">已超周预算 {bFmt(Math.abs(cheatCap), 0)} kcal</span>
-                                      <span className="ml-1 text-slate-400">
-                                        （6 天就吃掉了 {bFmt(6 * (keepV ?? 0), 0)}，周预算只有 {bFmt(weekBudget, 0)}，本周没有放纵日额度）
+                                    ) : cheatAnchor ? (
+                                      <span>
+                                        锚点 {cheatAnchor.date.slice(5)} · {cycleN} 天周期从 {ledgerFrom.slice(5)} 起 {ledgerDays} 天结余 {bFmtSigned(ledgerSum, 0)}×{cycleK} + 日常 {bFmt(capDaily, 0)}
+                                        {negCarry > 0 ? ` − 上顿超限 ${bFmt(negCarry, 0)}` : ''} = {bFmt(allowRaw, 0)}，本档上限 {bFmt(capCeil, 0)}
                                       </span>
-                                    </>
-                                  )}
+                                    ) : (
+                                      <span>还没标放纵餐，先按{rangeLabel}日均 {bFmt(keepV ?? 0, 0)} 估：周预算 {bFmt(weekBudget, 0)} − 6 天 {bFmt(6 * (keepV ?? 0), 0)}</span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             );
@@ -9927,6 +10018,9 @@ export default function App() {
                                 {r.phaseMarker === 'bulk_start' && (
                                   <span className="rounded  bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-700">增肌开始</span>
                                 )}
+                                {r.phaseMarker === 'cheat' && (
+                                  <span className="rounded  bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-rose-700">放纵餐</span>
+                                )}
                               </div>
                               {r.note && (
                                 <div className="mt-0.5 block w-full truncate rounded  bg-indigo-50 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
@@ -10560,6 +10654,7 @@ export default function App() {
                     { v: '' as const, label: '无' },
                     { v: 'cut_start' as const, label: '减脂开始' },
                     { v: 'bulk_start' as const, label: '增肌开始' },
+                    { v: 'cheat' as const, label: '放纵餐' },
                   ]).map((o) => (
                     <button
                       key={o.label}
@@ -10571,7 +10666,9 @@ export default function App() {
                             ? 'bg-blue-600 text-white'
                             : o.v === 'bulk_start'
                               ? 'bg-amber-500 text-white'
-                              : 'bg-slate-800 text-white'
+                              : o.v === 'cheat'
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-slate-800 text-white'
                           : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -12012,7 +12109,8 @@ export default function App() {
                           className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
                           style={{ backgroundColor: '#0A84FF' }}
                         >
-                          {Math.round(intakeDayTotals.kcal)} / {fmtInt(goal.kcal)}
+                          {Math.round(intakeDayTotals.kcal)}
+                          <span className="font-normal" style={{ color: 'rgba(255,255,255,0.62)' }}> / {fmtInt(goal.kcal)}</span>
                         </span>
                         <span className="ml-auto shrink-0 text-[10px] font-semibold tabular-nums opacity-80">
                           {over
