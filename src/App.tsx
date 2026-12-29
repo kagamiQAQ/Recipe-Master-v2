@@ -3,7 +3,6 @@ import {
   UtensilsCrossed,
   BookOpen,
   Package,
-  Flame,
   Croissant,
   Soup,
   Settings,
@@ -30,14 +29,12 @@ import {
   EyeOff,
   ClipboardList,
   Activity,
-  User,
   ChevronRight,
   ChevronLeft,
   Ruler,
   AlertCircle,
   Columns3,
   RefreshCw,
-  Menu as MenuIcon,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -62,10 +59,40 @@ type AppMode = 'cn' | 'toast';
 type AppTab = 'recipe' | 'catalog' | 'pantry' | 'intake' | 'body' | 'me';
 // 一级 5 格：配方 / 目录 / 食材库 / 摄入 / 身体；「热量」是配方页的分段二级；「我的」收进配方页的齿轮
 type RecipeSub = 'recipe' | 'kcal';
-const TAB_ORDER: AppTab[] = ['recipe', 'catalog', 'pantry', 'intake', 'body', 'me'];
-// 身体页内三段：只有这一处保留左右滑动切换
+// 身体页内三段：只用点按切换（左右滑动切段已取消）
 const BODY_SUB_ORDER = ['overview', 'records', 'planner'] as const;
 type BodySub = typeof BODY_SUB_ORDER[number];
+// 摄入页「上次填的克数」记忆：键 dish:<id> / recipe:<kind>:<id> / ing:<kind>:<k_id>，仅存本机，不进云同步
+const LAST_INTAKE_G_KEY = 'rm_intake_last_g';
+const readLastIntakeG = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(LAST_INTAKE_G_KEY);
+    const j = raw ? JSON.parse(raw) : null;
+    return j && typeof j === 'object' ? (j as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+};
+// 启动默认页：App 打开时先显示哪个底栏页签（配方细分中餐/烘焙，只存本机，不进云同步）
+const DEFAULT_TAB_KEY = 'rm_default_tab';
+const DEFAULT_TAB_OPTIONS: { id: string; label: string; tab: AppTab; mode?: AppMode }[] = [
+  { id: 'recipe', label: '配方·中餐', tab: 'recipe', mode: 'cn' },
+  { id: 'recipe:toast', label: '配方·烘焙', tab: 'recipe', mode: 'toast' },
+  { id: 'catalog', label: '目录', tab: 'catalog' },
+  { id: 'pantry', label: '食材库', tab: 'pantry' },
+  { id: 'intake', label: '摄入', tab: 'intake' },
+  { id: 'body', label: '身体', tab: 'body' },
+];
+const readDefaultEntry = () => {
+  try {
+    const raw = localStorage.getItem(DEFAULT_TAB_KEY);
+    return DEFAULT_TAB_OPTIONS.find((o) => o.id === raw) || DEFAULT_TAB_OPTIONS[0];
+  } catch {
+    return DEFAULT_TAB_OPTIONS[0];
+  }
+};
+const readDefaultTab = (): AppTab => readDefaultEntry().tab;
+const readDefaultMode = (): AppMode => readDefaultEntry().mode || 'cn';
 // 行内长按滑调克重时置位，滑动切页据此让位
 const SLIDE_GATE = { active: false };
 // 材料排序键：分类在食材库里的顺序 → 该分类内的库内顺序（未知项排到最后）
@@ -549,26 +576,6 @@ type IntakeDraft = {
   meal: MealId | '';
 };
 
-const emptyIntakeDraft = (): IntakeDraft => ({
-  id: null,
-  name: '',
-  g: '',
-  kcal: '',
-  c: '',
-  p: '',
-  f: '',
-  fb: '',
-  sg: '',
-  na: '',
-  ca: '',
-  fe: '',
-  zn: '',
-  k: '',
-  mgo: '',
-  vc: '',
-  meal: '',
-});
-
 const intakeDraftFromEntry = (e: IntakeEntry): IntakeDraft => ({
   id: e.id,
   name: e.name,
@@ -663,7 +670,7 @@ const CN_STAGES: CnStage[] = ['主料', '腌料', '调料', '碗汁', '油'];
 const CN_QUICK_STAGES: CnStage[] = ['主料', '腌料', '碗汁', '油'];
 
 const STAGE_COLOR: Record<CnStage, string> = {
-  主料: '#DC2626',
+  主料: '#c92502',
   腌料: '#2563EB',
   调料: '#1D4ED8',
   碗汁: '#3F6E82',
@@ -680,7 +687,7 @@ const STAGE_DEFAULT_CAT: Record<CnStage, string | null> = {
 
 const LS_KEY = 'recipe_master_react_v2_2_state';
 
-const CN_LIB_BASE: Record<string, CnIng> = {"chickenbreast": {"k_id": "chickenbreast", "n": "鸡胸肉", "cat": "肉类", "w": 74.0, "f": 2.5, "c": 0.0, "p": 22.5, "k": 112.5, "na": 45.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg": {"k_id": "chickenleg", "n": "鸡腿肉（去皮去骨）", "cat": "肉类", "w": 73.0, "f": 5.7, "c": 0.0, "p": 20.0, "k": 132.0, "na": 65.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinless_bonein": {"k_id": "chickenleg_skinless_bonein", "n": "鸡腿肉（去皮带骨）", "cat": "肉类", "w": 54.8, "f": 4.3, "c": 0.0, "p": 15.0, "k": 99.0, "na": 49.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_boneless": {"k_id": "chickenleg_skinon_boneless", "n": "鸡腿肉（带皮去骨）", "cat": "肉类", "w": 66.0, "f": 14.5, "c": 0.0, "p": 18.0, "k": 203.0, "na": 62.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_bonein": {"k_id": "chickenleg_skinon_bonein", "n": "鸡腿肉（带皮带骨）", "cat": "肉类", "w": 49.5, "f": 10.9, "c": 0.0, "p": 13.5, "k": 152.0, "na": 47.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porklean": {"k_id": "porklean", "n": "猪瘦肉", "cat": "肉类", "w": 71.0, "f": 6.2, "c": 1.0, "p": 20.3, "k": 143.0, "na": 57.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkbelly": {"k_id": "porkbelly", "n": "五花肉", "cat": "肉类", "w": 55.0, "f": 30.8, "c": 0.0, "p": 14.1, "k": 333.0, "na": 55.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "beeflean": {"k_id": "beeflean", "n": "牛瘦肉", "cat": "肉类", "w": 68.0, "f": 5.5, "c": 1.2, "p": 21.3, "k": 145.0, "na": 58.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkloin": {"k_id": "porkloin", "n": "猪通脊", "cat": "肉类", "w": 71.0, "f": 7.9, "c": 0.0, "p": 20.2, "k": 154.0, "na": 45.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkfat": {"k_id": "porkfat", "n": "猪肥膘", "cat": "肉类", "w": 12.0, "f": 88.0, "c": 0.0, "p": 2.4, "k": 800.0, "na": 20.0, "g": 150.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "meat_saozi": {"k_id": "meat_saozi", "n": "豪华肉臊子", "cat": "肉类", "w": 55.0, "f": 16.9, "c": 11.4, "p": 15.4, "k": 255.0, "na": 1200.0, "g": 90.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "fishmeat": {"k_id": "fishmeat", "n": "鱼肉(巴沙/草鱼)", "cat": "水产", "w": 78.0, "f": 4.3, "c": 0.0, "p": 17.7, "k": 110.0, "na": 60.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shrimp": {"k_id": "shrimp", "n": "虾仁", "cat": "水产", "w": 77.0, "f": 1.4, "c": 1.5, "p": 18.6, "k": 93.0, "na": 165.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "egg": {"k_id": "egg", "n": "鸡蛋", "cat": "蛋豆乳", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "eggwhite": {"k_id": "eggwhite", "n": "蛋白", "cat": "蛋豆乳", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "na": 166.0, "g": 50.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "蛋豆乳", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "蛋豆乳", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "milk40_cb": {"k_id": "milk40_cb", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 86.0, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.0, "na": 55.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true}, "tofu": {"k_id": "tofu", "n": "嫩豆腐", "cat": "蛋豆乳", "w": 89.0, "f": 4.5, "c": 2.4, "p": 4.0, "k": 66.1, "na": 7.0, "g": 300.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "tofugan": {"k_id": "tofugan", "n": "厚豆干", "cat": "蛋豆乳", "w": 67.0, "f": 7.4, "c": 8.3, "p": 15.8, "k": 163.5, "na": 126.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "carrot": {"k_id": "carrot", "n": "胡萝卜", "cat": "根茎类", "w": 88.2, "f": 0.2, "c": 8.8, "p": 1.0, "k": 39.0, "na": 69.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onion": {"k_id": "onion", "n": "洋葱", "cat": "根茎类", "w": 89.0, "f": 0.2, "c": 9.0, "p": 1.1, "k": 40.0, "na": 4.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "mushroom": {"k_id": "mushroom", "n": "香菇(鲜)", "cat": "菌菇类", "w": 92.0, "f": 0.3, "c": 5.2, "p": 2.2, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "scallion": {"k_id": "scallion", "n": "小葱", "cat": "叶菜类", "w": 90.0, "f": 0.3, "c": 6.0, "p": 1.8, "k": 30.0, "na": 10.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "ginger": {"k_id": "ginger", "n": "姜", "cat": "调味料", "w": 87.0, "f": 0.8, "c": 8.0, "p": 1.3, "k": 41.0, "na": 14.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlic": {"k_id": "garlic", "n": "蒜", "cat": "调味料", "w": 63.0, "f": 0.2, "c": 27.0, "p": 4.5, "k": 128.0, "na": 17.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "cucumber": {"k_id": "cucumber", "n": "黄瓜", "cat": "瓜茄类", "w": 95.8, "f": 0.2, "c": 2.9, "p": 0.8, "k": 15.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackfungus": {"k_id": "blackfungus", "n": "黑木耳(干)", "cat": "菌菇类", "w": 10.7, "f": 1.5, "c": 65.7, "p": 12.1, "k": 335.0, "na": 49.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "potato": {"k_id": "potato", "n": "土豆", "cat": "根茎类", "w": 81.8, "f": 0.2, "c": 15.2, "p": 2.0, "k": 69.0, "na": 6.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "greenpepper": {"k_id": "greenpepper", "n": "青椒", "cat": "瓜茄类", "w": 93.0, "f": 0.2, "c": 5.4, "p": 1.0, "k": 22.0, "na": 3.0, "g": 250.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledmustard": {"k_id": "pickledmustard", "n": "酸菜", "cat": "其他蔬菜", "w": 90.0, "f": 0.5, "c": 3.8, "p": 1.7, "k": 27.0, "na": 1800.0, "g": 400.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "enoki": {"k_id": "enoki", "n": "金针菇", "cat": "菌菇类", "w": 90.0, "f": 0.4, "c": 6.0, "p": 2.4, "k": 37.0, "na": 4.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celtuce": {"k_id": "celtuce", "n": "莴笋", "cat": "根茎类", "w": 95.5, "f": 0.1, "c": 2.8, "p": 1.0, "k": 16.0, "na": 37.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledginger": {"k_id": "pickledginger", "n": "酸姜", "cat": "其他蔬菜", "w": 88.0, "f": 0.2, "c": 6.5, "p": 1.0, "k": 32.0, "na": 1200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "tomato_provence": {"k_id": "tomato_provence", "n": "普罗旺斯番茄", "cat": "瓜茄类", "w": 94.5, "f": 0.2, "c": 3.9, "p": 0.9, "k": 21.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "driedshiitake": {"k_id": "driedshiitake", "n": "香菇(干)", "cat": "菌菇类", "w": 13.0, "f": 1.8, "c": 50.0, "p": 20.0, "k": 275.0, "na": 11.0, "g": 8.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celery": {"k_id": "celery", "n": "芹菜", "cat": "叶菜类", "w": 95.0, "f": 0.1, "c": 3.0, "p": 0.8, "k": 16.0, "na": 159.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "xingbaogu": {"k_id": "xingbaogu", "n": "杏鲍菇", "cat": "菌菇类", "w": 88.5, "f": 0.1, "c": 8.3, "p": 1.3, "k": 31.0, "na": 2.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "koumo": {"k_id": "koumo", "n": "口蘑", "cat": "菌菇类", "w": 91.2, "f": 0.2, "c": 4.5, "p": 2.9, "k": 24.0, "na": 5.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "baicai": {"k_id": "baicai", "n": "白菜", "cat": "叶菜类", "w": 95.0, "f": 0.2, "c": 3.2, "p": 1.5, "k": 18.0, "na": 58.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "bocai": {"k_id": "bocai", "n": "菠菜", "cat": "叶菜类", "w": 91.2, "f": 0.3, "c": 4.5, "p": 2.6, "k": 28.0, "na": 85.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shengcai": {"k_id": "shengcai", "n": "生菜", "cat": "叶菜类", "w": 95.7, "f": 0.3, "c": 2.0, "p": 1.3, "k": 15.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "youmaicai": {"k_id": "youmaicai", "n": "油麦菜", "cat": "叶菜类", "w": 95.0, "f": 0.4, "c": 2.1, "p": 1.4, "k": 15.0, "na": 40.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xiaobaicai": {"k_id": "xiaobaicai", "n": "小白菜", "cat": "叶菜类", "w": 94.5, "f": 0.3, "c": 2.7, "p": 1.5, "k": 17.0, "na": 74.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiucai": {"k_id": "jiucai", "n": "韭菜", "cat": "叶菜类", "w": 92.0, "f": 0.4, "c": 4.6, "p": 2.4, "k": 26.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kongxincai": {"k_id": "kongxincai", "n": "空心菜", "cat": "叶菜类", "w": 92.7, "f": 0.3, "c": 3.6, "p": 2.2, "k": 20.0, "na": 94.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "luobo": {"k_id": "luobo", "n": "萝卜", "cat": "根茎类", "w": 93.0, "f": 0.1, "c": 4.5, "p": 0.9, "k": 21.0, "na": 62.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lianou": {"k_id": "lianou", "n": "莲藕", "cat": "根茎类", "w": 77.9, "f": 0.2, "c": 16.4, "p": 1.9, "k": 73.0, "na": 44.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shanyao": {"k_id": "shanyao", "n": "山药", "cat": "根茎类", "w": 84.8, "f": 0.2, "c": 12.4, "p": 1.9, "k": 57.0, "na": 18.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "yutou": {"k_id": "yutou", "n": "芋头", "cat": "根茎类", "w": 78.9, "f": 0.2, "c": 18.1, "p": 2.2, "k": 81.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lipuyutou": {"k_id": "lipuyutou", "n": "去皮荔浦芋头", "cat": "根茎类", "w": 79.0, "f": 0.2, "c": 18.5, "p": 2.2, "k": 82.0, "na": 25.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xihongshi": {"k_id": "xihongshi", "n": "西红柿", "cat": "瓜茄类", "w": 94.4, "f": 0.2, "c": 3.9, "p": 0.9, "k": 20.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "qiezi": {"k_id": "qiezi", "n": "茄子", "cat": "瓜茄类", "w": 93.4, "f": 0.2, "c": 4.9, "p": 1.1, "k": 23.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "donggua": {"k_id": "donggua", "n": "冬瓜", "cat": "瓜茄类", "w": 96.6, "f": 0.2, "c": 2.6, "p": 0.4, "k": 12.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "nangua": {"k_id": "nangua", "n": "南瓜", "cat": "瓜茄类", "w": 93.5, "f": 0.1, "c": 5.3, "p": 0.7, "k": 23.0, "na": 1.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sigua": {"k_id": "sigua", "n": "丝瓜", "cat": "瓜茄类", "w": 94.3, "f": 0.2, "c": 4.2, "p": 1.0, "k": 20.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kugua": {"k_id": "kugua", "n": "苦瓜", "cat": "瓜茄类", "w": 93.4, "f": 0.1, "c": 4.9, "p": 1.0, "k": 22.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "doujiao": {"k_id": "doujiao", "n": "豆角", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.7, "p": 2.4, "k": 34.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sijidou": {"k_id": "sijidou", "n": "四季豆", "cat": "豆类", "w": 90.3, "f": 0.4, "c": 5.7, "p": 2.0, "k": 30.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "wandou": {"k_id": "wandou", "n": "豌豆", "cat": "豆类", "w": 72.0, "f": 0.3, "c": 21.2, "p": 7.4, "k": 111.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "maodou": {"k_id": "maodou", "n": "毛豆", "cat": "豆类", "w": 67.5, "f": 5.0, "c": 10.5, "p": 13.1, "k": 131.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "helandou": {"k_id": "helandou", "n": "荷兰豆", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.9, "p": 2.5, "k": 30.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiangdou": {"k_id": "jiangdou", "n": "豇豆", "cat": "豆类", "w": 89.2, "f": 0.2, "c": 6.7, "p": 2.5, "k": 34.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "pinggu": {"k_id": "pinggu", "n": "平菇", "cat": "菌菇类", "w": 93.1, "f": 0.3, "c": 4.6, "p": 1.9, "k": 24.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "muer_wet": {"k_id": "muer_wet", "n": "木耳(鲜/泡发)", "cat": "菌菇类", "w": 89.5, "f": 0.2, "c": 6.0, "p": 1.5, "k": 27.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilanhua": {"k_id": "xilanhua", "n": "西兰花", "cat": "花菜类", "w": 89.3, "f": 0.6, "c": 4.3, "p": 4.1, "k": 36.0, "na": 19.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "huayecai": {"k_id": "huayecai", "n": "花椰菜", "cat": "花菜类", "w": 92.1, "f": 0.2, "c": 4.6, "p": 2.1, "k": 26.0, "na": 32.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jielan": {"k_id": "jielan", "n": "芥蓝", "cat": "花菜类", "w": 91.8, "f": 0.4, "c": 3.6, "p": 2.8, "k": 25.0, "na": 50.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilantai": {"k_id": "xilantai", "n": "西兰苔", "cat": "花菜类", "w": 89.0, "f": 0.4, "c": 5.5, "p": 3.0, "k": 33.0, "na": 20.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "apple": {"k_id": "apple", "n": "苹果", "cat": "水果", "w": 85.6, "f": 0.2, "c": 13.8, "p": 0.3, "k": 52.0, "na": 1.0, "g": 200.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "cornstarch": {"k_id": "cornstarch", "n": "玉米淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 85.0, "p": 0.3, "k": 345.0, "na": 2.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "potatostarch": {"k_id": "potatostarch", "n": "土豆淀粉", "cat": "粉与淀粉", "w": 18.0, "f": 0.1, "c": 80.0, "p": 0.4, "k": 327.0, "na": 6.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "tapioca": {"k_id": "tapioca", "n": "木薯淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 87.0, "p": 0.1, "k": 350.0, "na": 1.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wheatflour": {"k_id": "wheatflour", "n": "中筋面粉", "cat": "粉与淀粉", "w": 12.0, "f": 1.5, "c": 73.0, "p": 10.5, "k": 350.0, "na": 2.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "riceflour": {"k_id": "riceflour", "n": "糯米粉", "cat": "粉与淀粉", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "na": 1.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "qiaotou_steammix": {"k_id": "qiaotou_steammix", "n": "桥头粉蒸肉调料", "cat": "粉与淀粉", "w": 15.0, "f": 7.1, "c": 65.6, "p": 6.9, "k": 357.0, "na": 2088.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "breadcrumb": {"k_id": "breadcrumb", "n": "面包糠", "cat": "粉与淀粉", "w": 5.0, "f": 5.0, "c": 75.0, "p": 12.0, "k": 395.0, "na": 500.0, "g": 30.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "purplepotato": {"k_id": "purplepotato", "n": "紫薯粉", "cat": "粉与淀粉", "w": 6.5, "f": 0.7, "c": 82.0, "p": 4.5, "k": 353.0, "na": 30.0, "g": 30.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "multigrainrice": {"k_id": "multigrainrice", "n": "杂粮饭", "cat": "主食", "w": 54.0, "f": 1.6, "c": 40.0, "p": 4.2, "k": 191.2, "na": 5.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "sams_oats": {"k_id": "sams_oats", "n": "山姆高纤快熟燕麦片", "cat": "主食", "w": 9.0, "f": 13.6, "c": 54.7, "p": 12.2, "k": 390.0, "na": 10.0, "g": 100.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wuchangrice_cb": {"k_id": "wuchangrice_cb", "n": "重百优选五常大米", "cat": "主食", "w": 13.5, "f": 0.9, "c": 78.3, "p": 6.1, "k": 351.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "blackrice_zyc": {"k_id": "blackrice_zyc", "n": "邹有才东北黑米", "cat": "主食", "w": 12.0, "f": 2.9, "c": 75.6, "p": 7.7, "k": 364.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "oatrice_ne": {"k_id": "oatrice_ne", "n": "东北燕麦米", "cat": "主食", "w": 11.5, "f": 7.8, "c": 65.9, "p": 12.0, "k": 385.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "salt": {"k_id": "salt", "n": "食盐", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "stage": "粉料", "main": false, "salt": true, "sugar": false, "liq": false}, "sugar": {"k_id": "sugar", "n": "白砂糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 100.0}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "调味料", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 80.0}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 3.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "msg": {"k_id": "msg", "n": "味精", "cat": "调味料", "w": 0.5, "f": 0.0, "c": 25.0, "p": 40.0, "k": 150.0, "na": 8160.0, "g": 12.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "chickenbouillon": {"k_id": "chickenbouillon", "n": "鸡精", "cat": "调味料", "w": 3.0, "f": 1.2, "c": 45.0, "p": 10.0, "k": 230.0, "na": 20000.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 5.0}, "lightsoy": {"k_id": "lightsoy", "n": "李锦记味极鲜生抽", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 6.0, "p": 10.0, "k": 64.0, "na": 7510.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 4.5}, "darksoy": {"k_id": "darksoy", "n": "味达美冰糖老抽", "cat": "调味料", "w": 52.0, "f": 0.0, "c": 28.7, "p": 9.3, "k": 152.0, "na": 6667.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 25.0}, "oyster": {"k_id": "oyster", "n": "海天上等蚝油", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 15.3, "p": 3.3, "k": 74.4, "na": 4280.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 11.0}, "pixiandouban": {"k_id": "pixiandouban", "n": "丹丹郫县豆瓣酱", "cat": "调味料", "w": 55.0, "f": 1.3, "c": 16.9, "p": 7.4, "k": 109.0, "na": 6200.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 2.0}, "whitevinegar": {"k_id": "whitevinegar", "n": "白醋", "cat": "调味料", "w": 95.0, "f": 0.0, "c": 1.0, "p": 0.0, "k": 18.0, "na": 10.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "wine": {"k_id": "wine", "n": "料酒", "cat": "调味料", "w": 92.0, "f": 0.0, "c": 4.0, "p": 0.5, "k": 30.0, "na": 1000.0, "g": 15.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true}, "whitepepper": {"k_id": "whitepepper", "n": "白胡椒粉", "cat": "调味料", "w": 10.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 30.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackpepper": {"k_id": "blackpepper", "n": "黑胡椒粉", "cat": "调味料", "w": 9.0, "f": 3.0, "c": 60.0, "p": 10.0, "k": 310.0, "na": 20.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "cuminpowder": {"k_id": "cuminpowder", "n": "孜然粉", "cat": "调味料", "w": 8.1, "f": 22.3, "c": 44.2, "p": 17.8, "k": 375.0, "na": 168.0, "g": 2.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpowder": {"k_id": "onionpowder", "n": "葱姜蒜粉", "cat": "调味料", "w": 8.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 40.0, "g": 3.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "gingerpowder": {"k_id": "gingerpowder", "n": "生姜粉", "cat": "调味料", "w": 10.0, "f": 4.2, "c": 71.6, "p": 9.0, "k": 335.0, "na": 27.0, "g": 1.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpow": {"k_id": "onionpow", "n": "洋葱粉", "cat": "调味料", "w": 5.0, "f": 1.0, "c": 79.1, "p": 10.4, "k": 341.0, "na": 73.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlicpow": {"k_id": "garlicpow", "n": "大蒜粉", "cat": "调味料", "w": 6.0, "f": 0.7, "c": 72.7, "p": 16.6, "k": 331.0, "na": 60.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "orleansmix": {"k_id": "orleansmix", "n": "极美滋新奥尔良腌料浓香", "cat": "调味料", "w": 5.0, "f": 3.0, "c": 56.0, "p": 5.0, "k": 271.0, "na": 12000.0, "g": 20.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 45.0}, "pickledchili": {"k_id": "pickledchili", "n": "泡椒", "cat": "调味料", "w": 87.0, "f": 0.4, "c": 6.2, "p": 1.2, "k": 33.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "drychili": {"k_id": "drychili", "n": "干辣椒", "cat": "调味料", "w": 10.0, "f": 17.0, "c": 50.0, "p": 12.0, "k": 401.0, "na": 30.0, "g": 4.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sichuanpepper": {"k_id": "sichuanpepper", "n": "花椒", "cat": "调味料", "w": 10.0, "f": 9.0, "c": 64.0, "p": 7.0, "k": 365.0, "na": 35.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "shisanxiang": {"k_id": "shisanxiang", "n": "十三香", "cat": "调味料", "w": 10.0, "f": 7.2, "c": 62.5, "p": 10.3, "k": 356.0, "na": 60.0, "g": 0.5, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "heinz_ketchup0": {"k_id": "heinz_ketchup0", "n": "亨氏0脂番茄沙司", "cat": "调味料", "w": 85.0, "f": 0.0, "c": 8.0, "p": 2.0, "k": 40.0, "na": 950.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "kikkoman_sukiyaki": {"k_id": "kikkoman_sukiyaki", "n": "万字日式寿喜烧调味汁", "cat": "调味料", "w": 60.0, "f": 0.6, "c": 28.4, "p": 2.0, "k": 127.0, "na": 2600.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 24.0}, "redyeast": {"k_id": "redyeast", "n": "红曲粉", "cat": "调味料", "w": 8.0, "f": 3.0, "c": 70.0, "p": 12.0, "k": 350.0, "na": 10.0, "g": 2.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "ice": {"k_id": "ice", "n": "冰/冰水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 180.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "water": {"k_id": "water", "n": "清水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 120.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "stock": {"k_id": "stock", "n": "高汤", "cat": "液体", "w": 96.0, "f": 1.0, "c": 0.0, "p": 2.0, "k": 20.0, "na": 300.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "pickledchiliwater": {"k_id": "pickledchiliwater", "n": "泡椒水", "cat": "液体", "w": 92.0, "f": 0.0, "c": 1.5, "p": 0.2, "k": 7.0, "na": 2500.0, "g": 70.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 0.0}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "na": 0.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "rapeseedoil": {"k_id": "rapeseedoil", "n": "菜籽油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 883.0, "na": 0.0, "g": 35.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lard": {"k_id": "lard", "n": "猪油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 902.0, "na": 0.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.5, "p": 0.6, "k": 740.0, "na": 11.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sesameoil": {"k_id": "sesameoil", "n": "香油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 898.0, "na": 1.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "soda": {"k_id": "soda", "n": "小苏打", "cat": "添加剂", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 27360.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "xiaomila": {"k_id": "xiaomila", "n": "小米辣", "cat": "调味料", "w": 88.0, "f": 0.4, "c": 7.5, "p": 1.9, "k": 38.0, "na": 8.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "钱豆业内酯豆腐", "cat": "蛋豆乳", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "na": 0.0, "g": 400.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "jinshanxuecai": {"k_id": "jinshanxuecai", "n": "津山口福雪菜", "cat": "其他蔬菜", "w": 86.0, "f": 2.3, "c": 5.2, "p": 1.2, "k": 46.4, "na": 1760.0, "g": 100.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "shaojiaojiang": {"k_id": "shaojiaojiang", "n": "烧椒酱", "cat": "调味料", "w": 65.0, "f": 18.0, "c": 9.0, "p": 2.0, "k": 206.0, "na": 2800.0, "g": 2.2, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 1.5}};
+const CN_LIB_BASE: Record<string, CnIng> = {"chickenbreast": {"k_id": "chickenbreast", "n": "鸡胸肉", "cat": "肉类", "w": 74.0, "f": 2.5, "c": 0.0, "p": 22.5, "k": 112.5, "na": 45.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg": {"k_id": "chickenleg", "n": "鸡腿肉（去皮去骨）", "cat": "肉类", "w": 73.0, "f": 5.7, "c": 0.0, "p": 20.0, "k": 132.0, "na": 65.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinless_bonein": {"k_id": "chickenleg_skinless_bonein", "n": "鸡腿肉（去皮带骨）", "cat": "肉类", "w": 54.8, "f": 4.3, "c": 0.0, "p": 15.0, "k": 99.0, "na": 49.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_boneless": {"k_id": "chickenleg_skinon_boneless", "n": "鸡腿肉（带皮去骨）", "cat": "肉类", "w": 66.0, "f": 14.5, "c": 0.0, "p": 18.0, "k": 203.0, "na": 62.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_bonein": {"k_id": "chickenleg_skinon_bonein", "n": "鸡腿肉（带皮带骨）", "cat": "肉类", "w": 49.5, "f": 10.9, "c": 0.0, "p": 13.5, "k": 152.0, "na": 47.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porklean": {"k_id": "porklean", "n": "猪瘦肉", "cat": "肉类", "w": 71.0, "f": 6.2, "c": 1.0, "p": 20.3, "k": 143.0, "na": 57.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkbelly": {"k_id": "porkbelly", "n": "五花肉", "cat": "肉类", "w": 55.0, "f": 30.8, "c": 0.0, "p": 14.1, "k": 333.0, "na": 55.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "beeflean": {"k_id": "beeflean", "n": "牛瘦肉", "cat": "肉类", "w": 68.0, "f": 5.5, "c": 1.2, "p": 21.3, "k": 145.0, "na": 58.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkloin": {"k_id": "porkloin", "n": "猪通脊", "cat": "肉类", "w": 71.0, "f": 7.9, "c": 0.0, "p": 20.2, "k": 154.0, "na": 45.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkfat": {"k_id": "porkfat", "n": "猪肥膘", "cat": "肉类", "w": 12.0, "f": 88.0, "c": 0.0, "p": 2.4, "k": 800.0, "na": 20.0, "g": 150.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "meat_saozi": {"k_id": "meat_saozi", "n": "豪华肉臊子", "cat": "肉类", "w": 55.0, "f": 16.9, "c": 11.4, "p": 15.4, "k": 255.0, "na": 1200.0, "g": 90.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "fishmeat": {"k_id": "fishmeat", "n": "鱼肉(巴沙/草鱼)", "cat": "水产", "w": 78.0, "f": 4.3, "c": 0.0, "p": 17.7, "k": 110.0, "na": 60.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shrimp": {"k_id": "shrimp", "n": "虾仁", "cat": "水产", "w": 77.0, "f": 1.4, "c": 1.5, "p": 18.6, "k": 93.0, "na": 165.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "egg": {"k_id": "egg", "n": "鸡蛋", "cat": "蛋豆乳", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "eggwhite": {"k_id": "eggwhite", "n": "蛋白", "cat": "蛋豆乳", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "na": 166.0, "g": 50.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "蛋豆乳", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "蛋豆乳", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "milk40_cb": {"k_id": "milk40_cb", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 86.0, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.0, "na": 55.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true}, "tofu": {"k_id": "tofu", "n": "嫩豆腐", "cat": "蛋豆乳", "w": 89.0, "f": 4.5, "c": 2.4, "p": 4.0, "k": 66.1, "na": 7.0, "g": 300.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "tofugan": {"k_id": "tofugan", "n": "厚豆干", "cat": "蛋豆乳", "w": 67.0, "f": 7.4, "c": 8.3, "p": 15.8, "k": 163.5, "na": 126.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "carrot": {"k_id": "carrot", "n": "胡萝卜", "cat": "根茎类", "w": 88.2, "f": 0.2, "c": 8.8, "p": 1.0, "k": 39.0, "na": 69.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onion": {"k_id": "onion", "n": "洋葱", "cat": "根茎类", "w": 89.0, "f": 0.2, "c": 9.0, "p": 1.1, "k": 40.0, "na": 4.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "mushroom": {"k_id": "mushroom", "n": "香菇(鲜)", "cat": "菌菇类", "w": 92.0, "f": 0.3, "c": 5.2, "p": 2.2, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "scallion": {"k_id": "scallion", "n": "小葱", "cat": "叶菜类", "w": 90.0, "f": 0.3, "c": 6.0, "p": 1.8, "k": 30.0, "na": 10.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "ginger": {"k_id": "ginger", "n": "姜", "cat": "调味料", "w": 87.0, "f": 0.8, "c": 8.0, "p": 1.3, "k": 41.0, "na": 14.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlic": {"k_id": "garlic", "n": "蒜", "cat": "调味料", "w": 63.0, "f": 0.2, "c": 27.0, "p": 4.5, "k": 128.0, "na": 17.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "cucumber": {"k_id": "cucumber", "n": "黄瓜", "cat": "瓜茄类", "w": 95.8, "f": 0.2, "c": 2.9, "p": 0.8, "k": 15.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackfungus": {"k_id": "blackfungus", "n": "黑木耳(干)", "cat": "菌菇类", "w": 10.7, "f": 1.5, "c": 65.7, "p": 12.1, "k": 335.0, "na": 49.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "potato": {"k_id": "potato", "n": "土豆", "cat": "根茎类", "w": 81.8, "f": 0.2, "c": 15.2, "p": 2.0, "k": 69.0, "na": 6.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "greenpepper": {"k_id": "greenpepper", "n": "青椒", "cat": "瓜茄类", "w": 93.0, "f": 0.2, "c": 5.4, "p": 1.0, "k": 22.0, "na": 3.0, "g": 250.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledmustard": {"k_id": "pickledmustard", "n": "酸菜", "cat": "其他蔬菜", "w": 90.0, "f": 0.5, "c": 3.8, "p": 1.7, "k": 27.0, "na": 1800.0, "g": 400.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "enoki": {"k_id": "enoki", "n": "金针菇", "cat": "菌菇类", "w": 90.0, "f": 0.4, "c": 6.0, "p": 2.4, "k": 37.0, "na": 4.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celtuce": {"k_id": "celtuce", "n": "莴笋", "cat": "根茎类", "w": 95.5, "f": 0.1, "c": 2.8, "p": 1.0, "k": 16.0, "na": 37.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledginger": {"k_id": "pickledginger", "n": "酸姜", "cat": "其他蔬菜", "w": 88.0, "f": 0.2, "c": 6.5, "p": 1.0, "k": 32.0, "na": 1200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "tomato_provence": {"k_id": "tomato_provence", "n": "普罗旺斯番茄", "cat": "瓜茄类", "w": 94.5, "f": 0.2, "c": 3.9, "p": 0.9, "k": 21.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "driedshiitake": {"k_id": "driedshiitake", "n": "香菇(干)", "cat": "菌菇类", "w": 13.0, "f": 1.8, "c": 50.0, "p": 20.0, "k": 275.0, "na": 11.0, "g": 8.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celery": {"k_id": "celery", "n": "芹菜", "cat": "叶菜类", "w": 95.0, "f": 0.1, "c": 3.0, "p": 0.8, "k": 16.0, "na": 159.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "xingbaogu": {"k_id": "xingbaogu", "n": "杏鲍菇", "cat": "菌菇类", "w": 88.5, "f": 0.1, "c": 8.3, "p": 1.3, "k": 31.0, "na": 2.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "koumo": {"k_id": "koumo", "n": "口蘑", "cat": "菌菇类", "w": 91.2, "f": 0.2, "c": 4.5, "p": 2.9, "k": 24.0, "na": 5.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "baicai": {"k_id": "baicai", "n": "白菜", "cat": "叶菜类", "w": 95.0, "f": 0.2, "c": 3.2, "p": 1.5, "k": 18.0, "na": 58.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "bocai": {"k_id": "bocai", "n": "菠菜", "cat": "叶菜类", "w": 91.2, "f": 0.3, "c": 4.5, "p": 2.6, "k": 28.0, "na": 85.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shengcai": {"k_id": "shengcai", "n": "生菜", "cat": "叶菜类", "w": 95.7, "f": 0.3, "c": 2.0, "p": 1.3, "k": 15.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "youmaicai": {"k_id": "youmaicai", "n": "油麦菜", "cat": "叶菜类", "w": 95.0, "f": 0.4, "c": 2.1, "p": 1.4, "k": 15.0, "na": 40.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xiaobaicai": {"k_id": "xiaobaicai", "n": "小白菜", "cat": "叶菜类", "w": 94.5, "f": 0.3, "c": 2.7, "p": 1.5, "k": 17.0, "na": 74.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiucai": {"k_id": "jiucai", "n": "韭菜", "cat": "叶菜类", "w": 92.0, "f": 0.4, "c": 4.6, "p": 2.4, "k": 26.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kongxincai": {"k_id": "kongxincai", "n": "空心菜", "cat": "叶菜类", "w": 92.7, "f": 0.3, "c": 3.6, "p": 2.2, "k": 20.0, "na": 94.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "luobo": {"k_id": "luobo", "n": "萝卜", "cat": "根茎类", "w": 93.0, "f": 0.1, "c": 4.5, "p": 0.9, "k": 21.0, "na": 62.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lianou": {"k_id": "lianou", "n": "莲藕", "cat": "根茎类", "w": 77.9, "f": 0.2, "c": 16.4, "p": 1.9, "k": 73.0, "na": 44.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shanyao": {"k_id": "shanyao", "n": "山药", "cat": "根茎类", "w": 84.8, "f": 0.2, "c": 12.4, "p": 1.9, "k": 57.0, "na": 18.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lipuyutou": {"k_id": "lipuyutou", "n": "去皮荔浦芋头", "cat": "根茎类", "w": 79.0, "f": 0.2, "c": 18.5, "p": 2.2, "k": 82.0, "na": 25.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xihongshi": {"k_id": "xihongshi", "n": "西红柿", "cat": "瓜茄类", "w": 94.4, "f": 0.2, "c": 3.9, "p": 0.9, "k": 20.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "qiezi": {"k_id": "qiezi", "n": "茄子", "cat": "瓜茄类", "w": 93.4, "f": 0.2, "c": 4.9, "p": 1.1, "k": 23.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "donggua": {"k_id": "donggua", "n": "冬瓜", "cat": "瓜茄类", "w": 96.6, "f": 0.2, "c": 2.6, "p": 0.4, "k": 12.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "nangua": {"k_id": "nangua", "n": "南瓜", "cat": "瓜茄类", "w": 93.5, "f": 0.1, "c": 5.3, "p": 0.7, "k": 23.0, "na": 1.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sigua": {"k_id": "sigua", "n": "丝瓜", "cat": "瓜茄类", "w": 94.3, "f": 0.2, "c": 4.2, "p": 1.0, "k": 20.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kugua": {"k_id": "kugua", "n": "苦瓜", "cat": "瓜茄类", "w": 93.4, "f": 0.1, "c": 4.9, "p": 1.0, "k": 22.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "doujiao": {"k_id": "doujiao", "n": "豆角", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.7, "p": 2.4, "k": 34.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sijidou": {"k_id": "sijidou", "n": "四季豆", "cat": "豆类", "w": 90.3, "f": 0.4, "c": 5.7, "p": 2.0, "k": 30.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "wandou": {"k_id": "wandou", "n": "豌豆", "cat": "豆类", "w": 72.0, "f": 0.3, "c": 21.2, "p": 7.4, "k": 111.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "maodou": {"k_id": "maodou", "n": "毛豆", "cat": "豆类", "w": 67.5, "f": 5.0, "c": 10.5, "p": 13.1, "k": 131.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "helandou": {"k_id": "helandou", "n": "荷兰豆", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.9, "p": 2.5, "k": 30.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiangdou": {"k_id": "jiangdou", "n": "豇豆", "cat": "豆类", "w": 89.2, "f": 0.2, "c": 6.7, "p": 2.5, "k": 34.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "pinggu": {"k_id": "pinggu", "n": "平菇", "cat": "菌菇类", "w": 93.1, "f": 0.3, "c": 4.6, "p": 1.9, "k": 24.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "muer_wet": {"k_id": "muer_wet", "n": "木耳(鲜/泡发)", "cat": "菌菇类", "w": 89.5, "f": 0.2, "c": 6.0, "p": 1.5, "k": 27.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilanhua": {"k_id": "xilanhua", "n": "西兰花", "cat": "花菜类", "w": 89.3, "f": 0.6, "c": 4.3, "p": 4.1, "k": 36.0, "na": 19.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "huayecai": {"k_id": "huayecai", "n": "花椰菜", "cat": "花菜类", "w": 92.1, "f": 0.2, "c": 4.6, "p": 2.1, "k": 26.0, "na": 32.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jielan": {"k_id": "jielan", "n": "芥蓝", "cat": "花菜类", "w": 91.8, "f": 0.4, "c": 3.6, "p": 2.8, "k": 25.0, "na": 50.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilantai": {"k_id": "xilantai", "n": "西兰苔", "cat": "花菜类", "w": 89.0, "f": 0.4, "c": 5.5, "p": 3.0, "k": 33.0, "na": 20.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "apple": {"k_id": "apple", "n": "苹果", "cat": "水果", "w": 85.6, "f": 0.2, "c": 13.8, "p": 0.3, "k": 52.0, "na": 1.0, "g": 200.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "cornstarch": {"k_id": "cornstarch", "n": "玉米淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 85.0, "p": 0.3, "k": 345.0, "na": 2.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "potatostarch": {"k_id": "potatostarch", "n": "土豆淀粉", "cat": "粉与淀粉", "w": 18.0, "f": 0.1, "c": 80.0, "p": 0.4, "k": 327.0, "na": 6.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "tapioca": {"k_id": "tapioca", "n": "木薯淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 87.0, "p": 0.1, "k": 350.0, "na": 1.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wheatflour": {"k_id": "wheatflour", "n": "中筋面粉", "cat": "粉与淀粉", "w": 12.0, "f": 1.5, "c": 73.0, "p": 10.5, "k": 350.0, "na": 2.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "riceflour": {"k_id": "riceflour", "n": "糯米粉", "cat": "粉与淀粉", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "na": 1.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "qiaotou_steammix": {"k_id": "qiaotou_steammix", "n": "桥头粉蒸肉调料", "cat": "粉与淀粉", "w": 15.0, "f": 7.1, "c": 65.6, "p": 6.9, "k": 357.0, "na": 2088.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "breadcrumb": {"k_id": "breadcrumb", "n": "面包糠", "cat": "粉与淀粉", "w": 5.0, "f": 5.0, "c": 75.0, "p": 12.0, "k": 395.0, "na": 500.0, "g": 30.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "purplepotato": {"k_id": "purplepotato", "n": "紫薯粉", "cat": "粉与淀粉", "w": 6.5, "f": 0.7, "c": 82.0, "p": 4.5, "k": 353.0, "na": 30.0, "g": 30.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "multigrainrice": {"k_id": "multigrainrice", "n": "杂粮饭", "cat": "主食", "w": 54.0, "f": 1.6, "c": 40.0, "p": 4.2, "k": 191.2, "na": 5.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "sams_oats": {"k_id": "sams_oats", "n": "山姆高纤快熟燕麦片", "cat": "主食", "w": 9.0, "f": 13.6, "c": 54.7, "p": 12.2, "k": 390.0, "na": 10.0, "g": 100.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wuchangrice_cb": {"k_id": "wuchangrice_cb", "n": "重百优选五常大米", "cat": "主食", "w": 13.5, "f": 0.9, "c": 78.3, "p": 6.1, "k": 351.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "blackrice_zyc": {"k_id": "blackrice_zyc", "n": "邹有才东北黑米", "cat": "主食", "w": 12.0, "f": 2.9, "c": 75.6, "p": 7.7, "k": 364.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "oatrice_ne": {"k_id": "oatrice_ne", "n": "东北燕麦米", "cat": "主食", "w": 11.5, "f": 7.8, "c": 65.9, "p": 12.0, "k": 385.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "salt": {"k_id": "salt", "n": "食盐", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "stage": "粉料", "main": false, "salt": true, "sugar": false, "liq": false}, "sugar": {"k_id": "sugar", "n": "白砂糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 100.0}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "调味料", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 80.0}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 3.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "msg": {"k_id": "msg", "n": "味精", "cat": "调味料", "w": 0.5, "f": 0.0, "c": 25.0, "p": 40.0, "k": 150.0, "na": 8160.0, "g": 12.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "chickenbouillon": {"k_id": "chickenbouillon", "n": "鸡精", "cat": "调味料", "w": 3.0, "f": 1.2, "c": 45.0, "p": 10.0, "k": 230.0, "na": 20000.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 5.0}, "lightsoy": {"k_id": "lightsoy", "n": "李锦记味极鲜生抽", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 6.0, "p": 10.0, "k": 64.0, "na": 7510.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 4.5}, "darksoy": {"k_id": "darksoy", "n": "味达美冰糖老抽", "cat": "调味料", "w": 52.0, "f": 0.0, "c": 28.7, "p": 9.3, "k": 152.0, "na": 6667.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 25.0}, "oyster": {"k_id": "oyster", "n": "海天上等蚝油", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 15.3, "p": 3.3, "k": 74.4, "na": 4280.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 11.0}, "pixiandouban": {"k_id": "pixiandouban", "n": "丹丹郫县豆瓣酱", "cat": "调味料", "w": 55.0, "f": 1.3, "c": 16.9, "p": 7.4, "k": 109.0, "na": 6200.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 2.0}, "whitevinegar": {"k_id": "whitevinegar", "n": "白醋", "cat": "调味料", "w": 95.0, "f": 0.0, "c": 1.0, "p": 0.0, "k": 18.0, "na": 10.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "wine": {"k_id": "wine", "n": "料酒", "cat": "调味料", "w": 92.0, "f": 0.0, "c": 4.0, "p": 0.5, "k": 30.0, "na": 1000.0, "g": 15.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true}, "whitepepper": {"k_id": "whitepepper", "n": "白胡椒粉", "cat": "调味料", "w": 10.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 30.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackpepper": {"k_id": "blackpepper", "n": "黑胡椒粉", "cat": "调味料", "w": 9.0, "f": 3.0, "c": 60.0, "p": 10.0, "k": 310.0, "na": 20.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "cuminpowder": {"k_id": "cuminpowder", "n": "孜然粉", "cat": "调味料", "w": 8.1, "f": 22.3, "c": 44.2, "p": 17.8, "k": 375.0, "na": 168.0, "g": 2.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpowder": {"k_id": "onionpowder", "n": "葱姜蒜粉", "cat": "调味料", "w": 8.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 40.0, "g": 3.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "gingerpowder": {"k_id": "gingerpowder", "n": "生姜粉", "cat": "调味料", "w": 10.0, "f": 4.2, "c": 71.6, "p": 9.0, "k": 335.0, "na": 27.0, "g": 1.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpow": {"k_id": "onionpow", "n": "洋葱粉", "cat": "调味料", "w": 5.0, "f": 1.0, "c": 79.1, "p": 10.4, "k": 341.0, "na": 73.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlicpow": {"k_id": "garlicpow", "n": "大蒜粉", "cat": "调味料", "w": 6.0, "f": 0.7, "c": 72.7, "p": 16.6, "k": 331.0, "na": 60.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "orleansmix": {"k_id": "orleansmix", "n": "极美滋新奥尔良腌料浓香", "cat": "调味料", "w": 5.0, "f": 3.0, "c": 56.0, "p": 5.0, "k": 271.0, "na": 12000.0, "g": 20.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 45.0}, "pickledchili": {"k_id": "pickledchili", "n": "泡椒", "cat": "调味料", "w": 87.0, "f": 0.4, "c": 6.2, "p": 1.2, "k": 33.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "drychili": {"k_id": "drychili", "n": "干辣椒", "cat": "调味料", "w": 10.0, "f": 17.0, "c": 50.0, "p": 12.0, "k": 401.0, "na": 30.0, "g": 4.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sichuanpepper": {"k_id": "sichuanpepper", "n": "花椒", "cat": "调味料", "w": 10.0, "f": 9.0, "c": 64.0, "p": 7.0, "k": 365.0, "na": 35.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "shisanxiang": {"k_id": "shisanxiang", "n": "十三香", "cat": "调味料", "w": 10.0, "f": 7.2, "c": 62.5, "p": 10.3, "k": 356.0, "na": 60.0, "g": 0.5, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "heinz_ketchup0": {"k_id": "heinz_ketchup0", "n": "亨氏0脂番茄沙司", "cat": "调味料", "w": 85.0, "f": 0.0, "c": 8.0, "p": 2.0, "k": 40.0, "na": 950.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "kikkoman_sukiyaki": {"k_id": "kikkoman_sukiyaki", "n": "万字日式寿喜烧调味汁", "cat": "调味料", "w": 60.0, "f": 0.6, "c": 28.4, "p": 2.0, "k": 127.0, "na": 2600.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 24.0}, "redyeast": {"k_id": "redyeast", "n": "红曲粉", "cat": "调味料", "w": 8.0, "f": 3.0, "c": 70.0, "p": 12.0, "k": 350.0, "na": 10.0, "g": 2.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "ice": {"k_id": "ice", "n": "冰/冰水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 180.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "water": {"k_id": "water", "n": "清水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 120.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "stock": {"k_id": "stock", "n": "高汤", "cat": "液体", "w": 96.0, "f": 1.0, "c": 0.0, "p": 2.0, "k": 20.0, "na": 300.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "pickledchiliwater": {"k_id": "pickledchiliwater", "n": "泡椒水", "cat": "液体", "w": 92.0, "f": 0.0, "c": 1.5, "p": 0.2, "k": 7.0, "na": 2500.0, "g": 70.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 0.0}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "na": 0.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "rapeseedoil": {"k_id": "rapeseedoil", "n": "菜籽油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 883.0, "na": 0.0, "g": 35.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lard": {"k_id": "lard", "n": "猪油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 902.0, "na": 0.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.5, "p": 0.6, "k": 740.0, "na": 11.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sesameoil": {"k_id": "sesameoil", "n": "香油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 898.0, "na": 1.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "soda": {"k_id": "soda", "n": "小苏打", "cat": "添加剂", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 27360.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "xiaomila": {"k_id": "xiaomila", "n": "小米辣", "cat": "调味料", "w": 88.0, "f": 0.4, "c": 7.5, "p": 1.9, "k": 38.0, "na": 8.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "钱豆业内酯豆腐", "cat": "蛋豆乳", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "na": 0.0, "g": 400.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "jinshanxuecai": {"k_id": "jinshanxuecai", "n": "津山口福雪菜", "cat": "其他蔬菜", "w": 86.0, "f": 2.3, "c": 5.2, "p": 1.2, "k": 46.4, "na": 1760.0, "g": 100.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "shaojiaojiang": {"k_id": "shaojiaojiang", "n": "烧椒酱", "cat": "调味料", "w": 65.0, "f": 18.0, "c": 9.0, "p": 2.0, "k": 206.0, "na": 2800.0, "g": 2.2, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 1.5}};
 const CN_CAT_ORDER: string[] = ["肉类", "水产", "蛋豆乳", "叶菜类", "根茎类", "瓜茄类", "豆类", "菌菇类", "花菜类", "其他蔬菜", "水果", "粉与淀粉", "主食", "调味料", "液体", "油脂", "添加剂"];
 
 // 「成品熟重」作为虚拟材料注入配方选料（key = dish:<id>，营养按每 100g 熟重）
@@ -753,7 +760,7 @@ const getCnIngYield = (ing: CnIng): number => {
   if (CN_CAT_YIELD[ing.cat] !== undefined) return CN_CAT_YIELD[ing.cat];
   return 0.85;
 };
-const CN_PRESETS: CnRecipe[] = [{"id":"qingchao_xilantai","createdAt":1798349057667,"name":"清炒西兰苔","tag":"少油 · 清淡 · 快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 西兰苔 + 3g 油 + 2g 盐 + 5g 生抽；未填实测熟重时按「花菜类」出成率 84% 估算熟重约 261.5g。","tips":["西兰苔焯水 <b>30 秒</b> 再大火快炒，脆嫩不发黄","生抽 5g 与盐 2g 同用，盐量约 <b>1.03%</b>（按主料 300g），添加糖仅 0.23g"],"items":[{"key":"xilantai","g":300,"stage":"主料"},{"key":"oil","g":3,"stage":"油"},{"key":"salt","g":2,"stage":"调料"},{"key":"lightsoy","g":5,"stage":"调料"}],"steps":[{"time":"2 分钟","title":"处理焯水","desc":"西兰苔洗净切段，水开后焯 <b>30 秒</b> 捞出沥干（焯水用盐不计入配方）。"},{"time":"1 分钟","title":"快炒调味","desc":"热锅下 <b>3g 油</b>，大火下西兰苔快炒，淋 <b>5g 生抽</b>、撒 <b>2g 盐</b> 翻匀出锅。"}]},{"id":"chickenball","name":"鸡胸肉丸","tag":"无肥肉 · 全蛋乳化 · 水煮Q弹","seasonName":"丸滑类","cookedW":1185,"splits":3,"note":"","tips":["小苏打是嫩化核心：调 pH 让肉吸水，<b>不能省</b>","全程低温，肉糜控制在 <b>10℃ 以下</b>，打浆用冰不用水","水煮全程不沸腾，大火沸煮会煮散、口感发老","过冰水不能省，骤冷让表面收缩锁水","淀粉 4% 不建议再减，它是 Q 弹骨架","肉量大时分两批打（每批 ≤1000g），防绞肉机过热"],"items":[{"key":"chickenbreast","g":1000,"stage":"主料"},{"key":"salt","g":8,"stage":"粉料"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"allulose","g":10,"stage":"腌制"},{"key":"cornstarch","g":40,"stage":"粉料"},{"key":"whitepepper","g":2,"stage":"粉料"},{"key":"soda","g":6,"stage":"粉料"},{"key":"msg","g":12,"stage":"粉料"},{"key":"onionpowder","g":3,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":180,"stage":"打水"}],"steps":[{"time":"提前冷冻 30 分钟","title":"切肉冷冻","desc":"鸡胸肉切薄片平铺，冷冻至<b>表面刚硬、内部微冻</b>。"},{"time":"高速打 · 数 123 为一次","title":"第一次打浆","desc":"<b>冷冻肉片 + 全部调味粉料</b>入绞肉机，高速打至初步成糜。"},{"time":"打 10 次","title":"加全蛋液","desc":"倒入打散蛋液，高速打 <b>10 次</b>，蛋黄卵磷脂帮助乳化。"},{"time":"每次打 15 次 × 3 次","title":"分次加冰","desc":"<b>分 3 次</b>加冰，每次 1/3、每次高速打 15 次；一次性倒入会油水分离。"},{"time":"5 秒 × 8 次","title":"收尾打浆","desc":"整理缸壁，高速 <b>5 秒一次共 8 次</b>，至肉糜粘稠发白有弹性。"},{"time":"10~12 分钟","title":"水煮丸子","desc":"水烧到密集气泡（80~85℃）关火下丸子，<b>全程不沸腾</b>，煮 10~12 分钟至浮起。"},{"time":"1~2 分钟","title":"过冰水定型","desc":"捞出立即冰水浸 <b>1~2 分钟</b>，骤冷锁水更脆弹。"}]},{"id":"lunchmeat","name":"午餐肉","tag":"无肥肉 · 蒸制 · 冷藏定型","seasonName":"午餐肉灌肠","cookedW":1277,"splits":4,"note":"","tips":["打肉全程低温，升温明显时冷冻 10 分钟再打","冰水必须分次加，一次倒入会油水分离","无肥肉成品偏紧实弹牙、水润不柴","觉得偏紧可增加补偿冰水 10~20g","肉量少可缩短蒸制，以中心熟透为准","红曲粉只上色，按需可减半"],"items":[{"key":"porklean","g":1000,"stage":"主料"},{"key":"salt","g":3.3,"stage":"腌制"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"potatostarch","g":10,"stage":"腌制"},{"key":"redyeast","g":1.6,"stage":"腌制"},{"key":"water","g":40,"stage":"腌制"},{"key":"salt","g":8.4,"stage":"粉料"},{"key":"sugar","g":10,"stage":"粉料"},{"key":"potatostarch","g":50,"stage":"粉料"},{"key":"redyeast","g":0.4,"stage":"粉料"},{"key":"msg","g":6,"stage":"粉料"},{"key":"chickenbouillon","g":6,"stage":"粉料"},{"key":"whitepepper","g":1,"stage":"粉料"},{"key":"blackpepper","g":2,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":160,"stage":"打水"}],"steps":[{"time":"冷冻 1 小时","title":"切肉腌制","desc":"取 <b>30%</b> 瘦肉切薄片刀背拍散，加腌制料抓匀；其余切小块入冷冻 1 小时。"},{"time":"5 分钟","title":"混合粉料","desc":"盐、糖、淀粉、红曲粉、味精、鸡精、黑白胡椒混合均匀。"},{"time":"8~10 分钟","title":"打肉起胶","desc":"肉块 + 粉料 + 全蛋液高速打 5 下；<b>分 3~4 次加冰水</b>，每次打 10~12 下；打至发白起胶；最后放腌制肉片打 3 下保留颗粒。"},{"time":"蒸 40 分钟 + 焖 15 分钟","title":"装模蒸制","desc":"模具喷油，肉馅单向搅拌排气，<b>分层铺入压紧</b>；盖锡纸，上汽后最小火蒸 40 分钟，关火焖 15 分钟。"},{"time":"冷藏 4 小时以上","title":"冷却定型","desc":"完全冷却脱模，冷藏 <b>4 小时以上</b>再切片，紧实不散。"}]},{"id":"cucumberpork","name":"黄瓜木耳炒肉35g油生重","tag":"炒菜 · 家常快炒 · 约 1292 kcal（生料）","seasonName":"炒菜","cookedW":0,"splits":1,"note":"截图参考口径：生料投入总热量约 1292 kcal（碳水 47g / 蛋白 116g / 脂肪 73g）。黑木耳按干重 20g 计，提前泡发后沥干再炒；出锅称重后可在「热量」页填入实测熟重，自动核算每 100g 熟重热量与碳蛋脂。","tips":["黑木耳按<b>干重 20g</b> 入账，泡发后重量会增加约 6~8 倍，不影响热量计算","老抽 25g 与蚝油 5g 已含不少钠，咸度已按非小苏打钠折算盐当量显示","控制油脂时可按需减少菜籽油克数，整批热量与脂肪供能比会实时下降","出锅冷却称一次<b>实测熟重</b>填入输入框，每 100g 熟重碳蛋脂即准确"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"cucumber","g":620,"stage":"主料"},{"key":"blackfungus","g":20,"stage":"主料"},{"key":"cornstarch","g":10,"stage":"腌料"},{"key":"oyster","g":5,"stage":"腌料"},{"key":"darksoy","g":25,"stage":"腌料"},{"key":"rapeseedoil","g":35,"stage":"油"}],"steps":[{"time":"提前泡发","title":"泡发木耳","desc":"干黑木耳 <b>20g</b> 提前泡发洗净、去根撕小朵，沥干水分备用。"},{"time":"10 分钟","title":"切配腌肉","desc":"猪通脊切片，加<b>生粉 10g、海天蚝油 5g、老抽 25g</b> 抓匀腌制 10 分钟；黄瓜切片。"},{"time":"中大火 2~3 分钟","title":"滑炒肉片","desc":"热锅下部分菜籽油（共 <b>35g</b>），滑炒肉片至变色断生后盛出备用。"},{"time":"大火 2~3 分钟","title":"合炒出锅","desc":"余油下木耳、黄瓜大火快炒断生，倒回肉片翻匀收汁即可；出锅后可称量实测熟重填入「热量」页。"}]},{"id":"steamedchicken","name":"粉蒸鸡胸肉土豆（桥头调料）","tag":"蒸菜 · 高蛋白低脂 · 桥头粉蒸肉调料实测营养表","seasonName":"蒸菜","cookedW":0,"splits":1,"note":"按包装实拍营养表录入「桥头粉蒸肉调料」（每100g：1495kJ≈357kcal / 蛋白6.9g / 脂肪7.1g / 碳水65.6g / 钠2088mg）。原帖按普通蒸肉米粉整份约512kcal；改用桥头调料50g后整份约570kcal，且调料本身已含较足钠（约1044mg），生抽老抽蚝油按原方即可不用再额外加盐。小苏打腌后已洗净沥干，不计入最终食盐摄入。","tips":["小苏打腌后已清水洗净，仅起嫩化作用，配方清单不将其钠计入","桥头粉蒸肉调料 50g 已含钠 <b>1044mg</b>，叠加生抽/老抽/蚝油后咸度足够，无需额外放盐","原图普通蒸肉米粉 50g 计 126kcal（整份约 512kcal）；桥头调料 50g 为 178.5kcal，热量略高约 52kcal","葱姜少许、葱花点缀热量极低，未单独入账；如加较多可从搜索栏补充"],"items":[{"key":"chickenbreast","g":200,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌制"},{"key":"darksoy","g":3,"stage":"腌制"},{"key":"oyster","g":5,"stage":"腌制"},{"key":"blackpepper","g":1,"stage":"腌制"},{"key":"qiaotou_steammix","g":50,"stage":"粉料"},{"key":"potato","g":200,"stage":"后加"}],"steps":[{"time":"腌 15 分钟","title":"小苏打腌肉洗净","desc":"鸡胸肉 <b>200g</b> 切片，加适量小苏打抓匀腌 15 分钟，再用清水洗净、<b>沥干水分</b>。"},{"time":"抓匀入味","title":"调味去腥","desc":"加少许葱姜去腥，依次放入<b>生抽 8g、老抽 3g、蚝油 5g、黑胡椒粉 适量</b>，抓匀入味。"},{"time":"均匀裹粉","title":"裹蒸肉米粉","desc":"倒入<b>桥头粉蒸肉调料 50g</b>，抓拌均匀，让每片肉都裹上米粉。"},{"time":"铺盘","title":"土豆铺底","desc":"土豆 <b>200g</b>（约 1 个）切片铺在盘底，再将裹好粉的鸡胸肉均匀铺在上面。"},{"time":"水开蒸 20 分钟","title":"中大火蒸制","desc":"水开后中大火蒸 <b>20 分钟</b>至鸡肉和土豆熟透。"},{"time":"出锅","title":"撒葱花","desc":"出锅撒少许葱花点缀即可；冷却后称重可填入「热量」页实测熟重。"}]},{"id":"yuxiangchicken","name":"鱼香肉丝","tag":"炒菜 · 仅 3g 油 · 鱼香碗汁 · 含木耳 · 低脂高蛋白","seasonName":"炒菜","cookedW":0,"splits":1,"note":"已计入植物油 3g。黑木耳按干重 15g 计，提前泡发切丝后入锅。代糖暂按阿洛酮糖 5g 计；若使用 0kcal 赤藓糖醇可在参数页替换。已按丹丹郫县豆瓣酱营养表（碳16.9/蛋7.4/脂1.3，约109 kcal/100g）录入，钠可按瓶身微调。","tips":["下碗汁前务必<b>重新搅匀</b>，避免玉米淀粉沉底结块","小苏打 <b>1.5g</b> 嫩化鸡胸肉，若偏重碱味可先用清水抓洗后再调味","郫县豆瓣酱 20g 含钠约 <b>1240mg</b>，叠加两份生抽/老抽后整体偏咸口，无需另加盐","已计入 <b>植物油 3g</b>（约 27 kcal），如额外补油请在配方页调整克重"],"items":[{"key":"chickenbreast","g":375,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"blackfungus","g":15,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"darksoy","g":2,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"pixiandouban","g":20,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":70,"stage":"碗汁"},{"key":"whitevinegar","g":10,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 15 分钟","title":"鸡胸肉腌制","desc":"鸡胸肉 <b>375g（7两）</b> 切丝，加<b>生抽 8g、老抽 2g、黑胡椒粉 0.5g、玉米淀粉 5g、小苏打 1.5g</b> 抓匀腌 15 分钟。"},{"time":"提前备好","title":"调鱼香碗汁","desc":"碗中加入<b>生抽 8g、老抽 4g、代糖 5g、郫县豆瓣酱 20g、玉米淀粉 5g、清水 70g、白醋 10g</b>，搅匀备用。"},{"time":"泡发切丝","title":"处理配菜","desc":"胡萝卜 <b>500g（1斤）</b>、青椒 <b>250g（半斤）</b> 切丝；干黑木耳 <b>15g</b> 提前泡发洗净切丝。"},{"time":"中大火炒熟","title":"合炒勾芡","desc":"热锅放<b>植物油 3g</b> 先滑熟鸡丝，再下胡萝卜与木耳翻炒断生，放青椒与搅匀的碗汁大火翻炒收汁至芡亮挂匀即可。"}]},{"id":"shuihuajipian","name":"水滑鸡片","tag":"汤羹类 · 极低脂高蛋白 · 仅 3g 油 · 清爽脆嫩","seasonName":"汤羹类","cookedW":0,"splits":1,"note":"高蛋白极低脂家常快手菜，仅用 3g 油。胡萝卜、青椒、黄瓜共 1000g 蔬菜配 300g 鸡胸肉；小苏打 1g 嫩化鸡片，出锅称重后可在「热量」页填入实测熟重自动核算每 100g 熟重热量与碳蛋脂。","tips":["油仅 <b>3g</b>，建议用不粘锅配合少许热水“水煎/水滑”防粘","小苏打 <b>1g</b> 嫩化效果明显，腌制时间不宜过长（10~15 分钟即可）","整体盐仅 1g + 生抽 8g（约 937mg 钠），偏清淡；重口可按需补盐或生抽","出锅冷却称一次<b>实测熟重</b>填入「热量」页，即可获得准确每 100g 熟重碳蛋脂"],"items":[{"key":"chickenbreast","g":300,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"cucumber","g":250,"stage":"主料"},{"key":"salt","g":1,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"gingerpowder","g":1,"stage":"腌料"},{"key":"soda","g":1,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡片调碗汁腌制","desc":"鸡胸肉 <b>300g</b> 切薄片，拌入碗汁料（<b>白胡椒粉 1g、生姜粉 1g、小苏打 1g、生抽 8g、玉米淀粉 8g</b>）与<b>盐 1g</b> 抓匀上浆。"},{"time":"切配焯水/炒软","title":"处理蔬菜","desc":"胡萝卜 <b>500g</b>、青椒 <b>250g</b>、黄瓜 <b>250g</b> 切片；锅内刷 <b>油 3g</b>（或加水焯烫）先将胡萝卜炒/烫至断生。"},{"time":"中火 1~2 分钟","title":"水滑鸡片","desc":"另起水锅微沸转小火，滑入腌好的鸡片定型变白后捞出（或同锅少油滑熟）。"},{"time":"大火 1 分钟","title":"合炒出锅","desc":"下青椒、黄瓜与滑好的鸡片大火快炒匀即可出锅。"}]},{"id":"shuinenjipai","name":"水嫩鸡排","tag":"煎炸类 · 高蛋白 · 小苏打+打水嫩化 · 煎/烤/空气炸通用","seasonName":"煎炸类","cookedW":0,"splits":3,"note":"1200g 鸡胸肉配 250g 清水（打水率约 20.8%）、7g 小苏打（约 5.8‰）和 90g 玉米淀粉（约 7.5%）锁水，成品鲜嫩多汁。极美滋新奥尔良腌料浓香本身含盐较高，建议长按食材库中对应材料按包装营养表微调；已计入 12g 植物油。","tips":["打水率 <b>20.8%</b>，清水建议分 2~3 次加入抓打至发粘，一次倒入难吸收","小苏打 <b>7g</b>（约 5.8‰），处于嫩化常规区间，嫩感明显","极美滋新奥尔良腌料浓香 20g 已带较多隐形钠（参考 3000mg），搭配盐 3g、味精 5g 后咸度充足","已计入 <b>植物油 12g</b>（约 108 kcal），如另刷油请再补录克重"],"items":[{"key":"chickenbreast","g":1200,"stage":"主料"},{"key":"soda","g":7,"stage":"粉料"},{"key":"onionpow","g":2,"stage":"粉料"},{"key":"garlicpow","g":2,"stage":"粉料"},{"key":"whitepepper","g":0.5,"stage":"粉料"},{"key":"msg","g":5,"stage":"粉料"},{"key":"salt","g":3,"stage":"粉料"},{"key":"orleansmix","g":20,"stage":"粉料"},{"key":"cornstarch","g":90,"stage":"粉料"},{"key":"water","g":250,"stage":"打水"},{"key":"oil","g":12,"stage":"后加"}],"steps":[{"time":"预处理","title":"切厚片/拍松","desc":"鸡胸肉 <b>1200g</b> 横片成厚度均匀的鸡排，刀背轻拍松散筋膜。"},{"time":"分次抓打","title":"打水嫩化","desc":"先将<b>小苏打 7g、盐 3g、味精 5g、白胡椒粉 0.5g、洋葱粉 2g、大蒜粉 2g、极美滋新奥尔良腌料浓香 20g</b> 与<b>清水 250g</b> 分 2~3 次抓打至鸡肉完全吸收水分。"},{"time":"锁水冷藏","title":"挂浆静置","desc":"加入<b>玉米淀粉 90g</b> 抓匀锁水，再拌入<b>植物油 12g</b> 封油，冷藏腌制 1~4 小时（过夜更入味）。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"按需煎熟、空气炸锅 180℃ 约 12~15 分钟或烤箱烤至中心熟透（≥75℃）；冷却称重可填入「热量」页实测熟重。"}]},{"id":"suancaiyu","name":"酸菜鱼","tag":"汤羹 · 低脂高蛋白 · 仅 3g 油 · 酸辣开胃","seasonName":"汤羹","cookedW":0,"splits":2,"note":"以 500g 巴沙鱼柳配 400g 酸菜、200g 金针菇、200g 莴笋，仅用 3g 食用油。酸味与咸鲜主要来自酸菜、酸姜、泡椒、泡椒水（70g）与白醋（50g）；干辣椒 4 个按约 4g 计。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["干辣椒 <b>4 个</b>按常规约 <b>4g</b> 计入；花椒与干辣椒若只炝味不吃，实际摄入热量与脂肪会略低","酸菜、酸姜、泡椒与泡椒水自带较多钠，出锅前先尝咸度再决定是否另补盐","仅用 <b>3g 食用油</b>，建议用不粘锅炒香配料，避免糊底","汤汁总量较大（含 700g 水），若不喝汤，实际摄入的钠与热量会明显低于整锅数值"],"items":[{"key":"fishmeat","g":500,"stage":"主料"},{"key":"pickledmustard","g":400,"stage":"主料"},{"key":"enoki","g":200,"stage":"主料"},{"key":"celtuce","g":200,"stage":"主料"},{"key":"salt","g":2.5,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"eggwhite","g":27,"stage":"腌料"},{"key":"cornstarch","g":20,"stage":"腌料"},{"key":"pickledginger","g":50,"stage":"调料"},{"key":"pickledchili","g":50,"stage":"调料"},{"key":"ginger","g":20,"stage":"调料"},{"key":"garlic","g":20,"stage":"调料"},{"key":"drychili","g":4,"stage":"调料"},{"key":"sichuanpepper","g":10,"stage":"调料"},{"key":"whitevinegar","g":50,"stage":"调料"},{"key":"pickledchiliwater","g":70,"stage":"调料"},{"key":"water","g":700,"stage":"调料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鱼片上浆腌制","desc":"巴沙鱼柳 <b>500g</b>（两片）斜刀片成薄片，加入<b>食盐 2.5g、白胡椒粉 1g、蛋白 27g（约 1 个）</b>抓匀至发粘，再加<b>玉米淀粉 20g</b> 锁水腌制。"},{"time":"炒香底料","title":"煸炒酸菜与料头","desc":"锅内放<b>植物油 3g</b>（可搭配少许热水防粘），小火炒香<b>姜 20g、大蒜 20g、酸姜 50g、泡椒 50g、花椒 10g、干辣椒 4 个（≈4g）</b>，再下<b>酸菜 400g</b> 炒出酸香。"},{"time":"煮 3~5 分钟","title":"熬汤烫配菜","desc":"倒入<b>清水 700g、泡椒水 70g</b> 大火煮沸，先下<b>莴笋 200g</b> 与<b>金针菇 200g</b> 煮熟捞出垫碗底。"},{"time":"小火滑熟","title":"下鱼片与白醋","desc":"转小火滑入腌好的鱼片定型，煮约 1~2 分钟至变白断生，淋入<b>白醋 50g</b> 增酸提香，连汤带鱼倒入碗中即可。"}]},{"id":"orleanschicken","name":"奥尔良鸡胸肉","tag":"高蛋白低脂 · 仅 3ml 油 · 煎/烤/空气炸快手","seasonName":"其他","cookedW":0,"splits":1,"note":"360g 鸡胸肉配极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g 与 3ml 豆油（按植物油 3g 计）。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["截图原配料为 <b>豆油 3.0 毫升</b>，此处按植物油 <b>3g</b> 计入（实际约 2.8g，热量差不到 2 kcal）","<b>极美滋新奥尔良腌料浓香 15g</b> 已含较多钠，无需另加食盐","大蒜粉 <b>6g</b> 香气较浓，偏清淡可酌情减至 2~3g"],"items":[{"key":"chickenbreast","g":360,"stage":"主料"},{"key":"orleansmix","g":15,"stage":"腌料"},{"key":"garlicpow","g":6,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"shisanxiang","g":0.5,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"预处理","title":"切块或片薄","desc":"鸡胸肉 <b>360g</b> 切块或片成厚度均匀的薄片，便于快速入味与受热均匀。"},{"time":"腌 20~30 分钟","title":"干粉腌制封油","desc":"加入<b>极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g</b> 抓匀，最后淋入<b>植物油（豆油）3g</b> 拌匀封油腌制。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"不粘锅小火煎熟，或空气炸锅 180℃ 约 10~12 分钟至表面微焦、中心熟透即可。"}]},{"id":"tomatoscramble","name":"番茄炒蛋","tag":"炒菜 · 少油低卡 · 阿洛酮糖控糖 · 酸甜家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 番茄配 110g 鸡蛋、仅 3g 油，并用阿洛酮糖 5g 替代白糖控糖增鲜；出锅称重后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["用<b>阿洛酮糖 5g</b> 替代传统白糖，大幅减少游离糖与热量","<b>亨氏0脂番茄沙司 10g</b> 为常规参考参数，不同款糖/钠差异较大，长按食材库卡片可按瓶身微调","整份盐 3g + 生抽 5g 偏咸口（约 1500mg 钠），清淡饮食可将盐减至 1.5~2g"],"items":[{"key":"egg","g":110,"stage":"主料"},{"key":"tomato_provence","g":300,"stage":"后加"},{"key":"heinz_ketchup0","g":10,"stage":"后加"},{"key":"salt","g":3,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"后加"},{"key":"scallion","g":10,"stage":"后加"},{"key":"garlic","g":10,"stage":"后加"},{"key":"allulose","g":5,"stage":"后加"},{"key":"oil","g":3,"stage":"后加"}],"steps":[{"time":"切制备料","title":"处理番茄与蛋液","desc":"番茄 <b>300g</b> 切块，蒜 <b>10g</b> 切末、小葱 <b>10g</b> 切葱花；鸡蛋 <b>110g</b> 打散备用。"},{"time":"少油滑蛋","title":"炒熟鸡蛋盛出","desc":"不粘锅放少量油（整份共 <b>3g</b> 油），先滑熟蛋液至嫩滑凝固后盛出备用。"},{"time":"煸炒出汁","title":"炒软番茄调味","desc":"余油爆香蒜末与部分葱花，下番茄块与<b>盐 3g</b> 炒出沙，加入<b>亨氏0脂番茄沙司 10g、生抽 5g、阿洛酮糖 5g</b> 翻炒匀。"},{"time":"大火合炒","title":"回锅出锅","desc":"倒回鸡蛋与番茄汁快速翻拌裹匀，撒剩余葱花即可出锅。"}]},{"id":"dikashizitou","name":"低卡狮子头","tag":"丸滑类 · 嫩豆腐+燕麦控卡增嫩 · 猪通脊高蛋白","seasonName":"丸滑类","cookedW":0,"splits":4,"note":"以 500g 猪通脊配 100g 嫩豆腐与 100g 山姆高纤快熟燕麦片增嫩顶饱，加入干香菇与胡萝卜提鲜增脆；万字日式寿喜烧调味汁 10g 增甜鲜。参考截图总热量约 1376 kcal（碳 75g / 蛋白 133g / 脂 61g）。","tips":["山姆高纤快熟燕麦片 <b>100g</b> 替代部分肥肉与淀粉，吸水后口感松软且饱腹感强","本配方未另加食盐，仅靠生抽 5g 与寿喜烧汁 10g 调味，偏清淡；重口可按需补盐","若使用其他品牌嫩豆腐/燕麦片/寿喜烧汁，长按 <b>食材库</b> 卡片可按包装营养表微调"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"tofu","g":100,"stage":"主料"},{"key":"egg","g":55,"stage":"主料"},{"key":"sams_oats","g":100,"stage":"粉料"},{"key":"cornstarch","g":5,"stage":"粉料"},{"key":"carrot","g":50,"stage":"后加"},{"key":"driedshiitake","g":8,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"打水"},{"key":"kikkoman_sukiyaki","g":10,"stage":"打水"}],"steps":[{"time":"预处理","title":"泡发干香菇与备菜","desc":"<b>香菇(干) 8g</b> 泡发切碎，<b>胡萝卜 50g</b> 切细丁；<b>嫩豆腐 100g</b> 捏碎备用。"},{"time":"拌馅上劲","title":"肉馅与燕麦混合","desc":"<b>猪通脊 500g</b> 剁碎/绞碎，加入嫩豆腐、<b>鸡蛋 55g、山姆高纤快熟燕麦片 100g、玉米淀粉 5g</b>，调入<b>生抽 5g、万字日式寿喜烧调味汁 10g</b> 朝同一方向搅打至抱团。"},{"time":"团丸定型","title":"静置吸水后搓丸","desc":"拌入香菇碎与胡萝卜丁，静置 10 分钟让燕麦充分吸水，分成 4 颗大狮子头（或 8 颗中丸）。"},{"time":"蒸/煮/气炸","title":"熟制出锅","desc":"水开上锅蒸 20~25 分钟，或空气炸锅 180℃ 约 18~20 分钟至中心熟透；出锅称重填入「热量」页即可得精确熟重热量。"}]},{"id":"mapodofu","name":"麻婆豆腐","tag":"炒菜 · 嫩豆腐滑嫩 · 仅 2g 油 · 肉臊子提鲜","seasonName":"炒菜","cookedW":0,"splits":1,"note":"以 500g 嫩豆腐配 90g 豪华肉臊子与 2g 菜籽油，生抽 10g 调味、玉米淀粉 15g 勾芡。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["肉臊子本身含油与咸味，仅需 <b>菜籽油 2g</b> 与生抽 10g，无需另加盐","<b>嫩豆腐</b> 易碎，全程用勺背轻推而非翻炒，并分次勾薄芡锁住汤汁","水淀粉用清水未计入总生重；若收汁较稀，称实测熟重填入「热量」页即可精确核算每 100g 热量"],"items":[{"key":"tofu","g":500,"stage":"主料"},{"key":"meat_saozi","g":90,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"调料"},{"key":"cornstarch","g":15,"stage":"碗汁"},{"key":"rapeseedoil","g":2,"stage":"油"}],"steps":[{"time":"预处理","title":"嫩豆腐切块焯水","desc":"<b>嫩豆腐 500g</b> 切小块，淡盐水轻焯 1 分钟捞出沥干，炒制不易碎。"},{"time":"煸香肉臊","title":"炒香肉臊子与调味","desc":"锅内放<b>菜籽油 2g</b>，下<b>豪华肉臊子 90g</b> 炒出香气，加入<b>生抽 10g</b> 与适量清水煮沸。"},{"time":"轻推勾芡","title":"炖煮入味收汁","desc":"轻轻推入嫩豆腐小火焖 2~3 分钟，分 2 次淋入<b>玉米淀粉 15g</b> 调成的水淀粉推匀收亮汁即可。"}]},{"id":"qingjiaorousi","name":"青椒肉丝","tag":"炒菜 · 小苏打+打水嫩化 · 2.5g 油 · 家常快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"250g 猪里脊（按猪通脊计）配 350g 青椒，打水 60g（约 24%）、小苏打 2g、淀粉 8g 锁水嫩化，已计入 2.5g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["打水 <b>60g</b>（占肉重 24%），务必分 3 次打入至发粘不泄水","小苏打 <b>2g</b>（约 8‰）嫩化效果很强，腌制 10~15 分钟即可，避免发苦或过软","盐 3g + 生抽 10g + 老抽 5g + 蚝油 10g 整体偏重口，清淡饮食可将盐减至 1~1.5g"],"items":[{"key":"porkloin","g":250,"stage":"主料"},{"key":"greenpepper","g":350,"stage":"主料"},{"key":"soda","g":2,"stage":"腌料"},{"key":"salt","g":3,"stage":"腌料"},{"key":"sugar","g":3,"stage":"腌料"},{"key":"whitepepper","g":0.2,"stage":"腌料"},{"key":"onionpowder","g":2,"stage":"腌料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"darksoy","g":5,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"water","g":60,"stage":"腌料"},{"key":"oil","g":2.5,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"肉丝打水上浆","desc":"猪里脊 <b>250g</b> 切丝，加入<b>小苏打 2g、盐 3g、糖 3g、白胡椒粉 0.2g、葱姜蒜粉 2g、生抽 10g、老抽 5g、蚝油 10g</b> 抓匀；<b>清水 60g</b> 分 3 次抓打至吸收。"},{"time":"锁水封油","title":"加淀粉与油","desc":"加入<b>玉米淀粉 8g</b> 抓匀锁水，再拌入<b>植物油 2.5g</b> 封油静置。"},{"time":"大火快炒","title":"滑肉炒青椒","desc":"不粘锅烧热滑熟肉丝盛出（或推至一侧），下<b>青椒 350g</b> 切丝快炒断生，合炒匀即可出锅。"}]},{"id":"qincaidouganji","name":"芹菜豆干炒鸡胸","tag":"炒菜 · 双蛋白高饱腹 · 10g 油 · 清爽家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"220g 鸡胸肉搭配 150g 低盐非油炸豆干（双蛋白）与 200g 芹菜，用 10g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["豆干优先选<b>低盐、非油炸款</b>；不同品牌豆干钠与脂肪差异较大，长按食材库卡片可按包装营养表微调","玉米淀粉 <b>5g</b> 为上浆锁水用，不加也可进一步减碳","豆干和生抽已有咸味，建议<b>最后尝味再补盐 1g</b>"],"items":[{"key":"chickenbreast","g":220,"stage":"主料"},{"key":"tofugan","g":150,"stage":"主料"},{"key":"celery","g":200,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":8,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"garlic","g":10,"stage":"调料"},{"key":"ginger","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"oil","g":10,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡胸肉上浆腌制","desc":"鸡胸肉 <b>220g</b> 去筋膜切薄片或丝，加入<b>生抽 10g（可留一半炒制调味）、料酒 8g、黑胡椒 0.5g、玉米淀粉 5g</b> 抓匀腌制。"},{"time":"切制备料","title":"处理配菜与料头","desc":"芹菜 <b>200g</b> 去老筋斜切段，豆干 <b>150g</b> 切条，大蒜 <b>10g</b>（约 3 瓣）切片，生姜 <b>5g</b> 切丝。"},{"time":"滑熟盛出","title":"先滑鸡肉","desc":"锅中放<b>植物油 10g</b> 爆香姜蒜，下鸡胸肉大火快炒至变白断生盛出。"},{"time":"合炒调味","title":"炒芹菜与豆干","desc":"下芹菜段与豆干条中大火翻炒 2 分钟至断生，倒回鸡肉与剩余生抽快速翻匀，尝味后再补入<b>盐 1g</b> 即可出锅。"}]},{"id":"apple_chicken_leg","name":"苹果焖鸡腿","tag":"一人份 · 先煎后炖 · 带皮去骨鸡腿+脆苹果","seasonName":"炒菜","cookedW":0,"splits":1,"note":"腌料（生抽10g+料酒10g+蚝油10g+白胡椒1g+淀粉3g）；料汁（生抽15g+老抽4g+蚝油10g+阿洛酮糖5g+清水120g）；收汁水淀粉（淀粉3g+清水12g）。苹果选脆富士带皮切厚片。","tips":["带皮鸡腿肉先煎出油脂再炖，更香且能锁住肉汁。","减脂版可替换为去皮去骨鸡腿肉，整份可降至约 652 kcal。"],"items":[{"key":"chickenleg_skinon_boneless","g":300,"stage":"主料"},{"key":"apple","g":200,"stage":"主料"},{"key":"onion","g":150,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":10,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"cornstarch","g":3,"stage":"腌料"},{"key":"ginger","g":6,"stage":"调料"},{"key":"garlic","g":12,"stage":"调料"},{"key":"lightsoy","g":15,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"cornstarch","g":3,"stage":"碗汁"},{"key":"water","g":132,"stage":"碗汁"},{"key":"oil","g":1,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡腿肉","desc":"去骨带皮鸡腿肉加生抽 10g、料酒 10g、蚝油 10g、白胡椒粉 1g、玉米淀粉 3g 抓匀腌制。"},{"time":"煎至两面焦香","title":"煎出焦壳","desc":"锅刷食用油 1g，皮朝下煎出油脂与焦壳锁住肉汁，加入姜 6g、蒜 12g、洋葱 150g 炒香。"},{"time":"焖煮入味","title":"苹果焖煮","desc":"放入带皮苹果厚片 200g，倒入料汁（生抽 15g、老抽 4g、蚝油 10g、阿洛酮糖 5g、清水 120g），加盖焖煮至鸡肉熟透。"},{"time":"大火收汁","title":"勾芡出锅","desc":"淋入收汁水淀粉（淀粉 3g + 清水 12g），大火收汁至浓稠挂壁即可。"}]},{"id":"tomato_chicken_breast","name":"番茄鸡胸","tag":"两人份 · 3g少油 · 嫩滑低卡茄汁","seasonName":"炒菜","cookedW":0,"splits":2,"note":"腌料（生抽10g+白胡椒粉1g+小苏打1.5g+玉米淀粉5g）；碗汁（蚝油10g+生抽10g+玉米淀粉5g+清水50g）；小葱20g（可不放）。参考「三克油减脂实验室」两人份配方（原视频画面与标题均为鸡胸肉）。","tips":["小苏打 1.5g 配合玉米淀粉 5g 腌制，能让鸡胸肉保持嫩滑不柴。","想做滑嫩口感也可把鸡胸肉换成去皮去骨鸡腿肉。","小葱 20g 为出锅点缀，不放也可。"],"items":[{"key":"chickenbreast","g":500,"stage":"主料"},{"key":"tomato_provence","g":500,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"scallion","g":20,"stage":"调料"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"lightsoy","g":10,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":50,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡胸肉","desc":"鸡胸肉 500g 切块或切条，加生抽 10g、白胡椒粉 1g、小苏打 1.5g、玉米淀粉 5g 抓匀腌制。"},{"time":"提前调匀","title":"调碗汁","desc":"碗中加入蚝油 10g、生抽 10g、玉米淀粉 5g、清水 50g，充分搅匀备用。"},{"time":"少油翻炒","title":"煎炒鸡胸与番茄","desc":"锅中放植物油 3g，下腌好的鸡胸肉炒至变色盛出；再下番茄 500g 翻炒出沙出汁。"},{"time":"勾芡收汁","title":"倒碗汁出锅","desc":"倒回鸡胸肉，淋入搅匀的碗汁大火翻炒至茄汁浓稠挂壁，出锅撒小葱 20g（可不放）。"}]},{"id":"qincaichaoxianggan","name":"芹菜炒香干","tag":"炒菜 · 低卡快手 · 5g 油 · 清香下饭","seasonName":"炒菜","cookedW":0,"splits":1,"note":"200g 香芹（约 2~3 根）配 100g 豆干/香干（约 2 块），仅用 5g 食用油。白糖取 1~2g 中间值 1.5g 提鲜；不吃辣可省去小米辣，蚝油亦可选。","tips":["豆干本身有咸度、生抽也含盐，食盐 <b>1g</b> 即可，出锅前先尝味","白糖 <b>1~2g</b> 仅作提鲜平衡咸味，吃不出甜味","小米辣 <b>10g</b>（约 1~2 个）切圈增辣，不吃辣可直接省略","香芹去老筋斜切段，大火快炒断生即可保持脆嫩"],"items":[{"key":"celery","g":200,"stage":"主料"},{"key":"tofugan","g":100,"stage":"主料"},{"key":"garlic","g":6,"stage":"调料"},{"key":"xiaomila","g":10,"stage":"调料"},{"key":"lightsoy","g":8,"stage":"调料"},{"key":"oyster","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"sugar","g":1.5,"stage":"调料"},{"key":"oil","g":5,"stage":"油"}],"steps":[{"time":"备料","title":"切配食材与辅料","desc":"香芹 <b>200g</b>（约 2~3 根）洗净斜切段；豆干/香干 <b>100g</b>（约 2 块）切条或切片；大蒜 <b>6g</b>（约 2 瓣）切末或切片；小米辣 <b>10g</b>（约 1~2 个）切圈（不吃辣可不放）。"},{"time":"爆香","title":"蒜辣煸出香味","desc":"锅热倒入<b>食用油 5g</b>，下大蒜与小米辣小火爆香。"},{"time":"大火快炒","title":"合炒调味出锅","desc":"先下<b>豆干 100g</b> 翻炒至微香，再倒入<b>香芹 200g</b> 大火快炒断生；调入<b>生抽 8g、蚝油 5g（可选）、盐 1g、白糖 1~2g</b> 翻炒均匀即可出锅。"}]}];
+const CN_PRESETS: CnRecipe[] = [{"id":"qingchao_xilantai","createdAt":1798349057667,"name":"清炒西兰苔","tag":"少油 · 清淡 · 快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 西兰苔 + 3g 油 + 2g 盐 + 5g 生抽；未填实测熟重时按「花菜类」出成率 84% 估算熟重约 261.5g。","tips":["西兰苔焯水 <b>30 秒</b> 再大火快炒，脆嫩不发黄","生抽 5g 与盐 2g 同用，盐量约 <b>1.03%</b>（按主料 300g），添加糖仅 0.23g"],"items":[{"key":"xilantai","g":300,"stage":"主料"},{"key":"oil","g":3,"stage":"油"},{"key":"salt","g":2,"stage":"调料"},{"key":"lightsoy","g":5,"stage":"调料"}],"steps":[{"time":"2 分钟","title":"处理焯水","desc":"西兰苔洗净切段，水开后焯 <b>30 秒</b> 捞出沥干（焯水用盐不计入配方）。"},{"time":"1 分钟","title":"快炒调味","desc":"热锅下 <b>3g 油</b>，大火下西兰苔快炒，淋 <b>5g 生抽</b>、撒 <b>2g 盐</b> 翻匀出锅。"}]},{"id":"chickenball","name":"鸡胸肉丸","tag":"无肥肉 · 全蛋乳化 · 水煮Q弹","seasonName":"丸滑类","cookedW":1185,"splits":3,"note":"","tips":["小苏打是嫩化核心：调 pH 让肉吸水，<b>不能省</b>","全程低温，肉糜控制在 <b>10℃ 以下</b>，打浆用冰不用水","水煮全程不沸腾，大火沸煮会煮散、口感发老","过冰水不能省，骤冷让表面收缩锁水","淀粉 4% 不建议再减，它是 Q 弹骨架","肉量大时分两批打（每批 ≤1000g），防绞肉机过热"],"items":[{"key":"chickenbreast","g":1000,"stage":"主料"},{"key":"salt","g":8,"stage":"粉料"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"allulose","g":10,"stage":"腌制"},{"key":"cornstarch","g":40,"stage":"粉料"},{"key":"whitepepper","g":2,"stage":"粉料"},{"key":"soda","g":6,"stage":"粉料"},{"key":"msg","g":12,"stage":"粉料"},{"key":"onionpowder","g":3,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":180,"stage":"打水"}],"steps":[{"time":"提前冷冻 30 分钟","title":"切肉冷冻","desc":"鸡胸肉切薄片平铺，冷冻至<b>表面刚硬、内部微冻</b>。"},{"time":"高速打 · 数 123 为一次","title":"第一次打浆","desc":"<b>冷冻肉片 + 全部调味粉料</b>入绞肉机，高速打至初步成糜。"},{"time":"打 10 次","title":"加全蛋液","desc":"倒入打散蛋液，高速打 <b>10 次</b>，蛋黄卵磷脂帮助乳化。"},{"time":"每次打 15 次 × 3 次","title":"分次加冰","desc":"<b>分 3 次</b>加冰，每次 1/3、每次高速打 15 次；一次性倒入会油水分离。"},{"time":"5 秒 × 8 次","title":"收尾打浆","desc":"整理缸壁，高速 <b>5 秒一次共 8 次</b>，至肉糜粘稠发白有弹性。"},{"time":"10~12 分钟","title":"水煮丸子","desc":"水烧到密集气泡（80~85℃）关火下丸子，<b>全程不沸腾</b>，煮 10~12 分钟至浮起。"},{"time":"1~2 分钟","title":"过冰水定型","desc":"捞出立即冰水浸 <b>1~2 分钟</b>，骤冷锁水更脆弹。"}]},{"id":"lunchmeat","name":"午餐肉","tag":"无肥肉 · 蒸制 · 冷藏定型","seasonName":"午餐肉灌肠","cookedW":1277,"splits":4,"note":"","tips":["打肉全程低温，升温明显时冷冻 10 分钟再打","冰水必须分次加，一次倒入会油水分离","无肥肉成品偏紧实弹牙、水润不柴","觉得偏紧可增加补偿冰水 10~20g","肉量少可缩短蒸制，以中心熟透为准","红曲粉只上色，按需可减半"],"items":[{"key":"porklean","g":1000,"stage":"主料"},{"key":"salt","g":3.3,"stage":"腌制"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"potatostarch","g":10,"stage":"腌制"},{"key":"redyeast","g":1.6,"stage":"腌制"},{"key":"water","g":40,"stage":"腌制"},{"key":"salt","g":8.4,"stage":"粉料"},{"key":"sugar","g":10,"stage":"粉料"},{"key":"potatostarch","g":50,"stage":"粉料"},{"key":"redyeast","g":0.4,"stage":"粉料"},{"key":"msg","g":6,"stage":"粉料"},{"key":"chickenbouillon","g":6,"stage":"粉料"},{"key":"whitepepper","g":1,"stage":"粉料"},{"key":"blackpepper","g":2,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":160,"stage":"打水"}],"steps":[{"time":"冷冻 1 小时","title":"切肉腌制","desc":"取 <b>30%</b> 瘦肉切薄片刀背拍散，加腌制料抓匀；其余切小块入冷冻 1 小时。"},{"time":"5 分钟","title":"混合粉料","desc":"盐、糖、淀粉、红曲粉、味精、鸡精、黑白胡椒混合均匀。"},{"time":"8~10 分钟","title":"打肉起胶","desc":"肉块 + 粉料 + 全蛋液高速打 5 下；<b>分 3~4 次加冰水</b>，每次打 10~12 下；打至发白起胶；最后放腌制肉片打 3 下保留颗粒。"},{"time":"蒸 40 分钟 + 焖 15 分钟","title":"装模蒸制","desc":"模具喷油，肉馅单向搅拌排气，<b>分层铺入压紧</b>；盖锡纸，上汽后最小火蒸 40 分钟，关火焖 15 分钟。"},{"time":"冷藏 4 小时以上","title":"冷却定型","desc":"完全冷却脱模，冷藏 <b>4 小时以上</b>再切片，紧实不散。"}]},{"id":"cucumberpork","name":"黄瓜木耳炒肉35g油生重","tag":"炒菜 · 家常快炒 · 约 1292 kcal（生料）","seasonName":"炒菜","cookedW":0,"splits":1,"note":"截图参考口径：生料投入总热量约 1292 kcal（碳水 47g / 蛋白 116g / 脂肪 73g）。黑木耳按干重 20g 计，提前泡发后沥干再炒；出锅称重后可在「热量」页填入实测熟重，自动核算每 100g 熟重热量与碳蛋脂。","tips":["黑木耳按<b>干重 20g</b> 入账，泡发后重量会增加约 6~8 倍，不影响热量计算","老抽 25g 与蚝油 5g 已含不少钠，咸度已按非小苏打钠折算盐当量显示","控制油脂时可按需减少菜籽油克数，整批热量与脂肪供能比会实时下降","出锅冷却称一次<b>实测熟重</b>填入输入框，每 100g 熟重碳蛋脂即准确"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"cucumber","g":620,"stage":"主料"},{"key":"blackfungus","g":20,"stage":"主料"},{"key":"cornstarch","g":10,"stage":"腌料"},{"key":"oyster","g":5,"stage":"腌料"},{"key":"darksoy","g":25,"stage":"腌料"},{"key":"rapeseedoil","g":35,"stage":"油"}],"steps":[{"time":"提前泡发","title":"泡发木耳","desc":"干黑木耳 <b>20g</b> 提前泡发洗净、去根撕小朵，沥干水分备用。"},{"time":"10 分钟","title":"切配腌肉","desc":"猪通脊切片，加<b>生粉 10g、海天蚝油 5g、老抽 25g</b> 抓匀腌制 10 分钟；黄瓜切片。"},{"time":"中大火 2~3 分钟","title":"滑炒肉片","desc":"热锅下部分菜籽油（共 <b>35g</b>），滑炒肉片至变色断生后盛出备用。"},{"time":"大火 2~3 分钟","title":"合炒出锅","desc":"余油下木耳、黄瓜大火快炒断生，倒回肉片翻匀收汁即可；出锅后可称量实测熟重填入「热量」页。"}]},{"id":"steamedchicken","name":"粉蒸鸡胸肉土豆（桥头调料）","tag":"蒸菜 · 高蛋白低脂 · 桥头粉蒸肉调料实测营养表","seasonName":"蒸菜","cookedW":0,"splits":1,"note":"按包装实拍营养表录入「桥头粉蒸肉调料」（每100g：1495kJ≈357kcal / 蛋白6.9g / 脂肪7.1g / 碳水65.6g / 钠2088mg）。原帖按普通蒸肉米粉整份约512kcal；改用桥头调料50g后整份约570kcal，且调料本身已含较足钠（约1044mg），生抽老抽蚝油按原方即可不用再额外加盐。小苏打腌后已洗净沥干，不计入最终食盐摄入。","tips":["小苏打腌后已清水洗净，仅起嫩化作用，配方清单不将其钠计入","桥头粉蒸肉调料 50g 已含钠 <b>1044mg</b>，叠加生抽/老抽/蚝油后咸度足够，无需额外放盐","原图普通蒸肉米粉 50g 计 126kcal（整份约 512kcal）；桥头调料 50g 为 178.5kcal，热量略高约 52kcal","葱姜少许、葱花点缀热量极低，未单独入账；如加较多可从搜索栏补充"],"items":[{"key":"chickenbreast","g":200,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌制"},{"key":"darksoy","g":3,"stage":"腌制"},{"key":"oyster","g":5,"stage":"腌制"},{"key":"blackpepper","g":1,"stage":"腌制"},{"key":"qiaotou_steammix","g":50,"stage":"粉料"},{"key":"potato","g":200,"stage":"后加"}],"steps":[{"time":"腌 15 分钟","title":"小苏打腌肉洗净","desc":"鸡胸肉 <b>200g</b> 切片，加适量小苏打抓匀腌 15 分钟，再用清水洗净、<b>沥干水分</b>。"},{"time":"抓匀入味","title":"调味去腥","desc":"加少许葱姜去腥，依次放入<b>生抽 8g、老抽 3g、蚝油 5g、黑胡椒粉 适量</b>，抓匀入味。"},{"time":"均匀裹粉","title":"裹蒸肉米粉","desc":"倒入<b>桥头粉蒸肉调料 50g</b>，抓拌均匀，让每片肉都裹上米粉。"},{"time":"铺盘","title":"土豆铺底","desc":"土豆 <b>200g</b>（约 1 个）切片铺在盘底，再将裹好粉的鸡胸肉均匀铺在上面。"},{"time":"水开蒸 20 分钟","title":"中大火蒸制","desc":"水开后中大火蒸 <b>20 分钟</b>至鸡肉和土豆熟透。"},{"time":"出锅","title":"撒葱花","desc":"出锅撒少许葱花点缀即可；冷却后称重可填入「热量」页实测熟重。"}]},{"id":"yuxiangchicken","name":"鱼香肉丝","tag":"炒菜 · 仅 3g 油 · 鱼香碗汁 · 含木耳 · 低脂高蛋白","seasonName":"炒菜","cookedW":0,"splits":1,"note":"已计入植物油 3g。黑木耳按干重 15g 计，提前泡发切丝后入锅。代糖暂按阿洛酮糖 5g 计；若使用 0kcal 赤藓糖醇可在参数页替换。已按丹丹郫县豆瓣酱营养表（碳16.9/蛋7.4/脂1.3，约109 kcal/100g）录入，钠可按瓶身微调。","tips":["下碗汁前务必<b>重新搅匀</b>，避免玉米淀粉沉底结块","小苏打 <b>1.5g</b> 嫩化鸡胸肉，若偏重碱味可先用清水抓洗后再调味","郫县豆瓣酱 20g 含钠约 <b>1240mg</b>，叠加两份生抽/老抽后整体偏咸口，无需另加盐","已计入 <b>植物油 3g</b>（约 27 kcal），如额外补油请在配方页调整克重"],"items":[{"key":"chickenbreast","g":375,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"blackfungus","g":15,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"darksoy","g":2,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"pixiandouban","g":20,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":70,"stage":"碗汁"},{"key":"whitevinegar","g":10,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 15 分钟","title":"鸡胸肉腌制","desc":"鸡胸肉 <b>375g（7两）</b> 切丝，加<b>生抽 8g、老抽 2g、黑胡椒粉 0.5g、玉米淀粉 5g、小苏打 1.5g</b> 抓匀腌 15 分钟。"},{"time":"提前备好","title":"调鱼香碗汁","desc":"碗中加入<b>生抽 8g、老抽 4g、代糖 5g、郫县豆瓣酱 20g、玉米淀粉 5g、清水 70g、白醋 10g</b>，搅匀备用。"},{"time":"泡发切丝","title":"处理配菜","desc":"胡萝卜 <b>500g（1斤）</b>、青椒 <b>250g（半斤）</b> 切丝；干黑木耳 <b>15g</b> 提前泡发洗净切丝。"},{"time":"中大火炒熟","title":"合炒勾芡","desc":"热锅放<b>植物油 3g</b> 先滑熟鸡丝，再下胡萝卜与木耳翻炒断生，放青椒与搅匀的碗汁大火翻炒收汁至芡亮挂匀即可。"}]},{"id":"shuihuajipian","name":"水滑鸡片","tag":"汤羹类 · 极低脂高蛋白 · 仅 3g 油 · 清爽脆嫩","seasonName":"汤羹","cookedW":0,"splits":1,"note":"高蛋白极低脂家常快手菜，仅用 3g 油。胡萝卜、青椒、黄瓜共 1000g 蔬菜配 300g 鸡胸肉；小苏打 1g 嫩化鸡片，出锅称重后可在「热量」页填入实测熟重自动核算每 100g 熟重热量与碳蛋脂。","tips":["油仅 <b>3g</b>，建议用不粘锅配合少许热水“水煎/水滑”防粘","小苏打 <b>1g</b> 嫩化效果明显，腌制时间不宜过长（10~15 分钟即可）","整体盐仅 1g + 生抽 8g（约 937mg 钠），偏清淡；重口可按需补盐或生抽","出锅冷却称一次<b>实测熟重</b>填入「热量」页，即可获得准确每 100g 熟重碳蛋脂"],"items":[{"key":"chickenbreast","g":300,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"cucumber","g":250,"stage":"主料"},{"key":"salt","g":1,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"gingerpowder","g":1,"stage":"腌料"},{"key":"soda","g":1,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡片调碗汁腌制","desc":"鸡胸肉 <b>300g</b> 切薄片，拌入碗汁料（<b>白胡椒粉 1g、生姜粉 1g、小苏打 1g、生抽 8g、玉米淀粉 8g</b>）与<b>盐 1g</b> 抓匀上浆。"},{"time":"切配焯水/炒软","title":"处理蔬菜","desc":"胡萝卜 <b>500g</b>、青椒 <b>250g</b>、黄瓜 <b>250g</b> 切片；锅内刷 <b>油 3g</b>（或加水焯烫）先将胡萝卜炒/烫至断生。"},{"time":"中火 1~2 分钟","title":"水滑鸡片","desc":"另起水锅微沸转小火，滑入腌好的鸡片定型变白后捞出（或同锅少油滑熟）。"},{"time":"大火 1 分钟","title":"合炒出锅","desc":"下青椒、黄瓜与滑好的鸡片大火快炒匀即可出锅。"}]},{"id":"shuinenjipai","name":"水嫩鸡排","tag":"煎炸类 · 高蛋白 · 小苏打+打水嫩化 · 煎/烤/空气炸通用","seasonName":"煎炸类","cookedW":0,"splits":3,"note":"1200g 鸡胸肉配 250g 清水（打水率约 20.8%）、7g 小苏打（约 5.8‰）和 90g 玉米淀粉（约 7.5%）锁水，成品鲜嫩多汁。极美滋新奥尔良腌料浓香本身含盐较高，建议长按食材库中对应材料按包装营养表微调；已计入 12g 植物油。","tips":["打水率 <b>20.8%</b>，清水建议分 2~3 次加入抓打至发粘，一次倒入难吸收","小苏打 <b>7g</b>（约 5.8‰），处于嫩化常规区间，嫩感明显","极美滋新奥尔良腌料浓香 20g 已带较多隐形钠（参考 3000mg），搭配盐 3g、味精 5g 后咸度充足","已计入 <b>植物油 12g</b>（约 108 kcal），如另刷油请再补录克重"],"items":[{"key":"chickenbreast","g":1200,"stage":"主料"},{"key":"soda","g":7,"stage":"粉料"},{"key":"onionpow","g":2,"stage":"粉料"},{"key":"garlicpow","g":2,"stage":"粉料"},{"key":"whitepepper","g":0.5,"stage":"粉料"},{"key":"msg","g":5,"stage":"粉料"},{"key":"salt","g":3,"stage":"粉料"},{"key":"orleansmix","g":20,"stage":"粉料"},{"key":"cornstarch","g":90,"stage":"粉料"},{"key":"water","g":250,"stage":"打水"},{"key":"oil","g":12,"stage":"后加"}],"steps":[{"time":"预处理","title":"切厚片/拍松","desc":"鸡胸肉 <b>1200g</b> 横片成厚度均匀的鸡排，刀背轻拍松散筋膜。"},{"time":"分次抓打","title":"打水嫩化","desc":"先将<b>小苏打 7g、盐 3g、味精 5g、白胡椒粉 0.5g、洋葱粉 2g、大蒜粉 2g、极美滋新奥尔良腌料浓香 20g</b> 与<b>清水 250g</b> 分 2~3 次抓打至鸡肉完全吸收水分。"},{"time":"锁水冷藏","title":"挂浆静置","desc":"加入<b>玉米淀粉 90g</b> 抓匀锁水，再拌入<b>植物油 12g</b> 封油，冷藏腌制 1~4 小时（过夜更入味）。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"按需煎熟、空气炸锅 180℃ 约 12~15 分钟或烤箱烤至中心熟透（≥75℃）；冷却称重可填入「热量」页实测熟重。"}]},{"id":"suancaiyu","name":"酸菜鱼","tag":"汤羹 · 低脂高蛋白 · 仅 3g 油 · 酸辣开胃","seasonName":"汤羹","cookedW":0,"splits":2,"note":"以 500g 巴沙鱼柳配 400g 酸菜、200g 金针菇、200g 莴笋，仅用 3g 食用油。酸味与咸鲜主要来自酸菜、酸姜、泡椒、泡椒水（70g）与白醋（50g）；干辣椒 4 个按约 4g 计。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["干辣椒 <b>4 个</b>按常规约 <b>4g</b> 计入；花椒与干辣椒若只炝味不吃，实际摄入热量与脂肪会略低","酸菜、酸姜、泡椒与泡椒水自带较多钠，出锅前先尝咸度再决定是否另补盐","仅用 <b>3g 食用油</b>，建议用不粘锅炒香配料，避免糊底","汤汁总量较大（含 700g 水），若不喝汤，实际摄入的钠与热量会明显低于整锅数值"],"items":[{"key":"fishmeat","g":500,"stage":"主料"},{"key":"pickledmustard","g":400,"stage":"主料"},{"key":"enoki","g":200,"stage":"主料"},{"key":"celtuce","g":200,"stage":"主料"},{"key":"salt","g":2.5,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"eggwhite","g":27,"stage":"腌料"},{"key":"cornstarch","g":20,"stage":"腌料"},{"key":"pickledginger","g":50,"stage":"调料"},{"key":"pickledchili","g":50,"stage":"调料"},{"key":"ginger","g":20,"stage":"调料"},{"key":"garlic","g":20,"stage":"调料"},{"key":"drychili","g":4,"stage":"调料"},{"key":"sichuanpepper","g":10,"stage":"调料"},{"key":"whitevinegar","g":50,"stage":"调料"},{"key":"pickledchiliwater","g":70,"stage":"调料"},{"key":"water","g":700,"stage":"调料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鱼片上浆腌制","desc":"巴沙鱼柳 <b>500g</b>（两片）斜刀片成薄片，加入<b>食盐 2.5g、白胡椒粉 1g、蛋白 27g（约 1 个）</b>抓匀至发粘，再加<b>玉米淀粉 20g</b> 锁水腌制。"},{"time":"炒香底料","title":"煸炒酸菜与料头","desc":"锅内放<b>植物油 3g</b>（可搭配少许热水防粘），小火炒香<b>姜 20g、大蒜 20g、酸姜 50g、泡椒 50g、花椒 10g、干辣椒 4 个（≈4g）</b>，再下<b>酸菜 400g</b> 炒出酸香。"},{"time":"煮 3~5 分钟","title":"熬汤烫配菜","desc":"倒入<b>清水 700g、泡椒水 70g</b> 大火煮沸，先下<b>莴笋 200g</b> 与<b>金针菇 200g</b> 煮熟捞出垫碗底。"},{"time":"小火滑熟","title":"下鱼片与白醋","desc":"转小火滑入腌好的鱼片定型，煮约 1~2 分钟至变白断生，淋入<b>白醋 50g</b> 增酸提香，连汤带鱼倒入碗中即可。"}]},{"id":"orleanschicken","name":"奥尔良鸡胸肉","tag":"高蛋白低脂 · 仅 3ml 油 · 煎/烤/空气炸快手","seasonName":"其他","cookedW":0,"splits":1,"note":"360g 鸡胸肉配极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g 与 3ml 豆油（按植物油 3g 计）。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["截图原配料为 <b>豆油 3.0 毫升</b>，此处按植物油 <b>3g</b> 计入（实际约 2.8g，热量差不到 2 kcal）","<b>极美滋新奥尔良腌料浓香 15g</b> 已含较多钠，无需另加食盐","大蒜粉 <b>6g</b> 香气较浓，偏清淡可酌情减至 2~3g"],"items":[{"key":"chickenbreast","g":360,"stage":"主料"},{"key":"orleansmix","g":15,"stage":"腌料"},{"key":"garlicpow","g":6,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"shisanxiang","g":0.5,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"预处理","title":"切块或片薄","desc":"鸡胸肉 <b>360g</b> 切块或片成厚度均匀的薄片，便于快速入味与受热均匀。"},{"time":"腌 20~30 分钟","title":"干粉腌制封油","desc":"加入<b>极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g</b> 抓匀，最后淋入<b>植物油（豆油）3g</b> 拌匀封油腌制。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"不粘锅小火煎熟，或空气炸锅 180℃ 约 10~12 分钟至表面微焦、中心熟透即可。"}]},{"id":"tomatoscramble","name":"番茄炒蛋","tag":"炒菜 · 少油低卡 · 阿洛酮糖控糖 · 酸甜家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 番茄配 110g 鸡蛋、仅 3g 油，并用阿洛酮糖 5g 替代白糖控糖增鲜；出锅称重后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["用<b>阿洛酮糖 5g</b> 替代传统白糖，大幅减少游离糖与热量","<b>亨氏0脂番茄沙司 10g</b> 为常规参考参数，不同款糖/钠差异较大，长按食材库卡片可按瓶身微调","整份盐 3g + 生抽 5g 偏咸口（约 1500mg 钠），清淡饮食可将盐减至 1.5~2g"],"items":[{"key":"egg","g":110,"stage":"主料"},{"key":"tomato_provence","g":300,"stage":"后加"},{"key":"heinz_ketchup0","g":10,"stage":"后加"},{"key":"salt","g":3,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"后加"},{"key":"scallion","g":10,"stage":"后加"},{"key":"garlic","g":10,"stage":"后加"},{"key":"allulose","g":5,"stage":"后加"},{"key":"oil","g":3,"stage":"后加"}],"steps":[{"time":"切制备料","title":"处理番茄与蛋液","desc":"番茄 <b>300g</b> 切块，蒜 <b>10g</b> 切末、小葱 <b>10g</b> 切葱花；鸡蛋 <b>110g</b> 打散备用。"},{"time":"少油滑蛋","title":"炒熟鸡蛋盛出","desc":"不粘锅放少量油（整份共 <b>3g</b> 油），先滑熟蛋液至嫩滑凝固后盛出备用。"},{"time":"煸炒出汁","title":"炒软番茄调味","desc":"余油爆香蒜末与部分葱花，下番茄块与<b>盐 3g</b> 炒出沙，加入<b>亨氏0脂番茄沙司 10g、生抽 5g、阿洛酮糖 5g</b> 翻炒匀。"},{"time":"大火合炒","title":"回锅出锅","desc":"倒回鸡蛋与番茄汁快速翻拌裹匀，撒剩余葱花即可出锅。"}]},{"id":"dikashizitou","name":"低卡狮子头","tag":"丸滑类 · 嫩豆腐+燕麦控卡增嫩 · 猪通脊高蛋白","seasonName":"丸滑类","cookedW":0,"splits":4,"note":"以 500g 猪通脊配 100g 嫩豆腐与 100g 山姆高纤快熟燕麦片增嫩顶饱，加入干香菇与胡萝卜提鲜增脆；万字日式寿喜烧调味汁 10g 增甜鲜。参考截图总热量约 1376 kcal（碳 75g / 蛋白 133g / 脂 61g）。","tips":["山姆高纤快熟燕麦片 <b>100g</b> 替代部分肥肉与淀粉，吸水后口感松软且饱腹感强","本配方未另加食盐，仅靠生抽 5g 与寿喜烧汁 10g 调味，偏清淡；重口可按需补盐","若使用其他品牌嫩豆腐/燕麦片/寿喜烧汁，长按 <b>食材库</b> 卡片可按包装营养表微调"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"tofu","g":100,"stage":"主料"},{"key":"egg","g":55,"stage":"主料"},{"key":"sams_oats","g":100,"stage":"粉料"},{"key":"cornstarch","g":5,"stage":"粉料"},{"key":"carrot","g":50,"stage":"后加"},{"key":"driedshiitake","g":8,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"打水"},{"key":"kikkoman_sukiyaki","g":10,"stage":"打水"}],"steps":[{"time":"预处理","title":"泡发干香菇与备菜","desc":"<b>香菇(干) 8g</b> 泡发切碎，<b>胡萝卜 50g</b> 切细丁；<b>嫩豆腐 100g</b> 捏碎备用。"},{"time":"拌馅上劲","title":"肉馅与燕麦混合","desc":"<b>猪通脊 500g</b> 剁碎/绞碎，加入嫩豆腐、<b>鸡蛋 55g、山姆高纤快熟燕麦片 100g、玉米淀粉 5g</b>，调入<b>生抽 5g、万字日式寿喜烧调味汁 10g</b> 朝同一方向搅打至抱团。"},{"time":"团丸定型","title":"静置吸水后搓丸","desc":"拌入香菇碎与胡萝卜丁，静置 10 分钟让燕麦充分吸水，分成 4 颗大狮子头（或 8 颗中丸）。"},{"time":"蒸/煮/气炸","title":"熟制出锅","desc":"水开上锅蒸 20~25 分钟，或空气炸锅 180℃ 约 18~20 分钟至中心熟透；出锅称重填入「热量」页即可得精确熟重热量。"}]},{"id":"mapodofu","name":"麻婆豆腐","tag":"炒菜 · 嫩豆腐滑嫩 · 仅 2g 油 · 肉臊子提鲜","seasonName":"炒菜","cookedW":0,"splits":1,"note":"以 500g 嫩豆腐配 90g 豪华肉臊子与 2g 菜籽油，生抽 10g 调味、玉米淀粉 15g 勾芡。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["肉臊子本身含油与咸味，仅需 <b>菜籽油 2g</b> 与生抽 10g，无需另加盐","<b>嫩豆腐</b> 易碎，全程用勺背轻推而非翻炒，并分次勾薄芡锁住汤汁","水淀粉用清水未计入总生重；若收汁较稀，称实测熟重填入「热量」页即可精确核算每 100g 热量"],"items":[{"key":"tofu","g":500,"stage":"主料"},{"key":"meat_saozi","g":90,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"调料"},{"key":"cornstarch","g":15,"stage":"碗汁"},{"key":"rapeseedoil","g":2,"stage":"油"}],"steps":[{"time":"预处理","title":"嫩豆腐切块焯水","desc":"<b>嫩豆腐 500g</b> 切小块，淡盐水轻焯 1 分钟捞出沥干，炒制不易碎。"},{"time":"煸香肉臊","title":"炒香肉臊子与调味","desc":"锅内放<b>菜籽油 2g</b>，下<b>豪华肉臊子 90g</b> 炒出香气，加入<b>生抽 10g</b> 与适量清水煮沸。"},{"time":"轻推勾芡","title":"炖煮入味收汁","desc":"轻轻推入嫩豆腐小火焖 2~3 分钟，分 2 次淋入<b>玉米淀粉 15g</b> 调成的水淀粉推匀收亮汁即可。"}]},{"id":"qingjiaorousi","name":"青椒肉丝","tag":"炒菜 · 小苏打+打水嫩化 · 2.5g 油 · 家常快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"250g 猪里脊（按猪通脊计）配 350g 青椒，打水 60g（约 24%）、小苏打 2g、淀粉 8g 锁水嫩化，已计入 2.5g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["打水 <b>60g</b>（占肉重 24%），务必分 3 次打入至发粘不泄水","小苏打 <b>2g</b>（约 8‰）嫩化效果很强，腌制 10~15 分钟即可，避免发苦或过软","盐 3g + 生抽 10g + 老抽 5g + 蚝油 10g 整体偏重口，清淡饮食可将盐减至 1~1.5g"],"items":[{"key":"porkloin","g":250,"stage":"主料"},{"key":"greenpepper","g":350,"stage":"主料"},{"key":"soda","g":2,"stage":"腌料"},{"key":"salt","g":3,"stage":"腌料"},{"key":"sugar","g":3,"stage":"腌料"},{"key":"whitepepper","g":0.2,"stage":"腌料"},{"key":"onionpowder","g":2,"stage":"腌料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"darksoy","g":5,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"water","g":60,"stage":"腌料"},{"key":"oil","g":2.5,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"肉丝打水上浆","desc":"猪里脊 <b>250g</b> 切丝，加入<b>小苏打 2g、盐 3g、糖 3g、白胡椒粉 0.2g、葱姜蒜粉 2g、生抽 10g、老抽 5g、蚝油 10g</b> 抓匀；<b>清水 60g</b> 分 3 次抓打至吸收。"},{"time":"锁水封油","title":"加淀粉与油","desc":"加入<b>玉米淀粉 8g</b> 抓匀锁水，再拌入<b>植物油 2.5g</b> 封油静置。"},{"time":"大火快炒","title":"滑肉炒青椒","desc":"不粘锅烧热滑熟肉丝盛出（或推至一侧），下<b>青椒 350g</b> 切丝快炒断生，合炒匀即可出锅。"}]},{"id":"qincaidouganji","name":"芹菜豆干炒鸡胸","tag":"炒菜 · 双蛋白高饱腹 · 10g 油 · 清爽家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"220g 鸡胸肉搭配 150g 低盐非油炸豆干（双蛋白）与 200g 芹菜，用 10g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["豆干优先选<b>低盐、非油炸款</b>；不同品牌豆干钠与脂肪差异较大，长按食材库卡片可按包装营养表微调","玉米淀粉 <b>5g</b> 为上浆锁水用，不加也可进一步减碳","豆干和生抽已有咸味，建议<b>最后尝味再补盐 1g</b>"],"items":[{"key":"chickenbreast","g":220,"stage":"主料"},{"key":"tofugan","g":150,"stage":"主料"},{"key":"celery","g":200,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":8,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"garlic","g":10,"stage":"调料"},{"key":"ginger","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"oil","g":10,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡胸肉上浆腌制","desc":"鸡胸肉 <b>220g</b> 去筋膜切薄片或丝，加入<b>生抽 10g（可留一半炒制调味）、料酒 8g、黑胡椒 0.5g、玉米淀粉 5g</b> 抓匀腌制。"},{"time":"切制备料","title":"处理配菜与料头","desc":"芹菜 <b>200g</b> 去老筋斜切段，豆干 <b>150g</b> 切条，大蒜 <b>10g</b>（约 3 瓣）切片，生姜 <b>5g</b> 切丝。"},{"time":"滑熟盛出","title":"先滑鸡肉","desc":"锅中放<b>植物油 10g</b> 爆香姜蒜，下鸡胸肉大火快炒至变白断生盛出。"},{"time":"合炒调味","title":"炒芹菜与豆干","desc":"下芹菜段与豆干条中大火翻炒 2 分钟至断生，倒回鸡肉与剩余生抽快速翻匀，尝味后再补入<b>盐 1g</b> 即可出锅。"}]},{"id":"apple_chicken_leg","name":"苹果焖鸡腿","tag":"一人份 · 先煎后炖 · 带皮去骨鸡腿+脆苹果","seasonName":"炒菜","cookedW":0,"splits":1,"note":"腌料（生抽10g+料酒10g+蚝油10g+白胡椒1g+淀粉3g）；料汁（生抽15g+老抽4g+蚝油10g+阿洛酮糖5g+清水120g）；收汁水淀粉（淀粉3g+清水12g）。苹果选脆富士带皮切厚片。","tips":["带皮鸡腿肉先煎出油脂再炖，更香且能锁住肉汁。","减脂版可替换为去皮去骨鸡腿肉，整份可降至约 652 kcal。"],"items":[{"key":"chickenleg_skinon_boneless","g":300,"stage":"主料"},{"key":"apple","g":200,"stage":"主料"},{"key":"onion","g":150,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":10,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"cornstarch","g":3,"stage":"腌料"},{"key":"ginger","g":6,"stage":"调料"},{"key":"garlic","g":12,"stage":"调料"},{"key":"lightsoy","g":15,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"cornstarch","g":3,"stage":"碗汁"},{"key":"water","g":132,"stage":"碗汁"},{"key":"oil","g":1,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡腿肉","desc":"去骨带皮鸡腿肉加生抽 10g、料酒 10g、蚝油 10g、白胡椒粉 1g、玉米淀粉 3g 抓匀腌制。"},{"time":"煎至两面焦香","title":"煎出焦壳","desc":"锅刷食用油 1g，皮朝下煎出油脂与焦壳锁住肉汁，加入姜 6g、蒜 12g、洋葱 150g 炒香。"},{"time":"焖煮入味","title":"苹果焖煮","desc":"放入带皮苹果厚片 200g，倒入料汁（生抽 15g、老抽 4g、蚝油 10g、阿洛酮糖 5g、清水 120g），加盖焖煮至鸡肉熟透。"},{"time":"大火收汁","title":"勾芡出锅","desc":"淋入收汁水淀粉（淀粉 3g + 清水 12g），大火收汁至浓稠挂壁即可。"}]},{"id":"tomato_chicken_breast","name":"番茄鸡胸","tag":"两人份 · 3g少油 · 嫩滑低卡茄汁","seasonName":"炒菜","cookedW":0,"splits":2,"note":"腌料（生抽10g+白胡椒粉1g+小苏打1.5g+玉米淀粉5g）；碗汁（蚝油10g+生抽10g+玉米淀粉5g+清水50g）；小葱20g（可不放）。参考「三克油减脂实验室」两人份配方（原视频画面与标题均为鸡胸肉）。","tips":["小苏打 1.5g 配合玉米淀粉 5g 腌制，能让鸡胸肉保持嫩滑不柴。","想做滑嫩口感也可把鸡胸肉换成去皮去骨鸡腿肉。","小葱 20g 为出锅点缀，不放也可。"],"items":[{"key":"chickenbreast","g":500,"stage":"主料"},{"key":"tomato_provence","g":500,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"scallion","g":20,"stage":"调料"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"lightsoy","g":10,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":50,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡胸肉","desc":"鸡胸肉 500g 切块或切条，加生抽 10g、白胡椒粉 1g、小苏打 1.5g、玉米淀粉 5g 抓匀腌制。"},{"time":"提前调匀","title":"调碗汁","desc":"碗中加入蚝油 10g、生抽 10g、玉米淀粉 5g、清水 50g，充分搅匀备用。"},{"time":"少油翻炒","title":"煎炒鸡胸与番茄","desc":"锅中放植物油 3g，下腌好的鸡胸肉炒至变色盛出；再下番茄 500g 翻炒出沙出汁。"},{"time":"勾芡收汁","title":"倒碗汁出锅","desc":"倒回鸡胸肉，淋入搅匀的碗汁大火翻炒至茄汁浓稠挂壁，出锅撒小葱 20g（可不放）。"}]},{"id":"qincaichaoxianggan","name":"芹菜炒香干","tag":"炒菜 · 低卡快手 · 5g 油 · 清香下饭","seasonName":"炒菜","cookedW":0,"splits":1,"note":"200g 香芹（约 2~3 根）配 100g 豆干/香干（约 2 块），仅用 5g 食用油。白糖取 1~2g 中间值 1.5g 提鲜；不吃辣可省去小米辣，蚝油亦可选。","tips":["豆干本身有咸度、生抽也含盐，食盐 <b>1g</b> 即可，出锅前先尝味","白糖 <b>1~2g</b> 仅作提鲜平衡咸味，吃不出甜味","小米辣 <b>10g</b>（约 1~2 个）切圈增辣，不吃辣可直接省略","香芹去老筋斜切段，大火快炒断生即可保持脆嫩"],"items":[{"key":"celery","g":200,"stage":"主料"},{"key":"tofugan","g":100,"stage":"主料"},{"key":"garlic","g":6,"stage":"调料"},{"key":"xiaomila","g":10,"stage":"调料"},{"key":"lightsoy","g":8,"stage":"调料"},{"key":"oyster","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"sugar","g":1.5,"stage":"调料"},{"key":"oil","g":5,"stage":"油"}],"steps":[{"time":"备料","title":"切配食材与辅料","desc":"香芹 <b>200g</b>（约 2~3 根）洗净斜切段；豆干/香干 <b>100g</b>（约 2 块）切条或切片；大蒜 <b>6g</b>（约 2 瓣）切末或切片；小米辣 <b>10g</b>（约 1~2 个）切圈（不吃辣可不放）。"},{"time":"爆香","title":"蒜辣煸出香味","desc":"锅热倒入<b>食用油 5g</b>，下大蒜与小米辣小火爆香。"},{"time":"大火快炒","title":"合炒调味出锅","desc":"先下<b>豆干 100g</b> 翻炒至微香，再倒入<b>香芹 200g</b> 大火快炒断生；调入<b>生抽 8g、蚝油 5g（可选）、盐 1g、白糖 1~2g</b> 翻炒均匀即可出锅。"}]}];
 const CN_SUBST: Record<string, string[]> = {"chickenbreast": ["chickenleg", "porklean", "fishmeat", "shrimp", "tofu"], "chickenleg": ["chickenbreast", "porklean", "beeflean"], "porklean": ["chickenbreast", "beeflean", "porkbelly", "fishmeat"], "porkbelly": ["porklean", "porkfat", "chickenleg"], "beeflean": ["porklean", "chickenbreast"], "porkfat": ["porkbelly", "oil", "lard"], "fishmeat": ["chickenbreast", "shrimp", "porklean"], "shrimp": ["fishmeat", "chickenbreast"], "tofu": ["chickenbreast", "fishmeat"], "egg": ["eggwhite", "milk", "yolk"], "eggwhite": ["egg", "milk"], "yolk": ["egg"], "milk": ["water", "stock"], "cornstarch": ["potatostarch", "tapioca", "wheatflour", "riceflour"], "potatostarch": ["cornstarch", "tapioca", "wheatflour"], "tapioca": ["cornstarch", "potatostarch"], "wheatflour": ["cornstarch", "riceflour", "breadcrumb"], "riceflour": ["wheatflour", "cornstarch"], "breadcrumb": ["wheatflour", "cornstarch"], "salt": ["lightsoy", "msg", "chickenbouillon"], "lightsoy": ["salt", "darksoy", "oyster"], "darksoy": ["lightsoy", "oyster"], "oyster": ["lightsoy", "darksoy"], "sugar": ["allulose", "allulose45", "erythritol", "honey"], "honey": ["sugar", "allulose"], "allulose": ["sugar", "allulose45", "erythritol"], "allulose45": ["sugar", "allulose", "erythritol"], "erythritol": ["sugar", "allulose"], "msg": ["chickenbouillon", "salt"], "chickenbouillon": ["msg", "salt"], "ice": ["water", "stock"], "water": ["ice", "stock", "milk"], "stock": ["water", "ice"], "porkloin": ["porklean", "chickenbreast", "beeflean"], "rapeseedoil": ["oil", "lard", "butter"], "oil": ["lard", "butter", "sesameoil"], "lard": ["oil", "butter"], "butter": ["oil", "lard"], "sesameoil": ["oil"], "whitepepper": ["blackpepper"], "blackpepper": ["whitepepper"], "soda": [], "shaojiaojiang": ["pixiandouban", "pickledchili", "xiaomila"]};
 const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "绢豆腐（内酯豆腐）", "cat": "液体", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "g": 150.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cocoablue": {"k_id": "cocoablue", "n": "蓝黛可可粉", "cat": "粉类", "w": 5.0, "f": 10.8, "c": 53.3, "p": 25.1, "k": 414.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 884.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}};
 // 膳食纤维 + 六种微量营养素（每 100g 可食部）：fb 纤维 g；ca 钙 / fe 铁 / zn 锌 / kp 钾 / mgo 镁 / vc 维C，单位 mg
@@ -815,7 +822,6 @@ const MICRO_REF: Record<string, MicroRef> = {
   luobo: { fb: 1.0, ca: 36, fe: 0.5, zn: 0.3, kp: 173, mgo: 12, vc: 21 },
   lianou: { fb: 2.6, ca: 39, fe: 1.4, zn: 0.3, kp: 243, mgo: 19, vc: 44 },
   shanyao: { fb: 0.8, ca: 16, fe: 0.3, zn: 0.2, kp: 213, mgo: 20, vc: 5 },
-  yutou: { fb: 1.0, ca: 36, fe: 1.0, zn: 0.5, kp: 378, mgo: 23, vc: 6 },
   lipuyutou: { fb: 1.0, ca: 35, fe: 0.9, zn: 0.5, kp: 370, mgo: 22, vc: 5 },
   xihongshi: { fb: 0.5, ca: 10, fe: 0.4, zn: 0.1, kp: 163, mgo: 9, vc: 14 },
   qiezi: { fb: 1.3, ca: 24, fe: 0.5, zn: 0.2, kp: 142, mgo: 13, vc: 5 },
@@ -920,7 +926,6 @@ const pickMicro = (src: Partial<MicroRef> | undefined): Partial<MicroRef> => {
   });
   return out;
 };
-const ZERO_MICRO: MicroRef = { fb: 0, ca: 0, fe: 0, zn: 0, kp: 0, mgo: 0, vc: 0 };
 const TOAST_CAT_ORDER: string[] = ["粉类", "液体", "糖与甜味", "油脂", "盐与酵母", "种面"];
 // 种面由「＋ 添加种面」板块管，不参与材料分组的快捷加料
 const TOAST_QUICK_CATS: string[] = TOAST_CAT_ORDER.filter((c) => c !== '种面');
@@ -928,7 +933,7 @@ const TOAST_QUICK_CATS: string[] = TOAST_CAT_ORDER.filter((c) => c !== '种面')
 const TOAST_CAT_COLOR: Record<string, string> = {
   粉类: '#1D4ED8',
   液体: '#2E7C9E',
-  糖与甜味: '#DC2626',
+  糖与甜味: '#8A5333',
   油脂: '#64748B',
   盐与酵母: '#475569',
   种面: '#7A5EA8',
@@ -1040,22 +1045,6 @@ function getAddedSugarPer100(ing: { k_id: string; n: string; c: number; sugar: b
 function ingKcalPer100(ing: { k: number; c: number; p: number; f: number } | undefined): number {
   if (!ing) return 0;
   return ing.k > 0 ? ing.k : ing.c * 4 + ing.p * 4 + ing.f * 9;
-}
-
-function copyTextSafe(text: string): boolean {
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 // ======================== 身体数据（body 模块 · 合并第 2 步） ========================
@@ -1260,6 +1249,23 @@ const BODY_DEFAULT_PARAMS: BodyParams = {
   weeklyGainMaxPct: 0.5,
   bulkCapMinKg: 3,
   bulkCapMaxKg: 4,
+};
+
+// 目标模拟器滑块 · iOS 风格（细轨道 + 左侧蓝色已选段 + 白色圆钮带投影）
+const IOS_RANGE_CSS = `
+.rm-ios-range{-webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer;}
+.rm-ios-range:focus{outline:none;}
+.rm-ios-range::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:linear-gradient(to right,#2563EB 0 var(--p,50%),#DFE4EA var(--p,50%) 100%);}
+.rm-ios-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;margin-top:-9px;border:none;border-radius:999px;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,0.22),0 2px 6px rgba(15,23,42,0.16);transition:transform .12s ease;}
+.rm-ios-range:active::-webkit-slider-thumb{transform:scale(1.08);}
+.rm-ios-range::-moz-range-track{height:4px;border-radius:999px;background:#DFE4EA;}
+.rm-ios-range::-moz-range-progress{height:4px;border-radius:999px;background:#2563EB;}
+.rm-ios-range::-moz-range-thumb{width:22px;height:22px;border:none;border-radius:999px;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,0.22),0 2px 6px rgba(15,23,42,0.16);}
+`;
+
+const rangeStyle = (v: number, min: number, max: number): React.CSSProperties => {
+  const pct = max > min ? Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100)) : 0;
+  return { ['--p']: `${pct}%` } as unknown as React.CSSProperties;
 };
 
 const BODY_SEED_RECORDS: BodyRecord[] = [
@@ -2093,14 +2099,13 @@ function SlideAdjustRow({
       onPointerLeave={handlePointerUp}
       onContextMenu={(e) => e.preventDefault()}
       style={{
-        backgroundColor: isSliding ? '#DBEAFE' : '#F8FAFC',
-        borderColor: isSliding ? '#2563EB' : '#E2E8F0',
+        backgroundColor: isSliding ? '#DBEAFE' : 'transparent',
         touchAction: isSliding ? 'none' : 'pan-y',
         WebkitTouchCallout: 'none',
         WebkitUserSelect: 'none',
         userSelect: 'none',
       }}
-      className="flex items-center gap-2 rounded-xl border px-3 py-2.5 select-none transition-colors shadow-xs"
+      className="flex items-center gap-2 rounded-md px-1 py-1 select-none transition-colors"
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
@@ -2128,19 +2133,19 @@ function SlideAdjustRow({
                 }
                 onSwap();
               }}
-              className="truncate text-left text-sm font-semibold text-[#0F172A] underline decoration-dotted decoration-[#2563EB]/50 underline-offset-4 hover:text-[#1D4ED8] transition-colors cursor-pointer select-none"
+              className="truncate text-left text-[11px] font-medium text-[#0F172A] hover:text-[#1D4ED8] transition-colors cursor-pointer select-none"
               title={onLongPress ? '点按替换食材 · 长按切换分组' : '点按替换此食材'}
             >
               {label}
             </button>
           ) : (
-            <span className="truncate text-sm font-semibold text-[#0F172A]">{label}</span>
+            <span className="truncate text-[11px] font-medium text-[#0F172A]">{label}</span>
           )}
           {onBadgeClick ? (
             <button
               type="button"
               onClick={onBadgeClick}
-              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold cursor-pointer active:scale-95 transition-transform"
+              className="shrink-0 rounded-full px-1 py-0.5 text-[9px] font-bold cursor-pointer active:scale-95 transition-transform"
               style={{ color: badgeColor, backgroundColor: `${badgeColor}18` }}
               title="切换分组"
             >
@@ -2148,30 +2153,30 @@ function SlideAdjustRow({
             </button>
           ) : (
             <span
-              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+              className="shrink-0 rounded-full px-1 py-0.5 text-[9px] font-bold"
               style={{ color: badgeColor, backgroundColor: `${badgeColor}18` }}
             >
               {badgeText}
             </span>
           )}
         </div>
-        {subtitle && <div className="mt-0.5 text-[11px] text-[#475569]">{subtitle}</div>}
+        {subtitle && <div className="mt-px text-[8.5px] text-[#475569]">{subtitle}</div>}
       </div>
 
       <button
         type="button"
         onClick={onEdit}
-        className="shrink-0 rounded-lg bg-[#F1F5F9] px-2.5 py-1 text-sm font-bold text-[#1D4ED8] hover:bg-[#E2E8F0] transition-colors cursor-pointer"
+        className="shrink-0 rounded-md px-1 py-0.5 text-[12px] font-semibold text-[#2563EB] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
         title="点击直接修改克重"
       >
-        {fmt01(grams)}<span className="ml-0.5 text-[11px] font-medium">g</span>
+        {fmt01(grams)}<span className="ml-0.5 text-[10px] font-medium">g</span>
       </button>
 
       {onSwap && (
         <button
           type="button"
           onClick={onSwap}
-          className="shrink-0 rounded-lg p-1.5 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+          className="shrink-0 rounded-md p-1 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#1D4ED8] transition-colors cursor-pointer"
           title="替换食材"
         >
           <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -2182,7 +2187,7 @@ function SlideAdjustRow({
         <button
           type="button"
           onClick={onDelete}
-          className="shrink-0 rounded-lg p-1.5 text-[#475569] hover:bg-[#fde8e3] hover:text-[#DC2626] transition-colors cursor-pointer"
+          className="shrink-0 rounded-md p-1 text-[#475569] hover:bg-[#fde8e3] hover:text-[#DC2626] transition-colors cursor-pointer"
           title="删除"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -2295,7 +2300,7 @@ function SlideEditRow({
         WebkitUserSelect: 'none',
         userSelect: 'none',
       }}
-      className={`rounded-xl border px-1.5 py-1 transition-colors ${className}`}
+      className={`rounded-xl  px-1.5 py-1 transition-colors ${className}`}
     >
       {children}
     </div>
@@ -2369,26 +2374,25 @@ function PantryTile({ name, kcal, c, p, f, defaultG, isEdited, onAdd, onLongEdit
       onClick={handleClick}
       onContextMenu={(e) => e.preventDefault()}
       style={{
-        backgroundColor: pressing ? '#DBEAFE' : '#F8FAFC',
-        borderColor: pressing ? '#2563EB' : isEdited ? '#2563EB88' : '#E2E8F0',
+        backgroundColor: pressing ? '#DBEAFE' : 'transparent',
         WebkitTouchCallout: 'none',
         WebkitUserSelect: 'none',
         userSelect: 'none',
       }}
-      className="flex flex-col items-stretch rounded-xl border px-2 py-1.5 text-left select-none transition-transform active:scale-[0.97] cursor-pointer"
+      className="flex flex-col items-stretch rounded-md px-1 py-1 text-left select-none transition-transform active:scale-[0.97] cursor-pointer"
       title="点按加入配方 · 长按修改碳蛋脂/钠/默认克重"
     >
       <div className="flex items-center justify-between gap-1">
-        <span className="truncate text-[12px] font-bold text-[#0F172A] leading-tight">
+        <span className="truncate text-[11px] font-medium text-[#0F172A] leading-tight">
           {isEdited && <span className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full bg-[#2563EB] align-middle" />}
           {name}
         </span>
-        <span className="shrink-0 rounded bg-[#F1F5F9] px-1 py-0.5 text-[9.5px] font-bold text-[#475569] leading-none">
+        <span className="shrink-0 text-[8.5px] text-[#475569] leading-none">
           {fmt01(defaultG)}g
         </span>
       </div>
-      <div className="mt-1 flex items-center justify-between text-[9.5px] text-[#475569] leading-none tabular-nums">
-        <span className="font-semibold text-[#1D4ED8]">{fmtInt(kcal)}</span>
+      <div className="mt-px flex items-center justify-between text-[8.5px] text-[#475569] leading-none tabular-nums">
+        <span className="font-semibold text-[#2563EB]">{fmtInt(kcal)}</span>
         <span className="truncate pl-1">
           {fmt01(c)}/{fmt01(p)}/{fmt01(f)}
         </span>
@@ -2476,21 +2480,20 @@ function CatalogCard({
       }}
       onContextMenu={(e) => e.preventDefault()}
       style={{
-        backgroundColor: pressing ? '#DBEAFE' : '#F8FAFC',
-        borderColor: pressing ? accentColor : '#E2E8F0',
+        backgroundColor: pressing ? '#DBEAFE' : 'transparent',
         WebkitTouchCallout: 'none',
         WebkitUserSelect: 'none',
         userSelect: 'none',
       }}
-      className="cursor-pointer rounded-2xl border p-2.5 select-none transition-colors shadow-xs"
+      className="cursor-pointer rounded-md px-1 py-1 select-none transition-colors"
       title="点按载入配方 · 长按编辑配方材料"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-sm font-bold text-[#0F172A]">{name}</span>
+            <span className="truncate text-[11px] font-medium text-[#0F172A]">{name}</span>
             <span
-              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+              className="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold text-white"
               style={{ backgroundColor: accentColor }}
             >
               {catBadge}
@@ -2500,7 +2503,7 @@ function CatalogCard({
 
         <div className="flex shrink-0 items-center gap-1">
           <span
-            className="rounded-lg px-2 py-0.5 text-xs font-bold text-white"
+            className="rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white"
             style={{ backgroundColor: accentColor }}
           >
             {fmtInt(kcalPer100)}<span className="ml-0.5 text-[9px] font-medium opacity-85">kcal</span>
@@ -2533,17 +2536,17 @@ function CatalogCard({
       </div>
 
       {/* Metrics row: Main weight · C/P/F · Salt · Sugar */}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-[#E2E8F0]/60 pt-1.5 text-[11px] text-[#0F172A] tabular-nums">
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[8.5px] text-[#0F172A] tabular-nums">
         <span className="font-semibold text-[#475569]">{lineMain}</span>
         <span>
-          <span className="font-bold text-[#CA8A04]">碳 {fmt01(c)}</span>
+          <span className="font-semibold text-[#A855F7]">碳 {fmt01(c)}</span>
           <span className="mx-1 text-[#E2E8F0]">·</span>
-          <span className="font-bold text-[#0284C7]">蛋 {fmt01(p)}</span>
+          <span className="font-semibold text-[#A16207]">蛋 {fmt01(p)}</span>
           <span className="mx-1 text-[#E2E8F0]">·</span>
-          <span className="font-bold text-[#E11D48]">脂 {fmt01(f)}</span>
+          <span className="font-semibold text-[#C2410C]">脂 {fmt01(f)}</span>
         </span>
-        <span className="font-semibold text-[#C2410C]">{saltText}</span>
-        <span className="font-semibold text-[#A16207]">{sugarText}</span>
+        <span className="font-semibold text-[#8A6FB0]">{saltText}</span>
+        <span className="font-semibold text-[#2563EB]">{sugarText}</span>
       </div>
     </div>
   );
@@ -2553,8 +2556,9 @@ function CatalogCard({
 
 export default function App() {
   const savedInit = useMemo(() => loadSaved(), []);
-  const [mode, setMode] = useState<AppMode>('cn');
-  const [tab, setTab] = useState<AppTab>('recipe');
+  const [mode, setMode] = useState<AppMode>(() => readDefaultMode());
+  const [tab, setTab] = useState<AppTab>(() => readDefaultTab());
+  const [defaultTab, setDefaultTab] = useState<string>(() => readDefaultEntry().id);
   // 二级导航：配方页内「配方 / 热量」分段；「我的」页内「菜单 / 食材库」页栈
   const [recipeSub, setRecipeSub] = useState<RecipeSub>('recipe');
   const [meSub, setMeSub] = useState<'menu' | 'pantry'>('menu');
@@ -2605,6 +2609,19 @@ export default function App() {
   // ---- 边缘滑动返回：从左边缘向内滑 = 回上一层（子页 → 概览，其他页 → 配方首页） ----
   const goBackRef = useRef<() => void>(() => {});
   goBackRef.current = () => {
+    // 摄入页「记进这一餐」里再开的选料整页：先关它，退回上一页
+    if (pickTabRef.current) {
+      setPickTab(null);
+      setIngPickQuery('');
+      return;
+    }
+    // 摄入页「给这一餐加一样」整页：先关这一页
+    if (intakeAddMealRef.current) {
+      setIntakeAddMeal(null);
+      setPickMeal(null);
+      setPickTab(null);
+      return;
+    }
     // 身体参数整页：先关这一页（同「我的」那种子页返回）
     if (tab === 'body' && bodyParamPageRef.current) {
       setBodyParamPage(false);
@@ -2709,10 +2726,16 @@ export default function App() {
   // 摄入页横滑切日期需要读到最新日期
   const intakeDateRef = useRef<string>(localDateKey());
 
-  const applySwipeShift = (px: number, animate: boolean) => {
+  const applySwipeShift = (
+    px: number,
+    animate: boolean | number,
+    opts?: { easing?: string },
+  ) => {
     const el = mainRef.current;
     if (!el) return;
-    el.style.transition = animate ? 'transform 240ms cubic-bezier(0.22,0.61,0.36,1)' : 'none';
+    const ms = typeof animate === 'number' ? animate : animate ? 240 : 0;
+    const easing = opts?.easing || 'cubic-bezier(0.22,0.61,0.36,1)';
+    el.style.transition = ms > 0 ? `transform ${ms}ms ${easing}` : 'none';
     el.style.transform = px === 0 ? '' : `translate3d(${px}px,0,0)`;
   };
 
@@ -2747,6 +2770,8 @@ export default function App() {
     let edgeBack = false;
     let intakeSwipe = false;
     let subPageSwipe = false;
+    // 摄入页切日期的过渡动画进行中：屏蔽新手势，避免动画被二次拖动打断
+    let intakeAnim = false;
 
     const resetSwipe = () => {
       live = false;
@@ -2759,13 +2784,19 @@ export default function App() {
 
     const beginSwipe = (x: number, y: number, target: EventTarget | null, touch: boolean) => {
       const node = target as HTMLElement | null;
+      if (intakeAnim) {
+        resetSwipe();
+        return;
+      }
       // 整页子页（身体参数 / 目录编辑 / 食材库创建 / 成品熟重）挂在 main 外面，也要能起手
       const subPageOpen = Boolean(
         bodyParamPageRef.current ||
           editingCatalogCnRef.current ||
           editingCatalogToastRef.current ||
           createIngRef.current ||
-          dishDraftRef.current,
+          dishDraftRef.current ||
+          intakeAddMealRef.current ||
+          pickTabRef.current,
       );
       if (!node || (!home.contains(node) && !subPageOpen)) {
         resetSwipe();
@@ -2823,7 +2854,16 @@ export default function App() {
         applySwipeShift(Math.min(dx * 0.55, 120), false);
         return;
       }
-      if (intakeSwipe || subPageSwipe) {
+      if (intakeSwipe) {
+        lastDx = dx;
+        // 摄入页切日期：手指近似 1:1 跟手（收 0.9），位移封顶到 42% 屏宽，不再用 0.3 的粘滞系数
+        const w = mainRef.current ? mainRef.current.clientWidth : window.innerWidth;
+        const cap = w * 0.42;
+        const shift = Math.max(-cap, Math.min(cap, dx * 0.9));
+        applySwipeShift(shift, false);
+        return;
+      }
+      if (subPageSwipe) {
         lastDx = dx;
         applySwipeShift(dx * 0.3, false);
         return;
@@ -2840,7 +2880,8 @@ export default function App() {
       const dx = wasLive ? lastDx : 0;
       resetSwipe();
       if (!wasLive) {
-        applySwipeShift(0, true);
+        // 切日期动画进行中抬手（轻点 / 被 intakeAnim 拦下的起手）：不要动 transform，否则会把滑出动画打断成回弹
+        if (!intakeAnim) applySwipeShift(0, true);
         return;
       }
       if (wasEdge) {
@@ -2875,17 +2916,40 @@ export default function App() {
         }
         return;
       }
-      // 摄入页：左滑看后一天，右滑看前一天
+      // 摄入页：左滑看后一天，右滑看前一天（iOS 分页手感：顺势滑出 → 换内容 → 从反方向滑入）
       if (wasIntake) {
         if (Math.abs(dx) >= 44) {
           blockClickUntil = performance.now() + 400;
           const delta = dx < 0 ? 1 : -1;
-          setIntakeDate((prev) => shiftDateKey(prev, delta));
-          window.scrollTo({ top: 0 });
-          applySwipeShift((dx < 0 ? -1 : 1) * 44, false);
-          window.requestAnimationFrame(() => applySwipeShift(0, true));
+          // 与顶部「›」按钮同一口径：未来最多 5 天，超出直接回弹不换日（原来手势可无限往后翻）
+          if (delta === 1 && intakeDateRef.current >= shiftDateKey(localDateKey(), 5)) {
+            applySwipeShift(0, 140, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' });
+            return;
+          }
+          const el = mainRef.current;
+          const w = el ? el.clientWidth : window.innerWidth;
+          const out = Math.min(w * 0.3, 120) * (dx < 0 ? -1 : 1);
+          intakeAnim = true;
+          // 1) 旧内容顺着手指方向继续滑出（纯位移，不做淡出）
+          applySwipeShift(out, 90, { easing: 'cubic-bezier(0.32,0.72,0,1)' });
+          window.setTimeout(() => {
+            setIntakeDate((prev) => shiftDateKey(prev, delta));
+            window.scrollTo({ top: 0 });
+            // 2) 新内容先落到反方向（无过渡），再从反方向滑入归位
+            applySwipeShift(-out, false);
+            window.requestAnimationFrame(() => {
+              window.requestAnimationFrame(() =>
+                applySwipeShift(0, 140, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' }),
+              );
+            });
+            window.setTimeout(() => {
+              intakeAnim = false;
+              applySwipeShift(0, 0);
+            }, 170);
+          }, 90);
         } else {
-          applySwipeShift(0, true);
+          // 未过阈值：顺势回位，没有“先反向跳一下再弹回”的过冲
+          applySwipeShift(0, 160, { easing: 'cubic-bezier(0.22,0.61,0.36,1)' });
         }
         return;
       }
@@ -2976,6 +3040,18 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [tab, bodyParamPage]);
+  // 摄入页往下滑之后，顶部浮出一条实时碳蛋脂（热量 + 碳/蛋/脂，超目标标红）
+  const [intakeFloat, setIntakeFloat] = useState(false);
+  useEffect(() => {
+    if (tab !== 'intake') {
+      setIntakeFloat(false);
+      return;
+    }
+    const onScroll = () => setIntakeFloat(window.scrollY > 120);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [tab]);
   useEffect(() => {
     return () => {
       if (undoHideTimerRef.current !== null) {
@@ -3177,6 +3253,30 @@ export default function App() {
   // 当前正在给哪一餐加东西（六个餐框各自的按钮先设它，选完料落到对应餐）
   const [pickMeal, setPickMeal] = useState<MealId | null>(null);
 
+  // 摄入页每餐右上角「＋」→ 整页二级页：上方三个入口（从成品 / 从配方 / 从食材），下方「最近添加」跨类型混排
+  const [intakeAddMeal, setIntakeAddMeal] = useState<MealId | null>(null);
+  const intakeAddMealRef = useRef<MealId | null>(null);
+  intakeAddMealRef.current = intakeAddMeal;
+  // 这一页自带全域搜索：输入即跨 成品/配方/食材 出结果
+  const [intakeAddQuery, setIntakeAddQuery] = useState('');
+  // 选料整页（点三个入口后打开）：单独一层，返回时先关它
+  const pickTabRef = useRef<'dish' | 'recipe' | 'ing' | null>(null);
+  pickTabRef.current = pickTab;
+
+  // 上次给这个成品/配方/食材填的克数：打开克数弹窗时带出来，记入时写回
+  const lastIntakeGRef = useRef<Record<string, string>>(readLastIntakeG());
+  const lastIntakeG = (key: string, fallback = '100') => lastIntakeGRef.current[key] || fallback;
+  const rememberIntakeG = (key: string, g: number) => {
+    const v = String(Math.round(g * 10) / 10);
+    if (lastIntakeGRef.current[key] === v) return;
+    lastIntakeGRef.current = { ...lastIntakeGRef.current, [key]: v };
+    try {
+      localStorage.setItem(LAST_INTAKE_G_KEY, JSON.stringify(lastIntakeGRef.current));
+    } catch {
+      /* 写不进去就只在本次会话生效 */
+    }
+  };
+
   // 摄入页长按进入多选：复制到某天某餐 / 合成一份新菜谱进目录
   const [selIntake, setSelIntake] = useState<string[]>([]);
   const [copyPanelOpen, setCopyPanelOpen] = useState(false);
@@ -3313,12 +3413,11 @@ export default function App() {
   const [cnSteps, setCnSteps] = useState<CnStep[]>([]);
   const [cnNote, setCnNote] = useState<string>('');
   const [cnTips, setCnTips] = useState<string[]>([]);
-  const [isEditingCnNote, setIsEditingCnNote] = useState<boolean>(false);
   const [cnCookedW, setCnCookedW] = useState<number>(0);
   const [cnYieldText, setCnYieldText] = useState<string>('');
   const [isEditingYield, setIsEditingYield] = useState<boolean>(false);
   const [cnSplits, setCnSplits] = useState<number>(1);
-  const [cnRatioLock, setCnRatioLock] = useState<boolean>(true);
+  const [cnRatioLock, setCnRatioLock] = useState<boolean>(false);
 
   // Active Toast Recipe —— 同样默认空白
   const [toastName, setToastName] = useState<string>('新建吐司配方');
@@ -3330,13 +3429,12 @@ export default function App() {
   const [renamingPrefVal, setRenamingPrefVal] = useState<string>('');
   const [toastBoxes, setToastBoxes] = useState<number>(2);
   const [toastNote, setToastNote] = useState<string>('');
-  const [isEditingToastNote, setIsEditingToastNote] = useState<boolean>(false);
   const [toastBakedW, setToastBakedW] = useState<number>(0);
   const [toastYieldText, setToastYieldText] = useState<string>('88.0');
   const [isEditingToastYield, setIsEditingToastYield] = useState<boolean>(false);
-  const [toastBoxSize, setToastBoxSize] = useState<number>(450);
+  const [toastBoxSize] = useState<number>(450);
   const [toastSlices, setToastSlices] = useState<number>(19);
-  const [toastRatioLock, setToastRatioLock] = useState<boolean>(true);
+  const [toastRatioLock, setToastRatioLock] = useState<boolean>(false);
   const [tempCnDraft, setTempCnDraft] = useState<{
     name: string; tag: string; items: CnRecipeItem[]; steps: CnStep[]; note: string; tips: string[];
     cookedW: number; splits: number; rawW: number; kcal: number; ts: number;
@@ -3355,7 +3453,6 @@ export default function App() {
   const [catalogFilter, setCatalogFilter] = useState('全部');
   const [catalogSort, setCatalogSort] = useState<'time' | 'name'>('time');
   const [catalogSortDir, setCatalogSortDir] = useState<'asc' | 'desc'>('desc');
-  const [catalogSub, setCatalogSub] = useState<'recipes' | 'pantry'>('recipes');
   const [pantrySearch, setPantrySearch] = useState('');
 
   // Modals
@@ -3406,10 +3503,9 @@ export default function App() {
   const [swapIdx, setSwapIdx] = useState<number | null>(null);
   const [moveStageTarget, setMoveStageTarget] = useState<{ idx: number; name: string; stage: CnStage } | null>(null);
   const [swapMode, setSwapMode] = useState<SwapMode>('weight');
-  const [showSaveModal, setShowSaveModal] = useState(false);
-  const [saveNameInput, setSaveNameInput] = useState('');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [showBackupModal, setShowBackupModal] = useState(false);
+  // 配方页「新建配方」的类型选择弹窗（中餐 / 烘焙）
+  const [showNewRecipePick, setShowNewRecipePick] = useState(false);
   const [editingCatalogCn, setEditingCatalogCn] = useState<CnRecipe | null>(null);
   const [editingCatalogToast, setEditingCatalogToast] = useState<ToastRecipe | null>(null);
   // 目录编辑页 / 食材库创建页都是整页，横滑或左边缘滑都能返回
@@ -3418,15 +3514,12 @@ export default function App() {
   const editingCatalogToastRef = useRef<ToastRecipe | null>(null);
   editingCatalogToastRef.current = editingCatalogToast;
   const [catAddKey, setCatAddKey] = useState<string>('');
-  const [importText, setImportText] = useState('');
   const [showCoverModal, setShowCoverModal] = useState(false);
   const [coverTargetId, setCoverTargetId] = useState('');
   const [coverRenameOpen, setCoverRenameOpen] = useState(false);
   const [coverRenameInput, setCoverRenameInput] = useState('');
   const [intakeDraft, setIntakeDraft] = useState<IntakeDraft | null>(null);
   const [intakeGoalDraft, setIntakeGoalDraft] = useState<IntakeGoalDraft | null>(null);
-  const [bodyDraft, setBodyDraft] = useState<BodyProfile | null>(null);
-  const [autoTarget, setAutoTarget] = useState(true);
 
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams });
@@ -3460,7 +3553,7 @@ export default function App() {
   const intakeRemain = intakeGoal.kcal - intakeDayTotals.kcal;
 
   // ---- 近 7 / 30 天趋势（按天汇总，锚点=今天） ----
-  const [intakeRange, setIntakeRange] = useState<7 | 30>(7);
+  const [intakeRange] = useState<7 | 30>(7);
   const intakeTrend = useMemo(() => {
     const byDate = new Map<string, { kcal: number; c: number; p: number; f: number; na: number; n: number }>();
     intakeLog.forEach((e) => {
@@ -3549,38 +3642,6 @@ export default function App() {
       showToast(`已导出：${fileName}`);
     } catch {
       showToast('导出失败，请重试');
-    }
-  };
-
-  const handleCopyIntakeSummary = async () => {
-    const logged = intakeTrend.days.filter((d) => d.n > 0);
-    if (logged.length === 0) {
-      showToast('这几天还没有记录');
-      return;
-    }
-    const head = ['日期', '总热量kcal', '碳水g', '蛋白g', '脂肪g', '钠mg', '笔数'];
-    const lines = [head.join('\t')];
-    logged.forEach((d) => {
-      lines.push([d.date, String(Math.round(d.kcal)), fmt01(d.c), fmt01(d.p), fmt01(d.f), String(Math.round(d.na)), String(d.n)].join('\t'));
-    });
-    const text = lines.join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(`已复制 ${logged.length} 天日汇总，可直接粘进表格`);
-    } catch {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast(ok ? `已复制 ${logged.length} 天日汇总` : '复制失败，可改用「导出明细 CSV」');
-      } catch {
-        showToast('复制失败，可改用「导出明细 CSV」');
-      }
     }
   };
 
@@ -3772,15 +3833,16 @@ export default function App() {
   // Keep 熟成率 % display synced only when user is not typing into it
   useEffect(() => {
     if (isEditingYield) return;
-    if (cnStats.rawW > 0 && cnCookedW > 0) {
-      setCnYieldText(fmt01((cnCookedW * 100) / cnStats.rawW));
+    if (cnStats.rawW > 0) {
+      const pct = cnCookedW > 0 ? (cnCookedW * 100) / cnStats.rawW : cnStats.estYieldPct;
+      setCnYieldText(fmt01(pct));
     } else {
       setCnYieldText('');
     }
-  }, [cnCookedW, cnStats.rawW, isEditingYield]);
+  }, [cnCookedW, cnStats.rawW, cnStats.estYieldPct, isEditingYield]);
 
   const toastStats = useMemo(() => {
-    let flourG = 0, mainFlourG = 0, doughG = 0, prefG = 0, waterEq = 0, fatG = 0, sugarG = 0, saltG = 0, yeastG = 0;
+    let flourG = 0, mainFlourG = 0, doughG = 0, prefG = 0, waterEq = 0, fatG = 0, sugarG = 0, saltG = 0, yeastG = 0, yeastDryEqG = 0;
     let totalKcal = 0, totalCarb = 0, totalProt = 0, totalFat = 0;
     let totalFb = 0, totalCa = 0, totalFe = 0, totalZn = 0, totalKp = 0, totalMgo = 0, totalVc = 0;
     const contribMap = new Map<string, { name: string; g: number; kcal: number }>();
@@ -3796,7 +3858,7 @@ export default function App() {
       if (ing.fat) fatG += g;
       sugarG += (getAddedSugarPer100(ing) * g) / 100;
       if (ing.salt) saltG += g;
-      if (ing.yeast) yeastG += g;
+      if (ing.yeast) { yeastG += g; yeastDryEqG += key === 'yeastFresh' ? g / 3 : g; }
       const kcal = (ingKcalPer100(ing) * g) / 100;
       totalKcal += kcal;
       totalCarb += (ing.c * g) / 100;
@@ -3847,6 +3909,8 @@ export default function App() {
       saltG,
       sugarG,
       fatG,
+      yeastG,
+      yeastDryEqG,
       waterEq,
       bakedYieldPct: doughG > 0 ? (effBakedW * 100) / doughG : 88,
       sugarPer100Baked: effBakedW > 0 ? (sugarG * 100) / effBakedW : 0,
@@ -3854,6 +3918,7 @@ export default function App() {
       fatPctOnFlour: flourG > 0 ? (fatG * 100) / flourG : 0,
       sugarPctOnFlour: flourG > 0 ? (sugarG * 100) / flourG : 0,
       saltPctOnFlour: flourG > 0 ? (saltG * 100) / flourG : 0,
+      yeastPctOnFlour: flourG > 0 ? (yeastDryEqG * 100) / flourG : 0,
       totalKcal,
       totalCarb,
       totalProt,
@@ -4867,6 +4932,39 @@ export default function App() {
     showToast('已重置为空白配方');
   };
 
+  // 「新建配方」：先选类型，再直接跳进该模式的空白配方页（原草稿进撤销栈）
+  const startNewRecipe = (m: AppMode) => {
+    if (m === 'cn') {
+      pushCnUndo('新建空白中餐');
+      setCnName('新建中餐配方');
+      setCnTag('空白配方');
+      setCnItems([]);
+      setCnSteps([]);
+      setCnNote('');
+      setCnTips([]);
+      setCnCookedW(0);
+      setCnSplits(1);
+    } else {
+      pushToastUndo('新建空白烘焙');
+      setToastName('新建吐司配方');
+      setToastTag('空白配方');
+      setToastItems([]);
+      setToastPrefs([]);
+      setEditingPrefIdx(null);
+      setToastNote('');
+      setToastBakedW(0);
+    }
+    setPickerStage(null);
+    setMode(m);
+    if (pantrySub !== 'dish') setPantrySub(m);
+    setCatalogFilter('全部');
+    setTab('recipe');
+    setRecipeSub('recipe');
+    setShowNewRecipePick(false);
+    window.scrollTo({ top: 0 });
+    showToast(m === 'cn' ? '已新建中餐配方' : '已新建烘焙配方');
+  };
+
   const saveRecipeAsNew = (clean: string) => {
     if (!clean) return;
     if (mode === 'cn') {
@@ -4904,14 +5002,6 @@ export default function App() {
     setCatalogSortDir('desc');
   };
 
-  const confirmSaveRecipe = () => {
-    const clean = saveNameInput.trim();
-    if (!clean) return;
-    saveRecipeAsNew(clean);
-    setShowSaveModal(false);
-    showToast(`已保存「${clean}」到目录`);
-  };
-
   // 覆盖老配方：只按「同名」匹配，不再让用户从全局列表里挑
   const startCoverOldRecipe = () => {
     const curName = (mode === 'cn' ? cnName : toastName).trim();
@@ -4925,7 +5015,7 @@ export default function App() {
         : [...toastCustom, ...TOAST_PRESETS.map((p) => toastPresetEdits[p.id] || p)];
     const hit = pool.find((r) => (r.name || '').trim() === curName);
     if (!hit) {
-      showToast(`目录里没有叫「${curName}」的配方；要另存就用「存新配方」`);
+      showToast(`目录里没有叫「${curName}」的配方，无法覆盖`);
       return;
     }
     setCoverTargetId(hit.id);
@@ -4936,7 +5026,7 @@ export default function App() {
 
   const confirmCoverOldRecipe = () => {
     const id = coverTargetId;
-    if (!id) { showToast('没找到同名配方，可改用「存新配方」'); return; }
+    if (!id) { showToast('没找到同名配方，请先在目录里建一条同名配方'); return; }
     if (mode === 'cn') {
       const base = [...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)].find((r) => r.id === id);
       if (!base) { showToast('未找到目标配方'); return; }
@@ -4975,12 +5065,11 @@ export default function App() {
     setCnSteps(r.steps || []);
     setCnNote(r.note || '');
     setCnTips(r.tips || []);
-    setIsEditingCnNote(false);
     setCnCookedW(r.cookedW || 0);
     setCnSplits(r.splits || 3);
     setCnUndoStack([]);
     setTab('recipe');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
     showToast(`已载入「${r.name}」`);
   };
 
@@ -5005,13 +5094,12 @@ export default function App() {
     setToastPrefs(clonedPrefs);
     setEditingPrefIdx(null);
     setToastNote(r.desc || '');
-    setIsEditingToastNote(false);
     setToastBoxes(nextBoxes);
     setToastSlices(nextSlices);
     setToastBakedW(0);
     setToastUndoStack([]);
     setTab('recipe');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
     showToast(`已载入「${r.name}」（默认 ${nextBoxes} 盒 · ${nextSlices} 片）`);
   };
 
@@ -5057,10 +5145,13 @@ export default function App() {
 
   const activeStats = mode === 'cn' ? cnStats : toastStats;
   const macroPieData = [
-    { name: '碳水', value: Math.max(0.1, Number(activeStats.carbPct.toFixed(1))), color: '#2563EB' },
-    { name: '蛋白', value: Math.max(0.1, Number(activeStats.protPct.toFixed(1))), color: '#3F6E82' },
-    { name: '脂肪', value: Math.max(0.1, Number(activeStats.fatPct.toFixed(1))), color: '#DC2626' },
+    { name: '碳水', value: Math.max(0.1, Number(activeStats.carbPct.toFixed(1))), color: '#A855F7' },
+    { name: '蛋白', value: Math.max(0.1, Number(activeStats.protPct.toFixed(1))), color: '#F5D022' },
+    { name: '脂肪', value: Math.max(0.1, Number(activeStats.fatPct.toFixed(1))), color: '#FF9F0A' },
   ];
+  // 配方页碳蛋脂配色与摄入页统一（紫/黄/橙），浅底文字用同色系加深墨色保证可读
+  const macroInk = (c: string) =>
+    c === '#A855F7' ? '#7E22CE' : c === '#F5D022' ? '#A16207' : c === '#FF9F0A' ? '#C2410C' : c;
   const topContrib = activeStats.contrib.slice(0, 7).map((c) => ({
     name: c.name.length > 6 ? `${c.name.slice(0, 6)}…` : c.name,
     kcal: Math.round(c.kcal),
@@ -6124,18 +6215,6 @@ export default function App() {
     reader.readAsText(file, 'utf-8');
   };
 
-  const handleImportBackup = () => {
-    try {
-      const parsed = JSON.parse(importText);
-      applyBackupObject(parsed);
-      setImportText('');
-      setShowBackupModal(false);
-      showToast('备份已成功导入');
-    } catch {
-      showToast('JSON 格式有误，请检查后重试');
-    }
-  };
-
   // Picker options list
   const pickerList = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
@@ -6184,7 +6263,7 @@ export default function App() {
   const theme =
     mode === 'cn'
       ? {
-          pageBg: '#F8FAFC',
+          pageBg: '#EDF1F5',
           heroBg: '#0F172A',
           heroText: '#F8FAFC',
           accent: '#2563EB',
@@ -6197,7 +6276,7 @@ export default function App() {
           navActive: '#2563EB',
         }
       : {
-          pageBg: '#F8FAFC',
+          pageBg: '#EDF1F5',
           heroBg: '#0F172A',
           heroText: '#F8FAFC',
           accent: '#2563EB',
@@ -6208,6 +6287,20 @@ export default function App() {
           navBg: '#FFFFFF',
           navBorder: '#E2E8F0',
           navActive: '#2563EB',
+        };
+
+  // 模式标识（不改配色，只靠图标 + hero 微纹理区分中餐/烘焙）
+  const ModeIcon = mode === 'cn' ? Soup : Croissant;
+  const heroTexture =
+    mode === 'cn'
+      ? {
+          backgroundImage:
+            'repeating-linear-gradient(0deg, rgba(255,255,255,0.055) 0px, rgba(255,255,255,0.055) 1px, rgba(255,255,255,0) 1px, rgba(255,255,255,0) 6px)',
+        }
+      : {
+          backgroundImage:
+            'radial-gradient(rgba(255,255,255,0.105) 1px, rgba(255,255,255,0) 1px)',
+          backgroundSize: '7px 7px',
         };
 
   // ---- 安卓输入法：弹窗里点开输入框时，把弹窗顶到上方，并给输入法留出空隙 ----
@@ -6270,6 +6363,15 @@ export default function App() {
       document.removeEventListener('focusout', onFocusOut);
     };
   }, []);
+
+  // 备注框随内容自动增高（框长按实际输入文字变化）
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = noteRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [cnNote, toastNote, mode, tab, recipeSub]);
 
   // Globally prevent text selection, dragging selection, and long-press copy/paste menu (works in Canvas & Android WebView)
   useEffect(() => {
@@ -6354,8 +6456,27 @@ export default function App() {
     setPantrySearch('');
     // 食材库页停在「中餐食材/烘焙原料」时跟模式一起切（成品熟重不受影响）
     if (pantrySub !== 'dish') setPantrySub(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0 });
     showToast(next === 'toast' ? '已切换到烘焙室' : '已切换到中餐配方');
+  };
+
+  // 目录页双模式分类：点具体分类 → 切到该模式并直接进对应配方页；「全部 / 自建」只筛列表
+  const pickCatalogCat = (m: AppMode, cat: string) => {
+    if (mode !== m) {
+      setMode(m);
+      if (pantrySub !== 'dish') setPantrySub(m);
+    }
+    setCatalogFilter(cat);
+    // 只在目录页筛下面的列表，不跳转到配方页
+    const lbl =
+      cat === '全部'
+        ? '全部'
+        : cat === '自建'
+          ? '自建'
+          : m === 'toast'
+            ? TOAST_KIND_LABEL[cat] || cat
+            : cat;
+    showToast(`已筛选：${m === 'cn' ? '中餐' : '烘焙'} · ${lbl}`);
   };
 
   // 模式胶囊：显示当前模式，点按切换
@@ -6364,7 +6485,7 @@ export default function App() {
       type="button"
       onClick={switchMode}
       title="点按切换中餐 / 烘焙"
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[11px] font-bold text-[#475569] active:scale-95 transition-transform cursor-pointer ${extra}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full  bg-[#F8FAFC] px-2 py-1 text-[11px] font-bold text-[#475569] active:scale-95 transition-transform cursor-pointer ${extra}`}
     >
       {mode === 'cn' ? <Soup className="h-3.5 w-3.5" /> : <Croissant className="h-3.5 w-3.5" />}
       {mode === 'cn' ? '中餐' : '烘焙'}
@@ -6379,7 +6500,7 @@ export default function App() {
       onClick={() => {
         setTab('me');
         setMeSub('menu');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0 });
       }}
       title="我的 / 设置"
       className={`flex items-center justify-center rounded-[10px] px-2.5 py-1.5 text-[#475569] active:scale-95 transition-transform cursor-pointer ${extra}`}
@@ -6390,8 +6511,6 @@ export default function App() {
 
   // 摄入页每一笔的通用行（六餐框内复用）；长按进入多选，选中后行首出现蓝色勾标
   const renderIntakeRow = (e: IntakeEntry) => {
-    const t = new Date(e.ts);
-    const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
     const picked = selIntake.includes(e.id);
     const multi = selIntake.length > 0;
     const toggleSel = () => {
@@ -6406,8 +6525,8 @@ export default function App() {
     return (
       <div
         key={e.id}
-        className="flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors select-none"
-        style={{ backgroundColor: picked ? '#EFF6FF' : theme.cardBg, borderColor: picked ? '#2563EB' : theme.border }}
+        className="flex items-center gap-1.5 rounded-md px-1 py-1 transition-colors select-none"
+        style={{ backgroundColor: picked ? '#EFF6FF' : 'transparent' }}
         onClick={() => {
           // 长按抬手后紧跟的那一次 click 吞掉；多选态下点整行任意位置都能加入/移出
           if (longPressFired.current) { longPressFired.current = false; return; }
@@ -6429,7 +6548,7 @@ export default function App() {
         onPointerLeave={clearLp}
         onPointerCancel={clearLp}
       >
-        {multi ? (
+        {multi && (
           <button
             type="button"
             onClick={(ev) => { ev.stopPropagation(); toggleSel(); }}
@@ -6443,8 +6562,6 @@ export default function App() {
           >
             {picked && <Check className="h-3 w-3" />}
           </button>
-        ) : (
-          <span className="w-9 shrink-0 text-[10px] font-semibold tabular-nums text-[#94A3B8]">{hhmm}</span>
         )}
         <button
           type="button"
@@ -6465,10 +6582,10 @@ export default function App() {
           className="min-w-0 flex-1 text-left cursor-pointer"
           title={multi ? '点按加入/移出选择' : '点按修改这一笔（长按多选）'}
         >
-          <div className="truncate text-sm font-bold text-[#0F172A]">{e.name}</div>
-          <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
+          <div className="truncate text-[11px] font-medium leading-tight text-[#0F172A]">{e.name}</div>
+          <div className="mt-px text-[8.5px] leading-tight tabular-nums text-[#475569]">
             {e.g > 0 && <span>{fmt01(e.g)}g · </span>}
-            <span className="font-bold text-[#2563EB]">{Math.round(e.kcal)} kcal</span>
+            <span className="font-semibold text-[#2563EB]">{Math.round(e.kcal)} kcal</span>
             <span className="ml-1.5">碳 {fmt01(e.c)} · 蛋 {fmt01(e.p)} · 脂 {fmt01(e.f)}</span>
           </div>
         </button>
@@ -6481,10 +6598,10 @@ export default function App() {
             setSelIntake((prev) => prev.filter((x) => x !== e.id));
             showToast('已删除这一笔 · 可撤销');
           }}
-          className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
+          className="shrink-0 rounded-lg p-1 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
           title="删除这一笔"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="h-3 w-3" />
         </button>
       </div>
     );
@@ -6646,7 +6763,6 @@ export default function App() {
     setCatalogSort('time');
     setCatalogSortDir('desc');
     setTab('catalog');
-    setCatalogSub('recipes');
     window.scrollTo({ top: 0 });
   };
 
@@ -6660,6 +6776,7 @@ export default function App() {
       }}
       className="min-h-screen text-[#0F172A] font-sans antialiased transition-colors duration-200 select-none"
     >
+      <style>{IOS_RANGE_CSS}</style>
       {/* ---------------- SCROLL-DOWN STICKY TOP SUMMARY BAR ---------------- */}
       <div
         style={{
@@ -6667,7 +6784,7 @@ export default function App() {
           color: theme.heroText,
           paddingTop: 'env(safe-area-inset-top, 0px)',
         }}
-        className={`fixed left-0 right-0 top-0 z-30 border-b border-white/10 shadow-lg transition-transform duration-200 ${
+        className={`fixed left-0 right-0 top-0 z-30  shadow-lg transition-transform duration-200 ${
           showStickyBar && tab === 'recipe' ? 'translate-y-0' : '-translate-y-full pointer-events-none'
         }`}
       >
@@ -6681,11 +6798,11 @@ export default function App() {
             </span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold tracking-wide text-[#F1F5F9]/90">
-            <span className="text-amber-300">碳 {fmt01(activeStats.per100Carb)}g</span>
+            <span className="text-[#A855F7]">碳 {fmt01(activeStats.per100Carb)}g</span>
             <span className="text-white/30">|</span>
-            <span className="text-sky-300">蛋 {fmt01(activeStats.per100Prot)}g</span>
+            <span className="text-[#F5D022]">蛋 {fmt01(activeStats.per100Prot)}g</span>
             <span className="text-white/30">|</span>
-            <span className="text-rose-300">脂 {fmt01(activeStats.per100Fat)}g</span>
+            <span className="text-[#FF9F0A]">脂 {fmt01(activeStats.per100Fat)}g</span>
             {mode === 'toast' && (
               <>
                 <span className="text-white/30">|</span>
@@ -6695,11 +6812,11 @@ export default function App() {
               </>
             )}
             <span className="text-white/30">|</span>
-            <span className="text-orange-200">
+            <span className="text-[#8A6FB0]">
               盐 {mode === 'cn' ? fmt01(cnStats.saltPctOnMain) : fmt01(toastStats.saltPctOnFlour)}%
             </span>
             <span className="text-white/30">|</span>
-            <span className="text-yellow-200">
+            <span className="text-[#2563EB]">
               糖 {mode === 'cn' ? fmt01(cnStats.sugarPctOnMain) : fmt01(toastStats.sugarPctOnFlour)}%
             </span>
           </div>
@@ -6719,7 +6836,7 @@ export default function App() {
           {/* ---------------- 配方页二级头：配方 / 热量 分段 + 模式胶囊 ---------------- */}
           {tab === 'recipe' && (
             <div className="flex items-center gap-2">
-              <div className="flex rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-0.5">
+              <div className="flex rounded-xl  bg-[#F8FAFC] p-0.5">
                 {(
                   [
                     { id: 'recipe' as const, label: '配方' },
@@ -6733,7 +6850,7 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setRecipeSub(id);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        window.scrollTo({ top: 0 });
                       }}
                       className={`rounded-[10px] px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                         on ? 'bg-[#1D4ED8] text-white' : 'text-[#475569]'
@@ -6754,9 +6871,10 @@ export default function App() {
           {tab === 'recipe' && recipeSub === 'recipe' && (
             <>
               {/* Hero Card */}
-              <div style={{ backgroundColor: theme.heroBg, color: theme.heroText }} className="rounded-2xl p-4 shadow-sm transition-colors duration-200">
+              <div style={{ backgroundColor: theme.heroBg, color: theme.heroText, ...heroTexture }} className="rounded-2xl p-4 shadow-sm transition-colors duration-200">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium tracking-wide text-[#F1F5F9]/70">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium tracking-wide text-[#F1F5F9]/70">
+                    <ModeIcon className="h-3.5 w-3.5" />
                     {mode === 'cn' ? '配方大师 · 中餐' : '配方大师 · 烘焙'}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -6844,142 +6962,78 @@ export default function App() {
                     : `总粉 ${fmtInt(toastStats.flourG)}g · 总面团 ${fmtInt(toastStats.doughG)}g · 每盒入模 ${fmtInt(toastStats.doughG / Math.max(1, toastBoxes))}g · 含水 ${fmt01(toastStats.hydrationPct)}% · ${fmtInt(toastStats.per100Kcal)} kcal/100g`}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold">
-                  <span className="text-amber-300">碳 {fmt01(activeStats.per100Carb)}g</span>
-                  <span className="text-sky-300">蛋 {fmt01(activeStats.per100Prot)}g</span>
-                  <span className="text-rose-300">脂 {fmt01(activeStats.per100Fat)}g</span>
-                  <span className="text-orange-200">
+                  <span className="text-[#A855F7]">碳 {fmt01(activeStats.per100Carb)}g</span>
+                  <span className="text-[#F5D022]">蛋 {fmt01(activeStats.per100Prot)}g</span>
+                  <span className="text-[#FF9F0A]">脂 {fmt01(activeStats.per100Fat)}g</span>
+                  <span className="text-[#8A6FB0]">
                     盐 {mode === 'cn' ? fmt01(cnStats.saltPctOnMain) : fmt01(toastStats.saltPctOnFlour)}%
                   </span>
-                  <span className="text-yellow-200">
+                  <span className="text-[#2563EB]">
                     糖 {mode === 'cn' ? fmt01(cnStats.sugarPctOnMain) : fmt01(toastStats.sugarPctOnFlour)}%
                   </span>
                 </div>
               </div>
 
-              {/* Toolbar: Ratio Lock + Quick Scale + Save / Reset */}
-              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2.5">
+              {/* Toolbar: Quick Scale + Save / Reset */}
+              <div className="rounded-2xl  bg-[#F8FAFC] p-3 space-y-2.5">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    mode === 'cn'
-                      ? setCnRatioLock((v) => !v)
-                      : setToastRatioLock((v) => !v)
-                  }
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
-                    (mode === 'cn' ? cnRatioLock : toastRatioLock)
-                      ? (mode === 'cn' ? 'bg-[#2563EB] text-white' : 'bg-[#2563EB] text-white')
-                      : (mode === 'cn' ? 'bg-[#F1F5F9] text-[#475569]' : 'bg-[#DBEAFE] text-[#1D4ED8]')
-                  }`}
-                  title="点按开关比例锁：开启后改任一材料克重，全部材料等比跟着变"
-                >
-                  {(mode === 'cn' ? cnRatioLock : toastRatioLock) ? (
-                    <Lock className="h-3 w-3" />
-                  ) : (
-                    <Unlock className="h-3 w-3" />
-                  )}
-                  比例锁{(mode === 'cn' ? cnRatioLock : toastRatioLock) ? '开' : '关'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSaveNameInput(mode === 'cn' ? cnName : toastName);
-                    setShowSaveModal(true);
-                  }}
-                  style={{ backgroundColor: theme.accent }}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
-                  title="存为新配方进目录"
-                >
-                  <BookmarkPlus className="h-3 w-3" />
-                  存新配方
-                </button>
-                <button
-                  type="button"
                   onClick={startCoverOldRecipe}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-bold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full  bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-bold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
                   title="覆盖老配方：按同名配方覆盖，同名不存在会提示你"
                 >
-                  <Check className="h-3 w-3" />
+                  <BookmarkPlus className="h-3 w-3" />
                   覆盖老配方
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowResetConfirm(true)}
-                  className="ml-auto shrink-0 rounded-lg p-1.5 text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
-                  title="重置为空白配方"
+                  onClick={() => setShowNewRecipePick(true)}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                  title="新建配方：可选新建中餐或烘焙空白配方"
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <Plus className="h-3 w-3" />
+                  新建配方
                 </button>
-              </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[0.5, 1.5, 2].map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => scaleRecipe(f)}
-                      className="rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-2.5 py-1 text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
-                    >
-                      {f}×
-                    </button>
-                  ))}
+                <div className="ml-auto flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={(mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) === 0}
-                    onClick={performUndo}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                      (mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0
-                        ? 'border-[#2563EB]/50 bg-[#DBEAFE] text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer'
-                        : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
-                    }`}
-                    title="撤销上一步修改"
+                    onClick={handleRestoreInitialRecipe}
+                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-full  bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-bold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                    title="恢复当前配方为初始数值"
                   >
-                    <Undo2 className="h-3.5 w-3.5" />
-                    {(mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0
-                      ? `撤销 (${mode === 'cn' ? cnUndoStack.length : toastUndoStack.length})`
-                      : '撤销'}
+                    <RotateCcw className="h-3 w-3" />
+                    恢复初始
                   </button>
-                  <div className="flex-1" />
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleRestoreInitialRecipe}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-2.5 py-1 text-xs font-bold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
-                      title="恢复当前配方为初始数值"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      恢复初始
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleTempSaveRecipe}
-                      className="inline-flex items-center justify-center rounded-lg bg-[#1D4ED8] p-1.5 text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                      title="临时保存当前修改"
-                      aria-label="临时保存"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleTempSaveRecipe}
+                    className="inline-flex items-center justify-center rounded-full bg-[#1D4ED8] p-2 text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                    title="临时保存当前修改"
+                    aria-label="临时保存"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                  </button>
                 </div>
+              </div>
               </div>
 
               {/* Weight & Key Ratio KPI Strip */}
               {mode === 'cn' ? (
                 <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-xl bg-[#F1F5F9] p-2.5 text-center">
-                      <div className="text-[10px] text-[#475569]">盐当量 (对主料)</div>
-                      <div className="text-sm font-bold text-[#0F172A]">{fmt01(cnStats.saltPctOnMain)}%</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="rounded-xl bg-[#F1F5F9] px-1.5 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">盐当量 (对主料)</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(cnStats.saltPctOnMain)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#F1F5F9] p-2.5 text-center">
-                      <div className="text-[10px] text-[#475569]">钠总量</div>
-                      <div className="text-sm font-bold text-[#0F172A]">{fmtInt(cnStats.sodiumMg)} mg</div>
+                    <div className="rounded-xl bg-[#F1F5F9] px-1.5 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">钠总量</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmtInt(cnStats.sodiumMg)} mg</div>
                     </div>
                   </div>
 
                   {tempCnDraft && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#1D4ED8]/35 bg-[#F8FAFC] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl  bg-[#F8FAFC] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="rounded bg-[#1D4ED8] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
@@ -7009,10 +7063,10 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2">
-                    <div className="grid grid-cols-4 gap-2 items-center">
+                  <div className="rounded-2xl  bg-[#F8FAFC] p-2.5 space-y-1.5">
+                    <div className="grid grid-cols-4 gap-1.5 items-center">
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">熟成率 %</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">熟成率 %</span>
                         <input
                           type="text"
                           inputMode="decimal"
@@ -7040,37 +7094,37 @@ export default function App() {
                               setCnCookedW(0);
                             }
                           }}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#2563EB] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#2563EB] focus:outline-none"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">熟重 g</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">熟重 g</span>
                         <input
                           type="number"
-                          value={cnCookedW > 0 ? cnCookedW : ''}
+                          value={cnCookedW > 0 ? cnCookedW : cnStats.estCookedW > 0 ? trunc01(cnStats.estCookedW) : ''}
                           placeholder={fmtInt(cnStats.estCookedW)}
                           onChange={(e) => setCnCookedW(Math.max(0, Number(e.target.value) || 0))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#2563EB] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#2563EB] focus:outline-none"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">分装份数</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">分装份数</span>
                         <input
                           type="number"
                           min={1}
                           value={cnSplits}
                           onChange={(e) => setCnSplits(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#2563EB] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#2563EB] focus:outline-none"
                         />
                       </label>
                       <div className="text-right">
-                        <div className="text-[10px] text-[#475569]">每份约</div>
+                        <div className="text-[9.5px] text-[#475569]">每份约</div>
                         <div className="text-xs font-bold text-[#1D4ED8]">
                           {fmtInt(cnStats.totalKcal / cnSplits)}<span className="text-[9px] font-normal"> kcal</span>
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0]/70 pt-1.5 text-[10px] text-[#475569]">
+                    <div className="flex items-center justify-between gap-2  pt-1.5 text-[10px] text-[#475569]">
                       <span>
                         预估熟成 <b className="text-[#1D4ED8]">{fmt01(cnStats.estYieldPct)}%</b>（约 <b className="text-[#0F172A]">{fmtInt(cnStats.estCookedW)}g</b>）
                         {(cnStats.meatG > 0 || cnStats.vegG > 0) && (
@@ -7096,27 +7150,27 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <div className="grid grid-cols-4 gap-2">
-                    <div className="rounded-xl bg-[#DBEAFE] p-2 text-center">
-                      <div className="text-[10px] text-[#1D4ED8]">含水率</div>
-                      <div className="text-sm font-bold text-[#1E3A8A]">{fmt01(toastStats.hydrationPct)}%</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">含水率</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.hydrationPct)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DBEAFE] p-2 text-center">
-                      <div className="text-[10px] text-[#1D4ED8]">糖比例</div>
-                      <div className="text-sm font-bold text-[#1E3A8A]">{fmt01(toastStats.sugarPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">糖比例</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.sugarPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DBEAFE] p-2 text-center">
-                      <div className="text-[10px] text-[#1D4ED8]">油脂比例</div>
-                      <div className="text-sm font-bold text-[#1E3A8A]">{fmt01(toastStats.fatPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">油脂比例</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.fatPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#DBEAFE] p-2 text-center">
-                      <div className="text-[10px] text-[#1D4ED8]">盐比例</div>
-                      <div className="text-sm font-bold text-[#1E3A8A]">{fmt01(toastStats.saltPctOnFlour)}%</div>
+                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                      <div className="text-[9.5px] leading-none text-[#475569]">盐比例</div>
+                      <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.saltPctOnFlour)}%</div>
                     </div>
                   </div>
 
                   {tempToastDraft && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#1D4ED8]/35 bg-[#F8FAFC] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl  bg-[#F8FAFC] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="rounded bg-[#1D4ED8] px-1.5 py-0.5 text-[9px] font-bold text-white">临时配方</span>
@@ -7147,10 +7201,10 @@ export default function App() {
                   )}
 
                   {/* Toast Baking Yield / Baked Weight / Boxes & Total Slices Editor */}
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-3 space-y-2.5">
-                    <div className="grid grid-cols-4 gap-2 items-center">
+                  <div className="rounded-2xl  bg-[#F8FAFC] p-2.5 space-y-1.5">
+                    <div className="grid grid-cols-4 gap-1.5 items-center">
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">烘烤得率 %</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">烘烤得率 %</span>
                         <input
                           type="text"
                           inputMode="decimal"
@@ -7178,38 +7232,38 @@ export default function App() {
                               setToastBakedW(0);
                             }
                           }}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#1D4ED8] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#1D4ED8] focus:outline-none"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">熟重 g</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">熟重 g</span>
                         <input
                           type="number"
-                          value={toastBakedW > 0 ? toastBakedW : ''}
+                          value={toastBakedW > 0 ? toastBakedW : toastStats.doughG > 0 ? trunc01(toastStats.doughG * 0.88) : ''}
                           placeholder={fmtInt(toastStats.doughG * 0.88)}
                           onChange={(e) => setToastBakedW(Math.max(0, Number(e.target.value) || 0))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#1D4ED8] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#1D4ED8] focus:outline-none"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">盒数</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">盒数</span>
                         <input
                           type="number"
                           min={1}
                           value={toastBoxes}
                           onChange={(e) => setToastBoxes(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#1D4ED8] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#1D4ED8] focus:outline-none"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] font-medium text-[#475569]">总片数</span>
+                        <span className="text-[9.5px] font-medium text-[#475569]">总片数</span>
                         <input
                           type="number"
                           min={0.5}
                           step={0.5}
                           value={toastSlices}
                           onChange={(e) => setToastSlices(Math.max(0.5, parseFloat(e.target.value) || 0.5))}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-sm font-semibold focus:border-[#1D4ED8] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[13px] font-semibold focus:border-[#1D4ED8] focus:outline-none"
                         />
                       </label>
                     </div>
@@ -7248,7 +7302,7 @@ export default function App() {
                 const yeastOpts = Object.values(TOAST_LIB).filter((x) => x.yeast || x.cat === '盐与酵母');
                 const allToastOpts = Object.values(TOAST_LIB);
                 return (
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2.5">
+                  <div className="rounded-2xl  bg-[#F8FAFC] p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
                         <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
@@ -7263,7 +7317,7 @@ export default function App() {
                         type="button"
                         onClick={() => addToastPref('tang')}
                         style={{ color: TOAST_CAT_COLOR['种面'], borderColor: `${TOAST_CAT_COLOR['种面']}80`, backgroundColor: `${TOAST_CAT_COLOR['种面']}10` }}
-                        className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                        className="rounded-full  px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
                         title="添加种面"
                       >
                         ＋ 添加种面
@@ -7271,7 +7325,7 @@ export default function App() {
                     </div>
 
                     {toastPrefs.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-[#DBEAFE] bg-[#F1F5F9]/60 p-3 text-center">
+                      <div className="rounded-xl  border-[#DBEAFE] bg-[#F1F5F9]/60 p-3 text-center">
                         <p className="text-[11px] text-[#475569]">当前为直接法（无种面），可一键添加：</p>
                         <div className="mt-2 flex flex-wrap justify-center gap-1.5">
                           {(['tang', 'yudane', 'pool', 'biga'] as const).map((k) => (
@@ -7280,7 +7334,7 @@ export default function App() {
                               type="button"
                               onClick={() => addToastPref(k)}
                               style={{ color: TOAST_CAT_COLOR['种面'], borderColor: `${TOAST_CAT_COLOR['种面']}80`, backgroundColor: `${TOAST_CAT_COLOR['种面']}10` }}
-                              className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                              className="rounded-full  px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
                             >
                               ＋ {TOAST_KIND_LABEL[k]}
                             </button>
@@ -7300,7 +7354,7 @@ export default function App() {
                           return (
                             <div
                               key={i}
-                              className={`rounded-xl border p-2.5 transition-colors ${
+                              className={`rounded-xl  p-2.5 transition-colors ${
                                 isEditing
                                   ? 'border-[#1D4ED8] bg-white'
                                   : 'border-[#E2E8F0] bg-[#F1F5F9]/60'
@@ -7334,7 +7388,7 @@ export default function App() {
                                         }
                                       }}
                                       placeholder="输入种面名称"
-                                      className="min-w-0 flex-1 rounded-md border border-[#1D4ED8] bg-white px-1.5 py-0.5 text-xs font-bold text-[#0F172A] focus:outline-none"
+                                      className="min-w-0 flex-1 rounded-md  bg-[#F1F5F9] px-1.5 py-0.5 text-xs font-bold text-[#0F172A] focus:outline-none"
                                     />
                                   ) : (
                                     <button
@@ -7489,7 +7543,7 @@ export default function App() {
 
                               {/* Inline Editor */}
                               {isEditing && (
-                                <div className="mt-2.5 space-y-2.5 border-t border-[#E2E8F0] pt-2.5 text-xs">
+                                <div className="mt-2.5 space-y-2.5  pt-2.5 text-xs">
                                   <div className="grid grid-cols-3 gap-2">
                                     <label className="col-span-2 block">
                                       <span className="text-[10px] text-[#475569]">种面名称</span>
@@ -7497,7 +7551,7 @@ export default function App() {
                                         type="text"
                                         value={pf.name}
                                         onChange={(e) => updateToastPref(i, { name: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-medium focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-medium focus:border-[#1D4ED8] focus:outline-none"
                                       />
                                     </label>
                                     <label className="block">
@@ -7505,7 +7559,7 @@ export default function App() {
                                       <select
                                         value={pf.kind}
                                         onChange={(e) => switchToastPrefKind(i, e.target.value)}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1 text-xs font-medium focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-xs font-medium focus:border-[#1D4ED8] focus:outline-none"
                                       >
                                         {Object.entries(TOAST_KIND_LABEL).map(([k, lbl]) => (
                                           <option key={k} value={k}>{lbl}</option>
@@ -7529,7 +7583,7 @@ export default function App() {
                                       <select
                                         value={pf.flourKey || 'breadflour'}
                                         onChange={(e) => updateToastPref(i, { flourKey: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
                                       >
                                         {flourOpts.map((opt) => (
                                           <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -7550,7 +7604,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPrefPart(i, 'flour', v);
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                                         />
                                       ) : (
                                         <input
@@ -7562,7 +7616,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPref(i, { pct: v, lockF: false });
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                                         />
                                       )}
                                     </label>
@@ -7576,7 +7630,7 @@ export default function App() {
                                             : { lockF: true, fg: trunc01(r.flourG) }
                                         )
                                       }
-                                      className="col-span-3 rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-1.5 py-1 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                                      className="col-span-3 rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                                     >
                                       {pf.lockF ? '固定g' : '按比例%'}
                                     </button>
@@ -7596,7 +7650,7 @@ export default function App() {
                                       <select
                                         value={pf.liquidKey || 'water'}
                                         onChange={(e) => updateToastPref(i, { liquidKey: e.target.value })}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
                                       >
                                         {liquidOpts.map((opt) => (
                                           <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -7617,7 +7671,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPrefPart(i, 'liquid', v);
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                                         />
                                       ) : (
                                         <input
@@ -7629,7 +7683,7 @@ export default function App() {
                                             const v = Math.max(0, Number(e.target.value) || 0);
                                             updateToastPref(i, { hydro: v, lockL: false });
                                           }}
-                                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                                         />
                                       )}
                                     </label>
@@ -7643,7 +7697,7 @@ export default function App() {
                                             : { lockL: true, lg: trunc01(r.liquidG) }
                                         )
                                       }
-                                      className="col-span-3 rounded-lg border border-[#E2E8F0] bg-[#F1F5F9] px-1.5 py-1 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                                      className="col-span-3 rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                                     >
                                       {pf.lockL ? '固定g' : '按倍率'}
                                     </button>
@@ -7671,7 +7725,7 @@ export default function App() {
                                             lockY: true,
                                           });
                                         }}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
                                       >
                                         <option value="">无酵母</option>
                                         {yeastOpts.map((opt) => (
@@ -7691,7 +7745,7 @@ export default function App() {
                                           const v = Math.max(0, Number(e.target.value) || 0);
                                           updateToastPrefPart(i, 'yeast', v);
                                         }}
-                                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold disabled:bg-[#F1F5F9] disabled:text-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none"
+                                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold disabled:bg-[#F1F5F9] disabled:text-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none"
                                       />
                                     </label>
                                     <div className="col-span-3 pb-1 text-right text-[10px] text-[#475569]">
@@ -7700,7 +7754,7 @@ export default function App() {
                                   </SlideEditRow>
 
                                   {/* Extras */}
-                                  <div className="space-y-1.5 border-t border-dashed border-[#E2E8F0] pt-2">
+                                  <div className="space-y-1.5  border-[#E2E8F0] pt-2">
                                     <div className="flex items-center justify-between">
                                       <span className="text-[10px] font-bold text-[#475569]">
                                         附加材料（糖、盐、奶油等）
@@ -7729,7 +7783,7 @@ export default function App() {
                                           <select
                                             value={ex.key}
                                             onChange={(e) => updateToastPrefExtra(i, j, { key: e.target.value })}
-                                            className="min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
+                                            className="min-w-0 flex-1 rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-xs focus:border-[#1D4ED8] focus:outline-none"
                                           >
                                             {allToastOpts.map((opt) => (
                                               <option key={opt.k_id} value={opt.k_id}>{opt.n}</option>
@@ -7743,7 +7797,7 @@ export default function App() {
                                             onChange={(e) =>
                                               updateToastPrefExtra(i, j, { g: Math.max(0, Number(e.target.value) || 0) })
                                             }
-                                            className="w-20 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                                            className="w-20 rounded-lg  bg-[#F1F5F9] px-2 py-1 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                                           />
                                           <span className="text-[10px] text-[#475569]">g</span>
                                           <button
@@ -7770,27 +7824,79 @@ export default function App() {
               })()}
 
               {/* Ingredients Hint */}
-              <div className="px-1 text-[11px] text-[#475569]">
-                食材清单（长按整行左右滑动调克数，或点克数直接输入）
+              <div className="flex items-center gap-1 px-1">
+                <ModeIcon className="h-3 w-3 text-[#0F172A]" />
+                <h2 className="text-sm font-bold text-[#0F172A]">食材清单</h2>
+              </div>
+
+              {/* 快捷倍率 + 撤销：挪到食材清单标题下面 */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0.5, 1.5, 2].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => scaleRecipe(f)}
+                    className="rounded-lg  bg-[#F1F5F9] px-2.5 py-1 text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                  >
+                    {f}×
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={(mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) === 0}
+                  onClick={performUndo}
+                  className={`inline-flex items-center gap-1 rounded-lg  px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    (mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0
+                      ? 'border-[#2563EB]/50 bg-[#DBEAFE] text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer'
+                      : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
+                  }`}
+                  title="撤销上一步修改"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  {(mode === 'cn' ? cnUndoStack.length : toastUndoStack.length) > 0
+                    ? `撤销 (${mode === 'cn' ? cnUndoStack.length : toastUndoStack.length})`
+                    : '撤销'}
+                </button>
+                {/* 比例锁：跟在撤销右边，样式与这一行按钮一致，只留锁图标 */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    mode === 'cn'
+                      ? setCnRatioLock((v) => !v)
+                      : setToastRatioLock((v) => !v)
+                  }
+                  className={`inline-flex items-center justify-center rounded-lg  px-2.5 py-1 transition-colors cursor-pointer ${
+                    (mode === 'cn' ? cnRatioLock : toastRatioLock)
+                      ? 'border-[#2563EB]/50 bg-[#DBEAFE] text-[#1D4ED8] hover:bg-[#DBEAFE]'
+                      : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569] hover:bg-[#F1F5F9]'
+                  }`}
+                  title={`点按开关比例锁（当前${(mode === 'cn' ? cnRatioLock : toastRatioLock) ? '开' : '关'}）：开启后改任一材料克重，全部材料等比跟着变`}
+                  aria-label="比例锁"
+                >
+                  {(mode === 'cn' ? cnRatioLock : toastRatioLock) ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" />
+                  )}
+                </button>
               </div>
 
               {/* CN Grouped Ingredient List */}
               {mode === 'cn' ? (
                 cnItems.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center">
+                  <div className="rounded-2xl  bg-white p-6 text-center">
                     <p className="text-sm font-medium text-[#475569]">当前配方还没有食材</p>
                     <div className="mt-3 flex flex-wrap justify-center gap-2">
                       {CN_QUICK_STAGES.map((sg) => {
-                        const c = STAGE_COLOR[sg];
                         return (
                           <button
                             key={sg}
                             type="button"
                             onClick={() => openCnPicker(sg)}
-                            style={{ color: c, borderColor: `${c}80`, backgroundColor: `${c}10` }}
-                            className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-full  bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold text-[#2563EB] transition-transform active:scale-95 cursor-pointer"
                           >
-                            {sg === '主料' ? '＋ 添加主料' : `＋ ${sg}`}
+                            <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                            {sg === '主料' ? '添加主料' : sg}
                           </button>
                         );
                       })}
@@ -7804,8 +7910,12 @@ export default function App() {
                       const c = STAGE_COLOR[sg];
                       const sumG = rows.reduce((acc, r) => acc + r.item.g, 0);
                       return (
-                        <div key={sg} className="space-y-1.5">
-                          <div className="flex items-center justify-between px-1">
+                        <div
+                          key={sg}
+                          className="space-y-1 rounded-2xl  p-2.5"
+                          style={{ backgroundColor: theme.cardBg }}
+                        >
+                          <div className="flex items-center justify-between px-0.5">
                             <div className="flex items-center gap-1.5">
                               <span
                                 className="h-3.5 w-1 rounded-full"
@@ -7819,11 +7929,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => openCnPicker(sg)}
-                              style={{ color: c }}
-                              className="rounded-md px-2 py-0.5 text-sm font-bold hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                              className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full  bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
                               title={`向${sg}添加材料`}
                             >
-                              ＋
+                              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
                             </button>
                           </div>
                           {rows.map(({ idx, item }) => {
@@ -7863,18 +7972,17 @@ export default function App() {
 
                     {/* Auto-hiding bottom quick-add bar: keeps 主料 whenever missing! */}
                     {missingQuickStages.length > 0 && (
-                      <div className="flex flex-wrap justify-center gap-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                      <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-white p-3">
                         {missingQuickStages.map((sg) => {
-                          const c = STAGE_COLOR[sg];
                           return (
                             <button
                               key={sg}
                               type="button"
                               onClick={() => openCnPicker(sg)}
-                              style={{ color: c, borderColor: `${c}80`, backgroundColor: `${c}10` }}
-                              className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-full  bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold text-[#2563EB] transition-transform active:scale-95 cursor-pointer"
                             >
-                              ＋ {sg}
+                              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                              {sg}
                             </button>
                           );
                         })}
@@ -7886,21 +7994,20 @@ export default function App() {
                 /* Toast Ingredient List —— 按食材库分类分组展示 */
                 <div className="space-y-1.5">
                   {toastItems.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center">
+                    <div className="rounded-2xl  bg-white p-6 text-center">
                       <p className="text-sm font-medium text-[#475569]">当前烘焙配方还没有材料</p>
                       <div className="mt-3 flex flex-wrap justify-center gap-2">
                         {TOAST_QUICK_CATS.map((cat) => {
-                          const c = TOAST_CAT_COLOR[cat] || '#1D4ED8';
                           return (
                             <button
                               key={cat}
                               type="button"
                               onClick={() => openToastPicker(cat)}
-                              style={{ color: c, borderColor: `${c}80`, backgroundColor: `${c}10` }}
-                              className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-full  bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold text-[#2563EB] transition-transform active:scale-95 cursor-pointer"
                               title={`向${cat}添加材料`}
                             >
-                              ＋ {cat}
+                              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                              {cat}
                             </button>
                           );
                         })}
@@ -7911,8 +8018,12 @@ export default function App() {
                       const c = TOAST_CAT_COLOR[cat] || '#1D4ED8';
                       const sumG = rows.reduce((acc, r) => acc + r.item.g, 0);
                       return (
-                        <div key={cat} className="space-y-1.5">
-                          <div className="flex items-center justify-between px-1">
+                        <div
+                          key={cat}
+                          className="space-y-1 rounded-2xl  p-2.5"
+                          style={{ backgroundColor: theme.cardBg }}
+                        >
+                          <div className="flex items-center justify-between px-0.5">
                             <div className="flex items-center gap-1.5">
                               <span className="h-3.5 w-1 rounded-full" style={{ backgroundColor: c }} />
                               <span className="text-xs font-bold" style={{ color: c }}>
@@ -7923,11 +8034,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => openToastPicker(cat)}
-                              style={{ color: c }}
-                              className="rounded-md px-2 py-0.5 text-sm font-bold hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                              className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full  bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
                               title={`向${cat}添加材料`}
                             >
-                              ＋
+                              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
                             </button>
                           </div>
                           {rows.map(({ idx, item }) => {
@@ -7967,19 +8077,18 @@ export default function App() {
                   )}
 
                   {toastItems.length > 0 && missingQuickCats.length > 0 && (
-                    <div className="flex flex-wrap justify-center gap-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                    <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-white p-3">
                       {missingQuickCats.map((cat) => {
-                        const c = TOAST_CAT_COLOR[cat] || '#1D4ED8';
                         return (
                           <button
                             key={cat}
                             type="button"
                             onClick={() => openToastPicker(cat)}
-                            style={{ color: c, borderColor: `${c}80`, backgroundColor: `${c}10` }}
-                            className="rounded-full border border-dashed px-3.5 py-1.5 text-xs font-bold transition-transform active:scale-95 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-full  bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold text-[#2563EB] transition-transform active:scale-95 cursor-pointer"
                             title={`向${cat}添加材料`}
                           >
-                            ＋ {cat}
+                            <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                            {cat}
                           </button>
                         );
                       })}
@@ -7988,154 +8097,24 @@ export default function App() {
                 </div>
               )}
 
-              {/* CN 配方要点（Tips & Note，默认只读，点编辑切换） */}
-              {mode === 'cn' && (
-                <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="h-3.5 w-1 rounded-full bg-[#2563EB]" />
-                      <h2 className="text-sm font-bold text-[#0F172A]">配方要点与备注</h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingCnNote((v) => !v)}
-                      className="rounded-lg bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
-                    >
-                      {isEditingCnNote ? '完成' : '编辑'}
-                    </button>
-                  </div>
-                  {cnTips.length > 0 && (
-                    <ul className="space-y-1.5 text-xs leading-relaxed text-[#334155]">
-                      {cnTips.map((tip, i) => (
-                        <li key={i} className="flex items-start gap-2">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />
-                          <span>{renderRichText(tip)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {isEditingCnNote ? (
-                    <textarea
-                      rows={3}
-                      value={cnNote}
-                      onChange={(e) => setCnNote(e.target.value)}
-                      placeholder="记录火候、调料替换或口味微调备注..."
-                      className="w-full rounded-xl border border-[#E2E8F0] bg-white p-2.5 text-xs leading-relaxed focus:border-[#2563EB] focus:outline-none"
-                    />
-                  ) : cnNote ? (
-                    <p className="rounded-xl bg-[#F1F5F9] px-3 py-2 text-xs leading-relaxed text-[#334155]">
-                      {renderRichText(cnNote)}
-                    </p>
-                  ) : cnTips.length === 0 ? (
-                    <p className="text-xs text-[#475569]">暂无要点备注，点击右上角「编辑」添加</p>
-                  ) : null}
+              {/* 备注（中餐/烘焙统一，最下方单层编辑框） */}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-sm font-bold text-[#0F172A]">备注</h2>
                 </div>
-              )}
-
-              {/* Toast 配方要点与备注（显示原有自带提示与材料备注，默认只读，点编辑切换） */}
-              {mode === 'toast' && (() => {
-                const matchedToastPreset = TOAST_PRESETS.find((p) => p.name === toastName);
-                const builtinItemNotes = toastItems.filter((it) => it.note && it.note.trim());
-                return (
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
-                        <h2 className="text-sm font-bold text-[#0F172A]">配方要点与备注</h2>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {matchedToastPreset && toastNote !== (matchedToastPreset.desc || '') && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setToastNote(matchedToastPreset.desc || '');
-                              showToast('已恢复自带配方提示');
-                            }}
-                            className="rounded-lg bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-bold text-[#475569] cursor-pointer"
-                          >
-                            恢复默认
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setIsEditingToastNote((v) => !v)}
-                          className="rounded-lg bg-[#DBEAFE] px-2.5 py-0.5 text-[11px] font-bold text-[#1E3A8A] cursor-pointer"
-                        >
-                          {isEditingToastNote ? '完成' : '编辑'}
-                        </button>
-                      </div>
-                    </div>
-                    {isEditingToastNote ? (
-                      <textarea
-                        rows={3}
-                        value={toastNote}
-                        onChange={(e) => setToastNote(e.target.value)}
-                        placeholder={matchedToastPreset?.desc || '记录揉面温度、发酵时间、烤温及风味要点...'}
-                        className="w-full rounded-xl border border-[#E2E8F0] bg-white p-2.5 text-xs leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
-                      />
-                    ) : (
-                      <p className="rounded-xl bg-[#F1F5F9] px-3 py-2 text-xs leading-relaxed text-[#334155]">
-                        {toastNote || matchedToastPreset?.desc || '暂无要点备注'}
-                      </p>
-                    )}
-                    {builtinItemNotes.length > 0 && (
-                      <ul className="space-y-1 border-t border-dashed border-[#E2E8F0] pt-2 text-xs leading-relaxed text-[#334155]">
-                        {builtinItemNotes.map((it, i) => (
-                          <li key={i} className="flex items-start gap-2">
-                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1D4ED8]" />
-                            <span>
-                              <strong className="text-[#1E3A8A]">{it.name || TOAST_LIB[it.key]?.n || it.key}：</strong>
-                              {it.note}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* CN Steps — Vertical Timeline */}
-              {mode === 'cn' && cnSteps.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="text-sm font-bold text-[#0F172A]">操作步骤时间轴</h2>
-                    <span className="text-[10px] font-semibold tracking-wider text-[#475569]">TIMELINE</span>
-                  </div>
-                  <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                    {cnSteps.map((s, i) => {
-                      const isLast = i === cnSteps.length - 1;
-                      return (
-                        <div key={i} className="relative flex gap-3">
-                          {/* Timeline spine & node */}
-                          <div className="flex flex-col items-center">
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#DC2626] text-[11px] font-bold text-white shadow-xs">
-                              {i + 1}
-                            </span>
-                            {!isLast && <span className="my-1 w-0.5 flex-1 bg-[#E2E8F0]" />}
-                          </div>
-                          {/* Content */}
-                          <div className={`min-w-0 flex-1 ${isLast ? 'pb-0' : 'pb-4'}`}>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-bold text-[#0F172A]">{s.title}</span>
-                              {s.time && (
-                                <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
-                                  {s.time}
-                                </span>
-                              )}
-                            </div>
-                            {s.desc && (
-                              <p className="mt-1 text-xs leading-relaxed text-[#334155]">
-                                {renderRichText(s.desc)}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                <textarea
+                  ref={noteRef}
+                  rows={1}
+                  value={mode === 'cn' ? cnNote : toastNote}
+                  onChange={(e) => (mode === 'cn' ? setCnNote(e.target.value) : setToastNote(e.target.value))}
+                  placeholder={
+                    mode === 'cn'
+                      ? '记录火候、调料替换或口味微调...'
+                      : (TOAST_PRESETS.find((p) => p.name === toastName)?.desc || '记录揉面温度、发酵时间、烤温及风味要点...')
+                  }
+                  className="min-h-[44px] w-full resize-none overflow-hidden rounded-2xl  bg-[#F8FAFC] px-3 py-2.5 text-[11px] leading-relaxed text-[#334155] focus:border-[#1D4ED8] focus:outline-none"
+                />
+              </div>
             </>
           )}
 
@@ -8159,31 +8138,75 @@ export default function App() {
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
                   placeholder={mode === 'cn' ? '搜索中餐配方、分类或标签...' : '搜索吐司配方或工艺...'}
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="w-full rounded-xl  bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
 
-              {/* Category filter chips */}
-              <div className="flex gap-1 overflow-x-auto pb-0.5">
-                {(mode === 'cn'
-                  ? ['全部', '自建', ...Array.from(new Set([...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)].map((p) => p.seasonName || '其他'))).filter((c) => c !== '自建')]
-                  : ['全部', '自建', 'direct', 'tang', 'pool', 'biga']
-                ).map((cat) => {
-                  const lbl = mode === 'toast' && TOAST_KIND_LABEL[cat] ? TOAST_KIND_LABEL[cat] : cat === 'direct' ? '直接法' : cat;
-                  const active = catalogFilter === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCatalogFilter(cat)}
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors cursor-pointer ${
-                        active ? 'bg-[#0F172A] text-[#F1F5F9]' : 'bg-[#F1F5F9] text-[#475569]'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  );
-                })}
+              {/* 中餐 / 烘焙 双模式分类同时显示：点具体分类直接进对应配方页 */}
+              <div className="space-y-1">
+                {([
+                  {
+                    m: 'cn' as AppMode,
+                    label: '中餐',
+                    icon: <Soup className="h-3 w-3" />,
+                    cats: [
+                      '全部',
+                      '自建',
+                      ...Array.from(
+                        new Set(
+                          [...cnCustom, ...CN_PRESETS.map((p) => cnPresetEdits[p.id] || p)].map((p) => p.seasonName || '其他')
+                        )
+                      ).filter((c) => c !== '自建'),
+                    ],
+                  },
+                  {
+                    m: 'toast' as AppMode,
+                    label: '烘焙',
+                    icon: <Croissant className="h-3 w-3" />,
+                    cats: ['全部', '自建', 'direct', 'tang', 'yudane', 'pool', 'biga'],
+                  },
+                ]).map((g) => (
+                  <div key={g.m} className="flex items-center gap-1">
+                    {/* 「中餐全部 / 烘焙全部」同时充当这一组的组标：带模式图标、比旁边分类略大 */}
+                    <div className="flex gap-1 overflow-x-auto pb-0.5">
+                      {g.cats.map((cat) => {
+                        const isAll = cat === '全部';
+                        const lbl =
+                          g.m === 'toast'
+                            ? cat === 'direct'
+                              ? '直接法'
+                              : isAll
+                                ? `${g.label}全部`
+                                : cat === '自建'
+                                  ? cat
+                                  : TOAST_KIND_LABEL[cat] || cat
+                            : isAll
+                              ? `${g.label}全部`
+                              : cat;
+                        const active = mode === g.m && catalogFilter === cat;
+                        return (
+                          <button
+                            key={`${g.m}-${cat}`}
+                            type="button"
+                            onClick={() => pickCatalogCat(g.m, cat)}
+                            title={isAll ? `当前${mode === g.m ? '正显示' : '未显示'}这一组分类` : undefined}
+                            className={`shrink-0 rounded-full font-semibold transition-colors cursor-pointer ${
+                              isAll
+                                ? 'inline-flex items-center gap-1 px-2 py-1 text-[11px]'
+                                : 'px-2 py-0.5 text-[10.5px]'
+                            } ${active ? 'bg-[#0F172A] text-[#F1F5F9]' : 'bg-[#F1F5F9] text-[#475569]'}`}
+                          >
+                            {isAll && g.icon}
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="px-1 text-[10px] text-[#475569]">
+                点分类只筛选下面的列表（不跳转）· 点卡片才会载入到配方页
               </div>
 
               {/* Sort bar */}
@@ -8214,7 +8237,7 @@ export default function App() {
                       className={`shrink-0 rounded-lg px-2.5 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#2563EB] text-white'
-                          : 'bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0]'
+                          : 'bg-[#F8FAFC] text-[#475569] '
                       }`}
                       title="再次点击可切换正序/倒序"
                     >
@@ -8404,7 +8427,7 @@ export default function App() {
               {bodyTabsFloat && !bodyParamPage && (
                 <div
                   style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-                  className="fixed inset-x-0 top-0 z-30 border-b border-[#E2E8F0] bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur"
+                  className="fixed inset-x-0 top-0 z-30  bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur"
                 >
                   <div className="grid w-full grid-cols-3 gap-1 px-1.5 py-1.5">
                     {([
@@ -8417,7 +8440,7 @@ export default function App() {
                         type="button"
                         onClick={() => setBodySub(it.id)}
                         className={`w-full rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          bodySub === it.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-[#F1F5F9] text-[#475569]'
+                          bodySub === it.id ? 'bg-blue-600 text-white' : 'bg-[#F1F5F9] text-[#475569]'
                         }`}
                       >
                         {it.label}
@@ -8426,7 +8449,7 @@ export default function App() {
                   </div>
                 </div>
               )}
-              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
+              <div className="inline-flex rounded-xl  bg-[#F1F5F9] p-1 gap-1">
                   {([
                     { id: 'overview', label: '概览' },
                     { id: 'records', label: '记录' },
@@ -8437,7 +8460,7 @@ export default function App() {
                       type="button"
                       onClick={() => setBodySub(it.id)}
                       className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                        bodySub === it.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                        bodySub === it.id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
                       }`}
                     >
                       {it.label}
@@ -8448,7 +8471,7 @@ export default function App() {
               {bodySub === 'overview' && (
                 <div className="space-y-3">
                   {bodyData.rows.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
+                    <div className="rounded-2xl  bg-white p-8 text-center text-xs text-slate-400">
                       暂无记录，切到「记录」点「数据录入」就能开始。
                     </div>
                   ) : (
@@ -8463,7 +8486,6 @@ export default function App() {
                       const latestChestRow = [...rows].reverse().find((r) => r.chest !== null) ?? null;
                       const latestArmRow = [...rows].reverse().find((r) => r.arm !== null) ?? null;
                       const latestThighRow = [...rows].reverse().find((r) => r.thigh !== null) ?? null;
-                      const latestSfRow = [...rows].reverse().find((r) => r.skinfold !== null && r.skinfold !== undefined) ?? null;
 
                       // 时间区间：以最后一条记录为锚点
                       const anchorMs = bodyParseDate(latest.date).getTime();
@@ -8565,74 +8587,76 @@ export default function App() {
 
                       return (
                         <>
-                          {/* KPI 四格 */}
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <div className="mb-1 text-xs text-slate-500">当前体重</div>
-                              <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold tabular-nums text-slate-900">{bFmt(s.curWeight, 2)}</span>
-                                <span className="text-xs text-slate-400">kg</span>
+                          {/* KPI 四格（整合在一个大框里，内部细分隔线） */}
+                          <div className="overflow-hidden rounded-2xl  bg-white">
+                            <div className="grid grid-cols-2">
+                              <div className="p-3.5">
+                                <div className="mb-1 text-xs text-slate-500">当前体重</div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-2xl font-bold tabular-nums text-slate-900">{bFmt(s.curWeight, 2)}</span>
+                                  <span className="text-xs text-slate-400">kg</span>
+                                </div>
+                                <div className="mt-2 flex items-center gap-1.5 text-xs tabular-nums">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 font-medium ${
+                                      s.totalLossKg >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                                    }`}
+                                  >
+                                    {s.totalLossKg >= 0 ? '已减' : '已增'} {bFmt(Math.abs(s.totalLossKg), 2)} kg
+                                  </span>
+                                  <span className="text-slate-400">{bFmt(Math.abs(s.totalLossPct), 1)}%</span>
+                                </div>
                               </div>
-                              <div className="mt-2 flex items-center gap-1.5 text-xs tabular-nums">
-                                <span
-                                  className={`rounded-full px-2 py-0.5 font-medium ${
-                                    s.totalLossKg >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                                  }`}
-                                >
-                                  {s.totalLossKg >= 0 ? '已减' : '已增'} {bFmt(Math.abs(s.totalLossKg), 2)} kg
-                                </span>
-                                <span className="text-slate-400">{bFmt(Math.abs(s.totalLossPct), 1)}%</span>
-                              </div>
-                            </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <div className="mb-1 flex items-center justify-between">
-                                <span className="text-xs text-slate-500">当前体脂率</span>
-                                {latestBfRow && (
-                                  <span className="text-[10px] text-slate-400">{latestBfRow.date.slice(5)}{latestBfRow.bfIsManual ? ' 实测' : ' 皮褶'}</span>
-                                )}
+                              <div className=" p-3.5">
+                                <div className="mb-1 flex items-center justify-between">
+                                  <span className="text-xs text-slate-500">当前体脂率</span>
+                                  {latestBfRow && (
+                                    <span className="text-[10px] text-slate-400">{latestBfRow.date.slice(5)}{latestBfRow.bfIsManual ? ' 实测' : ' 皮褶'}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-2xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
+                                  <span className="text-xs text-slate-400">%</span>
+                                </div>
+                                <div className="mt-2 text-xs tabular-nums text-slate-500">
+                                  去脂体重 <span className="font-semibold text-slate-800">{bFmt(s.curLean, 2)} kg</span>
+                                </div>
                               </div>
-                              <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
-                                <span className="text-xs text-slate-400">%</span>
-                              </div>
-                              <div className="mt-2 text-xs tabular-nums text-slate-500">
-                                去脂体重 <span className="font-semibold text-slate-800">{bFmt(s.curLean, 2)} kg</span>
-                              </div>
-                            </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <div className="mb-1 text-xs text-slate-500">近 7 日均{isBulk ? '盈余' : '缺口'}</div>
-                              <div className="flex items-baseline gap-1.5">
-                                <span className={`text-2xl font-bold tabular-nums ${(s.avg7Deficit ?? 0) <= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                                  {bFmtSigned(s.avg7Deficit, 0)}
-                                </span>
-                                <span className="text-xs text-slate-400">kcal</span>
+                              <div className=" p-3.5">
+                                <div className="mb-1 text-xs text-slate-500">近 7 日均{isBulk ? '盈余' : '缺口'}</div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className={`text-2xl font-bold tabular-nums ${(s.avg7Deficit ?? 0) <= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                    {bFmtSigned(s.avg7Deficit, 0)}
+                                  </span>
+                                  <span className="text-xs text-slate-400">kcal</span>
+                                </div>
+                                <div className="mt-2 text-xs tabular-nums text-slate-500">
+                                  7日均摄入 <span className="font-semibold text-slate-800">{bFmt(s.avg7Intake, 0)} kcal</span>
+                                </div>
                               </div>
-                              <div className="mt-2 text-xs tabular-nums text-slate-500">
-                                7日均摄入 <span className="font-semibold text-slate-800">{bFmt(s.avg7Intake, 0)} kcal</span>
-                              </div>
-                            </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <div className="mb-1 flex items-center justify-between">
-                                <span className="text-xs text-slate-500">累计周均速度</span>
-                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isBulk ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
-                                  {isBulk ? '增肌期' : '减脂期'}
-                                </span>
-                              </div>
-                              <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold tabular-nums text-slate-900">{bFmt(Math.abs(s.avgWeeklyLossKg ?? 0), 2)}</span>
-                                <span className="text-xs text-slate-400">kg/周</span>
-                              </div>
-                              <div className="mt-2 text-xs tabular-nums text-slate-500">
-                                共 {s.count} 条 · {s.trackDays} 天
+                              <div className=" border-slate-100 p-3.5">
+                                <div className="mb-1 flex items-center justify-between">
+                                  <span className="text-xs text-slate-500">累计周均速度</span>
+                                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isBulk ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
+                                    {isBulk ? '增肌期' : '减脂期'}
+                                  </span>
+                                </div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-2xl font-bold tabular-nums text-slate-900">{bFmt(Math.abs(s.avgWeeklyLossKg ?? 0), 2)}</span>
+                                  <span className="text-xs text-slate-400">kg/周</span>
+                                </div>
+                                <div className="mt-2 text-xs tabular-nums text-slate-500">
+                                  共 {s.count} 条 · {s.trackDays} 天
+                                </div>
                               </div>
                             </div>
                           </div>
 
                           {/* 本周 vs 上周 */}
-                          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                          <div className="rounded-2xl  bg-white p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="text-xs font-semibold text-slate-900">本周 vs 上周</div>
                               <span
@@ -8661,7 +8685,7 @@ export default function App() {
                           {alerts.map((a) => (
                             <div
                               key={a.title}
-                              className={`rounded-2xl border p-3 shadow-sm ${
+                              className={`rounded-2xl  p-3 ${
                                 a.tone === 'rose' ? 'border-rose-200 bg-rose-50' : a.tone === 'amber' ? 'border-amber-200 bg-amber-50' : 'border-blue-200 bg-blue-50'
                               }`}
                             >
@@ -8681,7 +8705,7 @@ export default function App() {
                           {/* 时间区间 */}
                           <div className="flex items-center justify-between">
                             <span className="text-[11px] text-slate-400">图表时间区间</span>
-                            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                            <div className="inline-flex rounded-lg  bg-[#F1F5F9] p-0.5">
                               {([
                                 { id: '14', label: '14 天' },
                                 { id: '30', label: '30 天' },
@@ -8703,7 +8727,7 @@ export default function App() {
                           </div>
 
                           {/* 体重趋势 + 能量 */}
-                          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                          <div className="rounded-2xl  bg-white p-4">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <h3 className="text-sm font-semibold text-slate-900">体重趋势 (kg)</h3>
@@ -8725,8 +8749,31 @@ export default function App() {
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
                                     <YAxis tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} domain={['auto', 'auto']} width={38} />
-                                    <Tooltip contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }} />
-                                    <Area type="monotone" dataKey="weightMA7" name="7 日均" stroke="none" fill="url(#rmWeightFill)" isAnimationActive={false} />
+                                    <Tooltip
+                                      cursor={{ stroke: '#CBD5E1', strokeDasharray: '3 3' }}
+                                      content={(props: any) => {
+                                        const { active, payload, label } = props;
+                                        if (!active || !payload || !payload.length) return null;
+                                        const row: any = payload[0]?.payload || {};
+                                        const w = row.weight;
+                                        const ma = row.weightMA7;
+                                        const fmt2 = (v: any) => (v === null || v === undefined || Number.isNaN(Number(v)) ? '—' : `${Number(v).toFixed(2)} kg`);
+                                        return (
+                                          <div className="rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 shadow-lg">
+                                            <div className="mb-1 text-[10px] font-semibold text-slate-500">{label}</div>
+                                            <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
+                                              <span className="text-slate-500">实际体重</span>
+                                              <span className="font-semibold text-slate-900">{fmt2(w)}</span>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
+                                              <span className="text-slate-500">7 日均</span>
+                                              <span className="font-semibold text-[#2563EB]">{fmt2(ma)}</span>
+                                            </div>
+                                          </div>
+                                        );
+                                      }}
+                                    />
+                                    <Area type="monotone" dataKey="weightMA7" name="7 日均" stroke="none" fill="url(#rmWeightFill)" isAnimationActive={false} tooltipType="none" />
                                     <Line
                                       type="monotone"
                                       dataKey="weight"
@@ -8761,13 +8808,12 @@ export default function App() {
                             )}
                           </div>
 
-                          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <h3 className="text-sm font-semibold text-slate-900">{bodyEnergyMode === 'deficit' ? (isBulk ? '缺口 / 盈余' : '缺口/盈余') : '摄入 vs 消耗'}</h3>
-                                <p className="text-[11px] text-slate-500">{bodyEnergyMode === 'deficit' ? '绿 = 有缺口 · 橙 = 盈余 · 虚线 = 建议区间' : '柱 = 实际摄入（超 TDEE 标红）· 虚线 = 建议区间 · 灰线 = TDEE'}</p>
+                          <div className="rounded-2xl  bg-white p-4">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <h3 className="truncate text-sm font-semibold text-slate-900">{bodyEnergyMode === 'deficit' ? (isBulk ? '缺口 / 盈余' : '缺口/盈余') : '摄入 vs 消耗'}</h3>
                               </div>
-                              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                              <div className="shrink-0 inline-flex rounded-lg  bg-[#F1F5F9] p-0.5">
                                 {([
                                   { id: 'deficit', label: '缺口/盈余' },
                                   { id: 'intake', label: '摄入/消耗' },
@@ -8791,7 +8837,10 @@ export default function App() {
                                   <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                   <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
                                   <YAxis tick={{ fontSize: 10, fill: '#64748b' }} tickLine={false} axisLine={false} width={42} />
-                                  <Tooltip contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }} />
+                                  <Tooltip
+                                    contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }}
+                                    formatter={(v: any, n: any) => [v === null || v === undefined ? '—' : `${Math.round(Number(v))} kcal`, n]}
+                                  />
                                   <ReferenceLine y={0} stroke="#CBD5E1" />
                                   {bodyEnergyMode === 'deficit' ? (
                                     <>
@@ -8820,7 +8869,9 @@ export default function App() {
                                                 ? '#E2E8F0'
                                                 : d.tdee !== null && Number(d.intake) > Number(d.tdee)
                                                   ? '#EF4444'
-                                                  : '#2563EB'
+                                                  : s.sugIntakeMax !== null && Number(d.intake) > s.sugIntakeMax
+                                                    ? '#F59E0B'
+                                                    : '#2563EB'
                                             }
                                           />
                                         ))}
@@ -8835,30 +8886,32 @@ export default function App() {
 
                           {/* 三块明细 */}
                           <div className="grid grid-cols-1 gap-3">
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <h3 className="mb-1 flex items-center justify-between border-b border-slate-100 pb-2 text-sm font-semibold text-slate-900">
+                            <div className="rounded-2xl  bg-white p-4">
+                              <h3 className="mb-1 flex items-center justify-between  pb-2 text-sm font-semibold text-slate-900">
                                 <span>身体状态</span>
                                 <span className="text-[10px] font-normal text-slate-400">{latest.date.replace(/-/g, '/')} 最新</span>
                               </h3>
-                              <dl className="divide-y divide-slate-100 text-xs">
+                              <dl className=" text-xs">
                                 {kicker('体重', `${bFmt(s.curWeight, 2)} kg`, latestWeightRow.date.slice(5))}
                                 {kicker('BMI', `${bFmt(s.curBmi, 1)}`, `身高 ${bFmt(bodyParams.height, 2)} m`)}
                                 {kicker('体脂率', `${bFmt(s.curBf, 1)} %`, latestBfRow ? (latestBfRow.bfIsManual ? '实测体脂' : `皮褶 ${bFmt(latestBfRow.skinfold, 0)} mm`) : '暂无', 'text-indigo-700')}
                                 {kicker('去脂体重', `${bFmt(s.curLean, 2)} kg`, leanDiff !== null ? `较首条 ${bFmtSigned(leanDiff, 2)} kg` : undefined)}
                                 {kicker('FFMI', `${bFmt(s.curFfmi, 1)}`, '去脂体重 ÷ 身高²')}
                                 {kicker('腰围', latestWaistRow && latestWaistRow.waist !== null ? `${bFmt(latestWaistRow.waist, 1)} cm` : '—', whtr !== null ? `腰高比 ${bFmt(whtr, 2)}` : undefined)}
+                                {kicker('胸围', latestChestRow && latestChestRow.chest !== null ? `${bFmt(latestChestRow.chest, 1)} cm` : '—')}
+                                {kicker('手臂围', latestArmRow && latestArmRow.arm !== null ? `${bFmt(latestArmRow.arm, 1)} cm` : '—')}
                                 {kicker('大腿围', latestThighRow && latestThighRow.thigh !== null ? `${bFmt(latestThighRow.thigh, 1)} cm` : '—')}
                               </dl>
                             </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <h3 className="mb-1 flex items-center justify-between border-b border-slate-100 pb-2 text-sm font-semibold text-slate-900">
+                            <div className="rounded-2xl  bg-white p-4">
+                              <h3 className="mb-1 flex items-center justify-between  pb-2 text-sm font-semibold text-slate-900">
                                 <span>{isBulk ? '增肌进度' : '减脂进度'}</span>
                                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isBulk ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
                                   {isBulk ? '增肌期' : '减脂期'}
                                 </span>
                               </h3>
-                              <dl className="divide-y divide-slate-100 text-xs">
+                              <dl className=" text-xs">
                                 {isBulk ? (
                                   <>
                                     {kicker('本轮增肌起始', `${bFmt(bulkStartWeight, 2)} kg`, `${bulkStart.date.replace(/-/g, '/')}${bulkMarker ? ' · 已标记' : ' · 按首条'}`)}
@@ -8881,9 +8934,9 @@ export default function App() {
                               </dl>
                             </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                              <h3 className="mb-1 border-b border-slate-100 pb-2 text-sm font-semibold text-slate-900">热量与摄入区间</h3>
-                              <dl className="divide-y divide-slate-100 text-xs">
+                            <div className="rounded-2xl  bg-white p-4">
+                              <h3 className="mb-1  pb-2 text-sm font-semibold text-slate-900">热量与摄入区间</h3>
+                              <dl className=" text-xs">
                                 {kicker('基础代谢 BMR', `${bFmt(s.curBmr, 0)} kcal`)}
                                 {kicker('日常活动 TDEE', `${bFmt(s.curBaseTdee, 0)} kcal`, `BMR × ${bFmt(bodyParams.activityFactor, 2)} 倍（不含运动）`)}
                                 {kicker(
@@ -8912,7 +8965,7 @@ export default function App() {
                           </div>
 
                           {/* 每周统计汇总 */}
-                          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                          <div className="rounded-2xl  bg-white p-4">
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                               <h3 className="text-sm font-semibold text-slate-900">每周统计汇总</h3>
                               <p className="text-[10px] text-slate-500">不满 7 天按实际录入天数算均值</p>
@@ -8920,7 +8973,7 @@ export default function App() {
                             <div className="overflow-x-auto">
                               <table className="w-full border-collapse text-left text-[11px] tabular-nums">
                                 <thead>
-                                  <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                                  <tr className=" bg-slate-50 font-semibold text-slate-600">
                                     <th className="whitespace-nowrap px-2 py-2">周次</th>
                                     <th className="whitespace-nowrap px-2 py-2 text-right">均重 kg</th>
                                     <th className="whitespace-nowrap px-2 py-2 text-right">较上周</th>
@@ -8930,7 +8983,7 @@ export default function App() {
                                     <th className="whitespace-nowrap px-2 py-2 text-right">周日基准</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody className="">
                                   {[...bodyData.weekly].reverse().map((w) => {
                                     const wkRows = rows.filter((r) => r.weekNum === w.weekNum);
                                     const missing = wkRows.filter((r) => r.intake === null).length;
@@ -8962,7 +9015,7 @@ export default function App() {
 
                           {/* 体成分 + 围度 */}
                           <div className="grid grid-cols-1 gap-3">
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                            <div className="rounded-2xl  bg-white p-4">
                               <h3 className="text-sm font-semibold text-slate-900">体脂率 (%) 与 去脂体重 (kg)</h3>
                               <p className="mb-2 text-[11px] text-slate-500">按有皮褶总和或实测体脂率的日期绘制</p>
                               <div className="h-56 w-full">
@@ -8980,7 +9033,7 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                            <div className="rounded-2xl  bg-white p-4">
                               <h3 className="text-sm font-semibold text-slate-900">围度变化 (cm)</h3>
                               <p className="mb-2 text-[11px] text-slate-500">腰围、胸围、大腿围、手臂围</p>
                               <div className="h-56 w-full">
@@ -9000,40 +9053,43 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* 围度差值卡 */}
-                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                            {[
-                              { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
-                              { key: 'chest' as const, label: '胸围', unit: 'cm', d: 1 },
-                              { key: 'arm' as const, label: '手臂围', unit: 'cm', d: 1 },
-                              { key: 'thigh' as const, label: '大腿围', unit: 'cm', d: 1 },
-                              { key: 'skinfold' as const, label: '皮褶总和', unit: 'mm', d: 0 },
-                            ].map((mf) => {
-                              const vals = rows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined);
-                              if (vals.length === 0) {
+                          {/* 围度差值卡（五格合成一个大框） */}
+                          <div className="overflow-hidden rounded-2xl  bg-white">
+                            <div className="grid grid-cols-2">
+                              {[
+                                { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
+                                { key: 'chest' as const, label: '胸围', unit: 'cm', d: 1 },
+                                { key: 'arm' as const, label: '手臂围', unit: 'cm', d: 1 },
+                                { key: 'thigh' as const, label: '大腿围', unit: 'cm', d: 1 },
+                                { key: 'skinfold' as const, label: '皮褶总和', unit: 'mm', d: 0 },
+                              ].map((mf, i) => {
+                                const cell = `p-3 ${i % 2 === 1 ? '' : ''} ${i >= 2 ? '' : ''}`;
+                                const vals = rows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined);
+                                if (vals.length === 0) {
+                                  return (
+                                    <div key={mf.key} className={cell}>
+                                      <div className="text-[11px] text-slate-500">{mf.label}</div>
+                                      <div className="mt-1 text-xs text-slate-400">暂无数据</div>
+                                    </div>
+                                  );
+                                }
+                                const first = Number(vals[0][mf.key]);
+                                const last = Number(vals[vals.length - 1][mf.key]);
+                                const diff = last - first;
                                 return (
-                                  <div key={mf.key} className="rounded-xl border border-slate-200 bg-white p-3 text-center">
+                                  <div key={mf.key} className={`${cell} tabular-nums`}>
                                     <div className="text-[11px] text-slate-500">{mf.label}</div>
-                                    <div className="mt-1 text-xs text-slate-400">暂无数据</div>
+                                    <div className="mt-0.5 text-base font-bold text-slate-900">
+                                      {bFmt(last, mf.d)} <span className="text-[10px] font-normal text-slate-400">{mf.unit}</span>
+                                    </div>
+                                    <div className={`mt-0.5 text-[10px] font-medium ${diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
+                                      {bFmtSigned(diff, mf.d)} {mf.unit}
+                                      <span className="font-normal text-slate-400">（自 {bFmt(first, mf.d)}）</span>
+                                    </div>
                                   </div>
                                 );
-                              }
-                              const first = Number(vals[0][mf.key]);
-                              const last = Number(vals[vals.length - 1][mf.key]);
-                              const diff = last - first;
-                              return (
-                                <div key={mf.key} className="rounded-xl border border-slate-200 bg-white p-3 tabular-nums">
-                                  <div className="text-[11px] text-slate-500">{mf.label}</div>
-                                  <div className="mt-0.5 text-base font-bold text-slate-900">
-                                    {bFmt(last, mf.d)} <span className="text-[10px] font-normal text-slate-400">{mf.unit}</span>
-                                  </div>
-                                  <div className={`mt-0.5 text-[10px] font-medium ${diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
-                                    {bFmtSigned(diff, mf.d)} {mf.unit}
-                                    <span className="font-normal text-slate-400">（自 {bFmt(first, mf.d)}）</span>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                              })}
+                            </div>
                           </div>
                         </>
                       );
@@ -9043,13 +9099,13 @@ export default function App() {
               )}
 
               {bodySub === 'records' && (
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+                <div className="rounded-2xl  bg-white p-3">
                   <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setBodyRecDraft(newBodyDraft(localDateKey()))}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         数据录入
@@ -9064,7 +9120,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleExportBodyCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
+                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
                       >
                         <Download className="h-3 w-3" />
                         身体 CSV
@@ -9072,7 +9128,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleExportIntakeCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
+                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
                       >
                         <Download className="h-3 w-3" />
                         摄入 CSV
@@ -9086,7 +9142,7 @@ export default function App() {
                       type="button"
                       onClick={() => setBodyRecWeek('all')}
                       className={`rounded-lg px-2 py-0.5 text-[11px] font-medium tabular-nums transition ${
-                        bodyRecWeek === 'all' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        bodyRecWeek === 'all' ? 'bg-blue-600 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       全部
@@ -9097,7 +9153,7 @@ export default function App() {
                         type="button"
                         onClick={() => setBodyRecWeek(bodyRecWeek === w ? 'all' : w)}
                         className={`rounded-lg px-2 py-0.5 text-[11px] font-medium tabular-nums transition ${
-                          bodyRecWeek === w ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          bodyRecWeek === w ? 'bg-blue-600 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                         }`}
                       >
                         W{w}
@@ -9107,7 +9163,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setBodyRecSort(bodyRecSort === 'desc' ? 'asc' : 'desc')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                     >
                       <ArrowUpDown className="h-3 w-3" />
                       {bodyRecSort === 'desc' ? '最新在前' : '最早在前'}
@@ -9116,7 +9172,7 @@ export default function App() {
                       type="button"
                       onClick={() => setBodyRecOnlyMeasured(!bodyRecOnlyMeasured)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecOnlyMeasured ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        bodyRecOnlyMeasured ? 'bg-indigo-600 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       <Ruler className="h-3 w-3" />
@@ -9126,7 +9182,7 @@ export default function App() {
                       type="button"
                       onClick={() => setBodyRecOnlyMissing(!bodyRecOnlyMissing)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecOnlyMissing ? 'bg-amber-500 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        bodyRecOnlyMissing ? 'bg-amber-500 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       <AlertCircle className="h-3 w-3" />
@@ -9136,14 +9192,14 @@ export default function App() {
                       type="button"
                       onClick={() => setBodyRecColsOpen(!bodyRecColsOpen)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecColsOpen ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        bodyRecColsOpen ? 'bg-slate-900 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       <Columns3 className="h-3 w-3" />
                       显示列
                     </button>
                     {bodyRecColsOpen && (
-                      <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl">
+                      <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl  bg-[#F1F5F9] p-2.5 shadow-xl">
                         <div className="mb-1.5 flex items-center justify-between">
                           <span className="text-[11px] font-semibold text-slate-700">显示列</span>
                           <button type="button" onClick={() => setBodyRecColsOpen(false)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100">
@@ -9154,14 +9210,14 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => applyBodyRecPreset('compact')}
-                            className="rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
+                            className="rounded-lg  bg-[#F1F5F9] py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                           >
                             精简视图
                           </button>
                           <button
                             type="button"
                             onClick={() => applyBodyRecPreset('detail')}
-                            className="rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
+                            className="rounded-lg  bg-[#F1F5F9] py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                           >
                             详细视图
                           </button>
@@ -9188,7 +9244,7 @@ export default function App() {
                             {c.label}
                           </label>
                         ))}
-                        <p className="mt-1 border-t border-slate-100 pt-1 text-[10px] leading-relaxed text-slate-400">
+                        <p className="mt-1  pt-1 text-[10px] leading-relaxed text-slate-400">
                           列开多了表格会横向滚动，默认只留最常用的几列
                         </p>
                       </div>
@@ -9197,7 +9253,7 @@ export default function App() {
 
                   <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-3 w-3 rounded border border-blue-200 bg-blue-100" /> 周日基准行
+                      <span className="inline-block h-3 w-3 rounded  bg-blue-100" /> 周日基准行
                     </span>
                     <span className="font-medium text-emerald-600">绿色缺口 = 热量低于消耗</span>
                     <span className="font-medium text-rose-600">红色盈余 = 热量高于消耗</span>
@@ -9208,7 +9264,7 @@ export default function App() {
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left text-xs tabular-nums">
                       <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                        <tr className=" bg-slate-50 font-semibold text-slate-600">
                           <th className="whitespace-nowrap px-2 py-2.5">日期</th>
                           {bodyRecCols.weekday && <th className="whitespace-nowrap px-2 py-2.5">星期</th>}
                           {bodyRecCols.weekNo && <th className="whitespace-nowrap px-2 py-2.5 text-center">周序</th>}
@@ -9274,7 +9330,7 @@ export default function App() {
                           {bodyRecCols.del && <th className="w-8 px-1 py-2.5" />}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="">
                         {bodyRecView.length === 0 && (
                           <tr>
                             <td
@@ -9312,14 +9368,14 @@ export default function App() {
                               <div className="flex items-center gap-1.5">
                                 <span>{r.date}</span>
                                 {r.phaseMarker === 'cut_start' && (
-                                  <span className="rounded border border-blue-200 bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-blue-700">减脂开始</span>
+                                  <span className="rounded  bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-blue-700">减脂开始</span>
                                 )}
                                 {r.phaseMarker === 'bulk_start' && (
-                                  <span className="rounded border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-700">增肌开始</span>
+                                  <span className="rounded  bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-700">增肌开始</span>
                                 )}
                               </div>
                               {r.note && (
-                                <div className="mt-0.5 inline-block max-w-[140px] truncate rounded border border-indigo-100 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
+                                <div className="mt-0.5 inline-block max-w-[140px] truncate rounded  bg-indigo-50 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
                                   {r.note}
                                 </div>
                               )}
@@ -9395,7 +9451,7 @@ export default function App() {
                       setBodyParamDraft({ ...bodyParams });
                       setBodyParamPage(true);
                     }}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-left shadow-sm transition active:bg-slate-50 cursor-pointer"
+                    className="flex w-full items-center gap-3 rounded-2xl  bg-white px-4 py-3 text-left transition active:bg-slate-50 cursor-pointer"
                   >
                     <Activity className="h-4 w-4 shrink-0 text-blue-600" />
                     <div className="min-w-0 flex-1">
@@ -9405,13 +9461,13 @@ export default function App() {
                     <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
                   </button>
                   {/* 周期切换（从身体参数弹窗移到规划页，点即生效） */}
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                  <div className="rounded-2xl  bg-white p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-semibold text-slate-900">训练周期</h3>
                         <p className="text-[11px] text-slate-500">切换后全站 BMR、TDEE、建议摄入与本周规划立刻按新周期重算</p>
                       </div>
-                      <div className="inline-flex gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
+                      <div className="inline-flex gap-1.5 rounded-xl  bg-[#F1F5F9] p-1">
                         {([
                           { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white', desc: '按周降幅算缺口' },
                           { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white', desc: '按周增重算盈余' },
@@ -9440,7 +9496,7 @@ export default function App() {
                   </div>
 
                   {/* 每周比例可自定义 */}
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                  <div className="rounded-2xl  bg-white p-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-semibold text-slate-900">每周{bodyParams.mode === 'bulk' ? '增幅' : '降幅'}比例</h3>
@@ -9459,7 +9515,7 @@ export default function App() {
                             weeklyGainMaxPct: BODY_DEFAULT_PARAMS.weeklyGainMaxPct,
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
                       >
                         <RotateCcw className="h-3 w-3" />
                         恢复默认
@@ -9476,7 +9532,7 @@ export default function App() {
                             { key: 'weeklyLossMaxPct' as const, label: '周降幅上限', def: 1.2 },
                           ]
                       ).map((f) => (
-                        <label key={f.key} className="rounded-xl border border-slate-200/80 bg-slate-50 p-2.5">
+                        <label key={f.key} className="rounded-xl  bg-slate-50 p-2.5">
                           <span className="text-[11px] text-slate-500">{f.label}</span>
                           <div className="mt-1 flex items-center gap-1">
                             <input
@@ -9489,7 +9545,7 @@ export default function App() {
                                 const v = e.target.value === '' ? 0 : Number(e.target.value);
                                 setBodyParams({ ...bodyParams, [f.key]: v });
                               }}
-                              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-right text-sm font-bold tabular-nums text-slate-900 outline-none focus:ring-2 focus:ring-blue-500/20"
+                              className="w-full min-w-0 rounded-lg  bg-[#F1F5F9] px-1.5 py-1 text-right text-sm font-bold tabular-nums text-slate-900 outline-none focus:ring-2 focus:ring-blue-500/20"
                             />
                             <span className="whitespace-nowrap text-[10px] font-semibold text-slate-400">%/周</span>
                           </div>
@@ -9504,7 +9560,7 @@ export default function App() {
                   </div>
 
                   {bodyData.nextWeek ? (
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+                    <div className="rounded-2xl  bg-white p-4 sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h3 className="text-sm font-semibold text-slate-900">{bodyParams.mode === 'bulk' ? '下周增肌规划' : '下周热量与减脂规划'}</h3>
@@ -9556,7 +9612,7 @@ export default function App() {
                             blue: true,
                           },
                         ].map((it) => (
-                          <div key={it.label} className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                          <div key={it.label} className="rounded-xl  bg-slate-50 p-3">
                             <div className="text-[11px] text-slate-500">{it.label}</div>
                             <div className={`mt-0.5 text-base font-bold tabular-nums ${it.blue ? 'text-blue-700' : 'text-slate-900'}`}>
                               {it.value} <span className="text-xs font-normal text-slate-400">{it.unit}</span>
@@ -9565,7 +9621,7 @@ export default function App() {
                           </div>
                         ))}
                       </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums">
+                      <div className="mt-3 flex flex-wrap items-center gap-2  pt-2.5 text-[11px] text-slate-500 tabular-nums">
                         <span>
                           {bodyParams.mode === 'bulk' ? '目标增重' : '目标掉重'}{' '}
                           <b className="text-slate-800">
@@ -9584,7 +9640,7 @@ export default function App() {
                       <p className="mt-2 text-[10px] leading-relaxed text-slate-400">建议摄入仅作参考，不自动覆盖「摄入 → 改目标」里的手填值。</p>
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">先记录一条带体重的数据，才会生成下周计划</div>
+                    <div className="rounded-2xl  bg-white p-8 text-center text-xs text-slate-400">先记录一条带体重的数据，才会生成下周计划</div>
                   )}
 
                   {/* 目标模拟器（只做推演，不写回参数） */}
@@ -9645,7 +9701,7 @@ export default function App() {
                       { label: '预计达标时间', value: etaText, note: etaNote, blue: false },
                     ];
                     return (
-                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                      <div className="rounded-2xl  bg-white p-4">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <h3 className="text-sm font-semibold text-slate-900">
@@ -9668,7 +9724,7 @@ export default function App() {
                                 setSimWeeklyRate(0.8);
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
                           >
                             <RotateCcw className="h-3 w-3" />
                             复位滑块
@@ -9678,7 +9734,7 @@ export default function App() {
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                           {isBulkP ? (
                             <>
-                              <label className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                              <label className="rounded-xl  bg-slate-50 p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] text-slate-500">本轮目标增重</span>
                                   <span className="text-xs font-bold tabular-nums text-slate-900">+{bFmt(simBulkGainKg, 1)} kg</span>
@@ -9690,14 +9746,15 @@ export default function App() {
                                   step="0.5"
                                   value={simBulkGainKg}
                                   onChange={(e) => setSimBulkGainKg(Number(e.target.value))}
-                                  className="mt-2 w-full accent-blue-600"
+                                  style={rangeStyle(simBulkGainKg, 1, 8)}
+                                  className="rm-ios-range mt-2 w-full"
                                 />
                                 <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
                                   <span>1</span>
                                   <span>8 kg</span>
                                 </div>
                               </label>
-                              <label className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                              <label className="rounded-xl  bg-slate-50 p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] text-slate-500">每周增肌速率</span>
                                   <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simBulkWeeklyRate, 2)} %/周</span>
@@ -9709,7 +9766,8 @@ export default function App() {
                                   step="0.05"
                                   value={simBulkWeeklyRate}
                                   onChange={(e) => setSimBulkWeeklyRate(Number(e.target.value))}
-                                  className="mt-2 w-full accent-blue-600"
+                                  style={rangeStyle(simBulkWeeklyRate, 0.1, 1)}
+                                  className="rm-ios-range mt-2 w-full"
                                 />
                                 <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
                                   <span>0.1</span>
@@ -9719,7 +9777,7 @@ export default function App() {
                             </>
                           ) : (
                             <>
-                              <label className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                              <label className="rounded-xl  bg-slate-50 p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] text-slate-500">目标体脂率</span>
                                   <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simTargetBf, 1)} %</span>
@@ -9731,14 +9789,15 @@ export default function App() {
                                   step="0.5"
                                   value={simTargetBf}
                                   onChange={(e) => setSimTargetBf(Number(e.target.value))}
-                                  className="mt-2 w-full accent-blue-600"
+                                  style={rangeStyle(simTargetBf, 7, 22)}
+                                  className="rm-ios-range mt-2 w-full"
                                 />
                                 <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
                                   <span>7%</span>
                                   <span>22%</span>
                                 </div>
                               </label>
-                              <label className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                              <label className="rounded-xl  bg-slate-50 p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] text-slate-500">每周减重速率</span>
                                   <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simWeeklyRate, 1)} %/周</span>
@@ -9750,7 +9809,8 @@ export default function App() {
                                   step="0.1"
                                   value={simWeeklyRate}
                                   onChange={(e) => setSimWeeklyRate(Number(e.target.value))}
-                                  className="mt-2 w-full accent-blue-600"
+                                  style={rangeStyle(simWeeklyRate, 0.3, 1.8)}
+                                  className="rm-ios-range mt-2 w-full"
                                 />
                                 <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
                                   <span>0.3</span>
@@ -9763,7 +9823,7 @@ export default function App() {
 
                         <div className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
                           {simCards.map((it) => (
-                            <div key={it.label} className="rounded-xl border border-slate-200/80 bg-slate-50 p-3">
+                            <div key={it.label} className="rounded-xl  bg-slate-50 p-3">
                               <div className="text-[11px] text-slate-500">{it.label}</div>
                               <div className={`mt-0.5 text-base font-bold ${it.blue ? 'text-blue-700' : 'text-slate-900'}`}>{it.value}</div>
                               <div className="mt-1 text-[10px] leading-relaxed text-slate-400">{it.note}</div>
@@ -9777,7 +9837,7 @@ export default function App() {
                     );
                   })()}
 
-                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                  <div className="rounded-2xl  bg-white p-4">
                     <div className="mb-2 flex items-center justify-between">
                       <h3 className="text-sm font-semibold text-slate-900">周统计</h3>
                       <span className="text-[11px] text-slate-500">共 {bodyData.weekly.length} 周</span>
@@ -9785,7 +9845,7 @@ export default function App() {
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-xs tabular-nums">
                         <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                          <tr className=" bg-slate-50 font-semibold text-slate-600">
                             <th className="whitespace-nowrap px-2 py-2">周次</th>
                             <th className="whitespace-nowrap px-2 py-2 text-right">均重</th>
                             <th className="whitespace-nowrap px-2 py-2 text-right">最低</th>
@@ -9795,7 +9855,7 @@ export default function App() {
                             <th className="whitespace-nowrap px-2 py-2 text-right">均缺口</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="">
                           {[...bodyData.weekly].reverse().map((w) => (
                             <tr key={w.weekNum} className="hover:bg-slate-50">
                               <td className="whitespace-nowrap px-2 py-2 text-slate-700">
@@ -9833,7 +9893,7 @@ export default function App() {
           {/* ---------------- 身体记录编辑弹窗 ---------------- */}
           {bodyRecDraft && (
             <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4">
-              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 shadow-xl sm:rounded-2xl">
+              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl  bg-white p-5 shadow-xl sm:rounded-2xl">
                 <div className="mb-3 flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-base font-semibold text-slate-900">身体数据录入</h3>
@@ -9851,7 +9911,7 @@ export default function App() {
                       type="date"
                       value={bodyRecDraft.date}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, date: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
                     />
                   </label>
                   <label className="block">
@@ -9862,7 +9922,7 @@ export default function App() {
                       value={bodyRecDraft.weight}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, weight: e.target.value })}
                       placeholder="58.6"
-                      className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
                     />
                   </label>
                   <div className="col-span-2 -mt-0.5 flex items-center gap-1">
@@ -9889,7 +9949,7 @@ export default function App() {
                       value={bodyRecDraft.intake}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, intake: e.target.value })}
                       placeholder="1350"
-                      className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
                     />
                   </label>
                   <label className="block">
@@ -9900,12 +9960,12 @@ export default function App() {
                       value={bodyRecDraft.exercise}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, exercise: e.target.value })}
                       placeholder={bodyParams.includeDefaultExercise ? `默认 ${bodyParams.exerciseKcal}` : '默认 0'}
-                      className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
                     />
                   </label>
                 </div>
 
-                <div className="mt-2 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <div className="mt-2 space-y-1 rounded-lg  bg-slate-50 p-2">
                   <div className="text-[11px] font-medium text-slate-700">三点皮褶（mm，自动求和）</div>
                   <div className="grid grid-cols-4 gap-1.5">
                     <input
@@ -9914,7 +9974,7 @@ export default function App() {
                       placeholder="胸"
                       value={bodyRecDraft.sfChest}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfChest: e.target.value })}
-                      className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs tabular-nums"
+                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
                     />
                     <input
                       type="number"
@@ -9922,7 +9982,7 @@ export default function App() {
                       placeholder="腹"
                       value={bodyRecDraft.sfAbdomen}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfAbdomen: e.target.value })}
-                      className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs tabular-nums"
+                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
                     />
                     <input
                       type="number"
@@ -9930,7 +9990,7 @@ export default function App() {
                       placeholder="腿"
                       value={bodyRecDraft.sfThigh}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfThigh: e.target.value })}
-                      className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs tabular-nums"
+                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
                     />
                     <input
                       type="number"
@@ -9938,7 +9998,7 @@ export default function App() {
                       placeholder="总和"
                       value={bodyRecDraft.skinfold}
                       onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, skinfold: e.target.value })}
-                      className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-1 text-xs font-semibold tabular-nums text-indigo-800"
+                      className="rounded-md  bg-indigo-50 px-1.5 py-1 text-xs font-semibold tabular-nums text-indigo-800"
                     />
                   </div>
                   {(() => {
@@ -9977,7 +10037,7 @@ export default function App() {
                         placeholder={f.ph}
                         value={(bodyRecDraft as unknown as Record<string, string>)[f.key]}
                         onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, [f.key]: e.target.value } as BodyDraft)}
-                        className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                        className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
                       />
                     </label>
                   ))}
@@ -10001,7 +10061,7 @@ export default function App() {
                             : o.v === 'bulk_start'
                               ? 'bg-amber-500 text-white'
                               : 'bg-slate-800 text-white'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
                       }`}
                     >
                       {o.label}
@@ -10016,7 +10076,7 @@ export default function App() {
                     value={bodyRecDraft.note}
                     onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, note: e.target.value })}
                     placeholder="选填，例如 聚餐 / 有氧 40 分钟"
-                    className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                    className="w-full rounded-lg  px-2 py-1.5 text-xs"
                   />
                 </label>
 
@@ -10047,7 +10107,7 @@ export default function App() {
           {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
           {bodyParamDraft && bodyParamPage && (
             <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1.5 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1.5  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={() => {
@@ -10065,7 +10125,7 @@ export default function App() {
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-6 pt-3">
-                <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2">
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl  bg-slate-50 p-2">
                   <span className="text-[11px] font-medium text-slate-700">周期</span>
                   <span
                     className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold text-white ${
@@ -10108,12 +10168,12 @@ export default function App() {
                           const v = Number(e.target.value);
                           setBodyParamDraft({ ...bodyParamDraft, [f.key]: isNaN(v) ? 0 : v } as BodyParams);
                         }}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm tabular-nums"
+                        className="w-full rounded-lg  bg-[#F1F5F9] px-3 py-1.5 text-sm tabular-nums"
                       />
                     </label>
                   ))}
                 </div>
-                <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div className="mt-2 rounded-xl  bg-slate-50 p-2.5">
                   <div className="text-[11px] font-medium text-slate-700">活动系数（1.2 久坐 / 1.375 轻活动 / 1.55 中等 / 1.725 高）</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {[
@@ -10127,7 +10187,7 @@ export default function App() {
                         type="button"
                         onClick={() => setBodyParamDraft({ ...bodyParamDraft, activityFactor: o.v })}
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                          Math.abs(bodyParamDraft.activityFactor - o.v) < 0.001 ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600'
+                          Math.abs(bodyParamDraft.activityFactor - o.v) < 0.001 ? 'bg-blue-600 text-white' : ' bg-[#F1F5F9] text-slate-600'
                         }`}
                       >
                         {o.label}
@@ -10150,7 +10210,7 @@ export default function App() {
                   const curLean = bodyData.summary?.curLean ?? null;
                   if (curW === null) {
                     return (
-                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-400">
+                      <div className="mt-2 rounded-xl  bg-slate-50 p-2.5 text-[11px] text-slate-400">
                         先记一条带体重的数据，这里才会实时预览换算结果
                       </div>
                     );
@@ -10172,7 +10232,7 @@ export default function App() {
                   const intakeLo = isBulkDraft ? tdee + defMin : tdee - defMax;
                   const intakeHi = isBulkDraft ? tdee + defMax : tdee - defMin;
                   return (
-                    <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="mt-2 rounded-xl  bg-slate-50 p-2.5">
                       <div className="mb-1.5 flex items-center justify-between">
                         <span className="text-[11px] font-semibold text-slate-700">
                           实时换算预览 · {isBulkDraft ? '增肌期' : '减脂期'}
@@ -10211,7 +10271,7 @@ export default function App() {
                   );
                 })()}
               </div>
-              <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+              <div className="flex shrink-0 items-center gap-2  bg-white px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                 <button type="button" onClick={saveBodyParams} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
                   保存参数
                 </button>
@@ -10256,8 +10316,40 @@ export default function App() {
                 {renderModePill('border-[#E2E8F0] bg-white text-[#0F172A]')}
               </div>
 
+              {/* 启动默认页面：打开 App 先显示哪个页签（只存本机） */}
+              <div className="rounded-2xl  bg-[#F8FAFC] p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                  <h3 className="text-xs font-bold text-[#0F172A]">启动默认页面</h3>
+                </div>
+                <p className="text-[11px] text-[#475569]">打开 App 时先显示哪个页签，配方可指定默认进中餐还是烘焙。只记在本机，不参与云端同步。</p>
+                <div className="grid grid-cols-3 gap-1">
+                  {DEFAULT_TAB_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => {
+                        setDefaultTab(o.id);
+                        try {
+                          localStorage.setItem(DEFAULT_TAB_KEY, o.id);
+                        } catch {
+                          /* 忽略 */
+                        }
+                      }}
+                      className={`rounded-lg  py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                        defaultTab === o.id
+                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                          : 'border-[#E2E8F0] bg-white text-[#475569]'
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* 每日目标已并入「摄入 → 改目标」；身体参数搬到「身体 → 规划」，这里不再重复入口 */}
-              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
+              <div className="rounded-2xl  bg-[#F8FAFC] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
@@ -10272,7 +10364,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleExportBackupFile}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#B91C1C] transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   >
                     <Download className="h-4 w-4" />
                     导出备份文件
@@ -10286,7 +10378,7 @@ export default function App() {
                     导入备份文件
                   </button>
                 </div>
-                <div className="mt-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 space-y-2">
+                <div className="mt-1 rounded-xl  bg-[#F8FAFC] p-2.5 space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <CloudUpload className="h-3.5 w-3.5 text-[#1D4ED8]" />
@@ -10319,13 +10411,13 @@ export default function App() {
                     ].map((t) => (
                       <span
                         key={t}
-                        className="rounded-md border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#475569]"
+                        className="rounded-md  bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569]"
                       >
                         {t}
                       </span>
                     ))}
                   </div>
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E8F0] bg-white/70 px-2 py-1.5">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg  bg-[#F1F5F9]/70 px-2 py-1.5">
                     <input
                       type="checkbox"
                       checked={bodySyncOn}
@@ -10341,7 +10433,7 @@ export default function App() {
                     </span>
                   </label>
                   {syncDiag && (
-                    <p className="rounded-lg border border-[#E2E8F0] bg-white/70 px-2 py-1.5 text-[10px] leading-relaxed text-[#2563EB]">
+                    <p className="rounded-lg  bg-[#F1F5F9]/70 px-2 py-1.5 text-[10px] leading-relaxed text-[#2563EB]">
                       {syncDiag}
                     </p>
                   )}
@@ -10353,7 +10445,7 @@ export default function App() {
                         setSyncDiag('');
                         setSyncPanelOpen((v) => !v);
                       }}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       <Pencil className="h-3 w-3" />
                       配置
@@ -10362,7 +10454,7 @@ export default function App() {
                       type="button"
                       onClick={() => void runDiag(syncCfg)}
                       title="按顺序检查令牌、仓库、分支与文件，把失败原因说清楚"
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#94A3B8] bg-white py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F1F5F9] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       <Search className="h-3 w-3" />
                       自检
@@ -10392,7 +10484,7 @@ export default function App() {
                       void runPull(syncCfg, { forceBody: true });
                     }}
                     title="拉取时忽略时间戳比较，云端身体数据直接覆盖本机"
-                    className={`inline-flex w-full items-center justify-center gap-1 rounded-lg border py-2 text-[10px] font-bold ${
+                    className={`inline-flex w-full items-center justify-center gap-1 rounded-lg  py-2 text-[10px] font-bold ${
                       bodySyncOn
                         ? 'border-[#94A3B8] bg-white text-[#1D4ED8] cursor-pointer'
                         : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] cursor-not-allowed'
@@ -10402,14 +10494,14 @@ export default function App() {
                     用云端身体数据覆盖本机
                   </button>
                   {syncPanelOpen && (
-                    <div className="space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2">
+                    <div className="space-y-1.5 rounded-lg  bg-[#F8FAFC] p-2">
                       <p className="text-[10px] font-bold text-[#475569]">仓库（owner/repo）</p>
                       <input
                         type="text"
                         value={syncDraft.repo}
                         onChange={(e) => setSyncDraft({ ...syncDraft, repo: e.target.value })}
                         placeholder="kagamiQAQ/recipe-data"
-                        className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                        className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                       />
                       <div className="grid grid-cols-2 gap-1.5">
                         <div>
@@ -10419,7 +10511,7 @@ export default function App() {
                             value={syncDraft.path}
                             onChange={(e) => setSyncDraft({ ...syncDraft, path: e.target.value })}
                             placeholder="配方大师备份.json"
-                            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                            className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                         <div>
@@ -10429,7 +10521,7 @@ export default function App() {
                             value={syncDraft.branch}
                             onChange={(e) => setSyncDraft({ ...syncDraft, branch: e.target.value })}
                             placeholder="main"
-                            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                            className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -10441,13 +10533,13 @@ export default function App() {
                           onChange={(e) => setSyncDraft({ ...syncDraft, token: e.target.value })}
                           placeholder="ghp_..."
                           autoComplete="off"
-                          className="min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                          className="min-w-0 flex-1 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setShowToken((v) => !v)}
                           title={showToken ? '隐藏令牌' : '显示令牌'}
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
                         >
                           {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           {showToken ? '隐藏' : '显示'}
@@ -10469,7 +10561,7 @@ export default function App() {
                             if (ok) setShowToken(true);
                           }}
                           title="复制令牌"
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           复制
@@ -10507,7 +10599,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSyncPanelOpen(false)}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 text-[11px] font-bold text-[#475569] cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F8FAFC] py-2 text-[11px] font-bold text-[#475569] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                           取消
@@ -10516,7 +10608,7 @@ export default function App() {
                     </div>
                   )}
                 </div>
-                <div className="mt-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 space-y-2">
+                <div className="mt-1 rounded-xl  bg-[#F8FAFC] p-2.5 space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <Activity className="h-3.5 w-3.5 text-[#1D4ED8]" />
@@ -10591,7 +10683,7 @@ export default function App() {
                         setBSyncDiag('');
                         setBSyncPanelOpen((v) => !v);
                       }}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       <Pencil className="h-3 w-3" />
                       配置
@@ -10600,7 +10692,7 @@ export default function App() {
                       type="button"
                       onClick={() => void runBodyDiag(bSyncCfg)}
                       title="检查令牌、仓库、分支与文件是否可读"
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg border border-[#94A3B8] bg-white py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F1F5F9] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       <Search className="h-3 w-3" />
                       测试
@@ -10623,7 +10715,7 @@ export default function App() {
                     </button>
                   </div>
                   {bSyncDiag && (
-                    <p className="rounded-lg border border-[#E2E8F0] bg-white/70 px-2 py-1.5 text-[10px] leading-relaxed text-[#2563EB]">
+                    <p className="rounded-lg  bg-[#F1F5F9]/70 px-2 py-1.5 text-[10px] leading-relaxed text-[#2563EB]">
                       {bSyncDiag}
                     </p>
                   )}
@@ -10634,14 +10726,14 @@ export default function App() {
                     </p>
                   )}
                   {bSyncPanelOpen && (
-                    <div className="space-y-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2">
+                    <div className="space-y-1.5 rounded-lg  bg-[#F8FAFC] p-2">
                       <p className="text-[10px] font-bold text-[#475569]">仓库（owner/repo）</p>
                       <input
                         type="text"
                         value={bSyncDraft.repo}
                         onChange={(e) => setBSyncDraft({ ...bSyncDraft, repo: e.target.value })}
                         placeholder="kagamiQAQ/wonton-body-data"
-                        className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                        className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                       />
                       <div className="grid grid-cols-2 gap-1.5">
                         <div>
@@ -10651,7 +10743,7 @@ export default function App() {
                             value={bSyncDraft.path}
                             onChange={(e) => setBSyncDraft({ ...bSyncDraft, path: e.target.value })}
                             placeholder="backup/body-data.json"
-                            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                            className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                         <div>
@@ -10661,7 +10753,7 @@ export default function App() {
                             value={bSyncDraft.branch}
                             onChange={(e) => setBSyncDraft({ ...bSyncDraft, branch: e.target.value })}
                             placeholder="main"
-                            className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                            className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -10677,7 +10769,7 @@ export default function App() {
                             setBSyncDraft({ ...bSyncDraft, token: syncCfg.token, branch: bSyncDraft.branch || 'main' });
                             setBSyncState({ kind: 'ok', text: `已填入上面那份令牌（${syncCfg.token.trim().length} 字符）`, at: Date.now() });
                           }}
-                          className="inline-flex items-center gap-0.5 rounded-md border border-[#CBD5E1] bg-white px-1.5 py-0.5 text-[9px] font-bold text-[#1D4ED8] cursor-pointer"
+                          className="inline-flex items-center gap-0.5 rounded-md  bg-[#F1F5F9] px-1.5 py-0.5 text-[9px] font-bold text-[#1D4ED8] cursor-pointer"
                         >
                           <Copy className="h-2.5 w-2.5" />
                           沿用上面的令牌
@@ -10690,13 +10782,13 @@ export default function App() {
                           onChange={(e) => setBSyncDraft({ ...bSyncDraft, token: e.target.value })}
                           placeholder="github_pat_... / ghp_..."
                           autoComplete="off"
-                          className="min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                          className="min-w-0 flex-1 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setShowBodyToken((v) => !v)}
                           title={showBodyToken ? '隐藏令牌' : '显示令牌'}
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
                         >
                           {showBodyToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           {showBodyToken ? '隐藏' : '显示'}
@@ -10717,7 +10809,7 @@ export default function App() {
                             setBSyncDraft({ ...bSyncDraft, token: '', enabled: false });
                             setBSyncState({ kind: 'idle', text: '已清空令牌草稿，点「保存配置」才生效', at: Date.now() });
                           }}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#CBD5E1] bg-white py-2 text-[11px] font-bold text-[#DC2626] cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#EFF5FF] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                           清除令牌
@@ -10762,7 +10854,7 @@ export default function App() {
                         setPantrySub(c.id);
                         if (c.id !== 'dish') setMode(c.id);
                       }}
-                      className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold transition cursor-pointer active:scale-[0.98] ${
+                      className={`flex items-center justify-center gap-1 rounded-xl  py-2 text-xs font-bold transition cursor-pointer active:scale-[0.98] ${
                         on ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       }`}
                     >
@@ -10790,7 +10882,7 @@ export default function App() {
                         ? `搜索 ${totalToastCount} 种烘焙原料...`
                         : `搜索 ${totalCnCount} 种中餐食材...`
                   }
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="w-full rounded-xl  bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
 
@@ -10799,7 +10891,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setDishDraft(emptyDishDraft())}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl  border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
                     手动添加成品
@@ -10823,7 +10915,7 @@ export default function App() {
                     const hit = groups.reduce((n, g) => n + g.list.length, 0);
                     if (hit === 0) {
                       return (
-                        <div className="rounded-xl border border-dashed border-[#E2E8F0] bg-white px-3 py-7 text-center">
+                        <div className="rounded-xl  border-[#E2E8F0] bg-[#F1F5F9] px-3 py-7 text-center">
                           <p className="text-xs font-semibold text-[#475569]">{dishes.length === 0 ? '成品库还是空的' : '没搜到匹配的成品'}</p>
                           <p className="mt-1 text-[10px] text-[#94A3B8]">去配方页填好熟重后点「存成品」，或用上方「手动添加成品」手填每 100g 营养</p>
                         </div>
@@ -10838,34 +10930,34 @@ export default function App() {
                           </div>
                           <div className="space-y-1.5">
                             {g.list.map((d) => (
-                              <div key={d.id} className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2">
+                              <div key={d.id} className="flex items-center gap-2 rounded-md px-1 py-1">
                                 <button
                                   type="button"
-                                  onClick={() => setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined })}
+                                  onClick={() => setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: pickMeal ?? undefined })}
                                   className="min-w-0 flex-1 text-left cursor-pointer"
                                   title="选这个成品，填实际吃了多少克"
                                 >
-                                  <div className="truncate text-sm font-bold text-[#0F172A]">{d.name}</div>
-                                  <div className="mt-0.5 text-[10px] tabular-nums text-[#475569]">
-                                    {fmtInt(d.kcal)} kcal/100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
+                                  <div className="truncate text-[11px] font-medium leading-tight text-[#0F172A]">{d.name}</div>
+                                  <div className="mt-px text-[8.5px] leading-tight tabular-nums text-[#475569]">
+                                    <span className="font-semibold text-[#2563EB]">{fmtInt(d.kcal)} kcal</span>/100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
                                     {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">（熟重 {fmtInt(d.cookedW)}g）</span>}
                                   </div>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setDishDraft(dishDraftFrom(d))}
-                                  className="shrink-0 rounded-lg p-1.5 text-[#475569] cursor-pointer active:scale-95 transition-transform"
+                                  className="shrink-0 rounded-md p-1 text-[#475569] cursor-pointer active:scale-95 transition-transform"
                                   title="编辑这个成品的每 100g 碳蛋脂与备选营养"
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
+                                  <Pencil className="h-3 w-3" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => deleteDish(d)}
-                                  className="shrink-0 rounded-lg p-1.5 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
+                                  className="shrink-0 rounded-md p-1 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
                                   title={d.fromIng ? `删除该成品，并把「${d.name}」放回食材库` : '删除该成品'}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3 w-3" />
                                 </button>
                               </div>
                             ))}
@@ -10880,7 +10972,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={openCreateIng}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl  border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
                     {pantrySub === 'cn' ? '创建食材' : '创建原料'}
@@ -10966,8 +11058,9 @@ export default function App() {
           {tab === 'recipe' && recipeSub === 'kcal' && (
             <div className="space-y-3">
               {/* Calories Header + Editable Cooked/Baked Weight Input */}
-              <div className="rounded-2xl bg-[#0F172A] p-4 text-[#F1F5F9] space-y-3">
-                <div className="text-xs text-[#F1F5F9]/75">
+              <div className="rounded-2xl bg-[#0F172A] p-4 text-[#F1F5F9] space-y-3" style={heroTexture}>
+                <div className="inline-flex items-center gap-1 text-xs text-[#F1F5F9]/75">
+                  <ModeIcon className="h-3.5 w-3.5" />
                   {mode === 'cn' ? '熟重热量与宏量营养' : '烘烤后热量与宏量营养'}
                 </div>
 
@@ -10979,14 +11072,17 @@ export default function App() {
 
               {/* 营养成分表（每 100g，样式对标营养标签，底色与页面一致） */}
               <div>
-                <h2 className="px-1 pb-1.5 text-sm font-bold text-[#0F172A]">营养成分表（每 100g）</h2>
+                <h2 className="inline-flex items-center gap-1 px-1 pb-1.5 text-sm font-bold text-[#0F172A]">
+                  <ModeIcon className="h-4 w-4 text-[#475569]" />
+                  营养成分表（每 100g）
+                </h2>
                 <div
-                  className="overflow-hidden rounded-xl border text-[#0F172A]"
-                  style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                  className="overflow-hidden rounded-xl  text-[#0F172A]"
+                  style={{ backgroundColor: theme.cardBg }}
                 >
                   <div
                     className="border-b px-3 py-1.5 text-xs font-bold"
-                    style={{ borderColor: theme.border, display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8 }}
+                    style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8 }}
                   >
                     <span>项目</span>
                     <span className="text-right">每 100g</span>
@@ -11026,7 +11122,7 @@ export default function App() {
                     <div
                       key={row.label}
                       className={`px-3 py-1.5 text-xs tabular-nums ${idx < arr.length - 1 ? 'border-b' : ''}`}
-                      style={{ borderColor: theme.border, display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8 }}
+                      style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8 }}
                     >
                       <span className="font-bold">{row.label}</span>
                       <span className="text-right font-semibold">{row.val}</span>
@@ -11036,120 +11132,77 @@ export default function App() {
                 </div>
               </div>
 
-              {/* 输入熟重 / 烤重：作为宏量卡片下方的小栏目，底色与页面一致 */}
-              <div
-                className="rounded-2xl border p-3"
-                style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
-              >
-                <div className="flex items-center gap-2 rounded-xl p-2.5" style={{ backgroundColor: theme.softBg }}>
-                  <div className="flex-1">
-                    <div className="text-[11px] font-medium text-[#475569]">
-                      {mode === 'cn' ? '输入熟重 (g)' : '输入烤重 (g)'}
-                    </div>
-                    <div className="text-[10px] text-[#475569]">
-                      {mode === 'cn'
-                        ? `生料 ${fmtInt(cnStats.rawW)}g · 留空按预估熟成 ${fmt01(cnStats.estYieldPct)}%（约 ${fmtInt(cnStats.estCookedW)}g）`
-                        : `面团 ${fmtInt(toastStats.doughG)}g · 留空按 88% 计`}
-                    </div>
+              {/* 输入熟重 / 烤重：单层白卡（与配方页模块同为白底描边，不再套灰框） */}
+              <div className="flex items-center gap-2 rounded-2xl  bg-white p-3">
+                <div className="flex-1">
+                  <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#475569]">
+                    <ModeIcon className="h-3 w-3" />
+                    {mode === 'cn' ? '输入熟重 (g)' : '输入烤重 (g)'}
                   </div>
-                  <input
-                    type="number"
-                    value={mode === 'cn' ? (cnCookedW > 0 ? cnCookedW : '') : (toastBakedW > 0 ? toastBakedW : '')}
-                    placeholder={mode === 'cn' ? fmtInt(cnStats.estCookedW) : fmtInt(toastStats.doughG * 0.88)}
-                    onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value) || 0);
-                      if (mode === 'cn') setCnCookedW(val);
-                      else setToastBakedW(val);
-                    }}
-                    className="w-28 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-right text-base font-bold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-                  />
+                  <div className="text-[10px] text-[#475569]">
+                    {mode === 'cn'
+                      ? `生料 ${fmtInt(cnStats.rawW)}g · 留空按预估熟成 ${fmt01(cnStats.estYieldPct)}%（约 ${fmtInt(cnStats.estCookedW)}g）`
+                      : `面团 ${fmtInt(toastStats.doughG)}g · 留空按 88% 计`}
+                  </div>
                 </div>
+                <input
+                  type="number"
+                  value={mode === 'cn' ? (cnCookedW > 0 ? cnCookedW : '') : (toastBakedW > 0 ? toastBakedW : '')}
+                  placeholder={mode === 'cn' ? fmtInt(cnStats.estCookedW) : fmtInt(toastStats.doughG * 0.88)}
+                  onChange={(e) => {
+                    const val = Math.max(0, Number(e.target.value) || 0);
+                    if (mode === 'cn') setCnCookedW(val);
+                    else setToastBakedW(val);
+                  }}
+                  className="w-28 rounded-lg  bg-[#F1F5F9] px-3 py-1.5 text-right text-base font-bold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                />
               </div>
 
-              {/* RESTORED: 深度测算仪表盘 (咸度与钠 / 含糖量 / 供能结构 / 合理区间) */}
+              {/* RESTORED: 深度测算仪表盘 (含糖/咸度/钠并入成分占比区间表) */}
               {mode === 'cn' && (() => {
-                const saltLevel = cnStats.saltPctOnMain < 0.6 ? '偏淡' : cnStats.saltPctOnMain <= 1.5 ? '适口' : '偏咸';
                 const naLevel = cnStats.sodiumPer100Cooked < 300 ? '偏低' : cnStats.sodiumPer100Cooked <= 600 ? '适中' : '偏高';
-                const sugarLevel = cnStats.sugarG <= 0.1 ? '无糖' : cnStats.sugarPctOnMain <= 1.5 ? '微甜提鲜' : cnStats.sugarPctOnMain <= 4 ? '适中甜口' : '偏甜';
 
                 const ranges = [
-                  { name: '脂肪供能比', val: cnStats.fatPct, min: 15, max: 30, scaleMax: 60, unit: '%', color: '#DC2626' },
-                  { name: '蛋白供能比', val: cnStats.protPct, min: 25, max: 55, scaleMax: 80, unit: '%', color: '#3F6E82' },
-                  { name: '碳水供能比', val: cnStats.carbPct, min: 15, max: 50, scaleMax: 80, unit: '%', color: '#2563EB' },
-                  { name: '咸度 (盐/主料)', val: cnStats.saltPctOnMain, min: 0.8, max: 1.5, scaleMax: 3.0, unit: '%', color: '#1D4ED8' },
+                  { name: '脂肪供能比', val: cnStats.fatPct, min: 15, max: 30, scaleMax: 60, unit: '%', color: '#FF9F0A', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '蛋白供能比', val: cnStats.protPct, min: 25, max: 55, scaleMax: 80, unit: '%', color: '#F5D022', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '碳水供能比', val: cnStats.carbPct, min: 15, max: 50, scaleMax: 80, unit: '%', color: '#A855F7', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '咸度 (盐/主料)', val: cnStats.saltPctOnMain, min: 0.8, max: 1.5, scaleMax: 3.0, unit: '%', color: '#8A6FB0', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '含糖 (糖/主料)', val: cnStats.sugarPctOnMain, min: 0, max: 4, scaleMax: 6.0, unit: '%', color: '#2563EB', hiColor: '#DC2626', hiLabel: '偏高' },
                 ];
 
                 return (
                   <div className="space-y-2.5">
                     <div className="flex items-baseline justify-between px-1 pt-1">
-                      <h2 className="text-sm font-bold text-[#0F172A]">深度测算仪表盘</h2>
+                      <h2 className="inline-flex items-center gap-1 text-sm font-bold text-[#0F172A]">
+                        <ModeIcon className="h-4 w-4 text-[#475569]" />
+                        深度测算仪表盘
+                      </h2>
                       <span className="text-[10px] font-semibold tracking-wider text-[#475569]">LIVE DASHBOARD</span>
                     </div>
 
-                    {/* ① 咸度与钠 */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">咸度与钠</span>
-                        <span className="text-[11px] font-bold text-[#1D4ED8]">
-                          盐当量/主料 {fmt01(cnStats.saltPctOnMain)}% · {saltLevel}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#475569]">
-                        总盐当量 <b className="text-[#0F172A]">{fmt01(cnStats.saltEqG)}g</b>（含食盐 {fmt01(cnStats.saltG)}g）· 盐当量/生料 <b className="text-[#0F172A]">{fmt01(cnStats.saltPctOnRaw)}%</b> · 熟重钠 <b className="text-[#0F172A]">{fmtInt(cnStats.sodiumPer100Cooked)}mg/100g</b>（{naLevel}）
-                      </p>
-                      <p className="text-[10px] text-[#475569]/80">
-                        口径：含生抽、蚝油、鸡精、味精等全部调味钠 ÷ 393.4 折算（不含小苏打钠）
-                      </p>
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
-                        <div
-                          className="absolute top-0 bottom-0 bg-[#6C7D47]/30"
-                          style={{ left: `${(0.8 / 3.0) * 100}%`, width: `${((1.5 - 0.8) / 3.0) * 100}%` }}
-                        />
-                        <div
-                          className="absolute top-0 bottom-0 w-1.5 rounded-full bg-[#DC2626] -translate-x-1/2"
-                          style={{ left: `${Math.min(98, Math.max(2, (cnStats.saltPctOnMain / 3.0) * 100))}%` }}
-                        />
-                      </div>
-                      <div className="flex justify-between text-[9px] text-[#475569]">
-                        <span>0%</span><span>参考区间 0.8%–1.5%</span><span>3%+</span>
-                      </div>
-                    </div>
-
-                    {/* ② 含糖量 */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">含糖量</span>
-                        <span className="text-[11px] font-bold text-[#2563EB]">
-                          糖/主料 {fmt01(cnStats.sugarPctOnMain)}% · {sugarLevel}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#475569]">
-                        添加糖合计 <b className="text-[#0F172A]">{fmt01(cnStats.sugarG)}g</b> · 糖/生料总重 <b className="text-[#0F172A]">{fmt01(cnStats.sugarPctOnRaw)}%</b> · 熟重含糖 <b className="text-[#0F172A]">{fmt01(cnStats.sugarPer100Cooked)}g/100g</b>
-                      </p>
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
-                        <div
-                          className="absolute top-0 bottom-0 rounded-full bg-[#2563EB]"
-                          style={{ width: `${Math.min(100, (cnStats.sugarPctOnMain / 6.0) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
 
                     {/* ③ 成分占比 vs 合理区间 */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
+                    <div className="rounded-2xl  bg-white p-3.5 space-y-2.5">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">成分占比 vs 合理区间</span>
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F172A]">
+                          <ModeIcon className="h-3.5 w-3.5 text-[#475569]" />
+                          成分占比 vs 合理区间
+                        </span>
                         <span className="text-[10px] text-[#475569]">阴影为推荐区间</span>
                       </div>
+                      <p className="text-[10px] leading-relaxed text-[#475569]/85">
+                        总盐当量 <b className="text-[#0F172A]">{fmt01(cnStats.saltEqG)}g</b>（食盐 {fmt01(cnStats.saltG)}g）· 熟重钠 <b className="text-[#0F172A]">{fmtInt(cnStats.sodiumPer100Cooked)}mg/100g</b>（{naLevel}）· 添加糖 <b className="text-[#0F172A]">{fmt01(cnStats.sugarG)}g</b> · 熟重含糖 <b className="text-[#0F172A]">{fmt01(cnStats.sugarPer100Cooked)}g/100g</b>
+                      </p>
                       <div className="space-y-2">
                         {ranges.map((item) => {
                           const status = item.val < item.min ? '偏低' : item.val > item.max ? '偏高' : '合理';
-                          const statusColor = status === '合理' ? '#6C7D47' : status === '偏高' ? '#DC2626' : '#2563EB';
+                          const statusColor = status === '合理' ? '#6C7D47' : status === '偏高' ? item.hiColor : '#2563EB';
                           return (
                             <div key={item.name} className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className="font-semibold text-[#0F172A]">{item.name}</span>
                                 <span className="tabular-nums">
-                                  <b style={{ color: item.color }}>{fmt01(item.val)}{item.unit}</b>
+                                  <b style={{ color: macroInk(item.color) }}>{fmt01(item.val)}{item.unit}</b>
                                   <span className="ml-1.5 text-[10px] text-[#475569]">
                                     ({item.min}–{item.max}{item.unit})
                                   </span>
@@ -11157,7 +11210,7 @@ export default function App() {
                                     className="ml-1.5 rounded px-1 py-0.5 text-[9px] font-bold text-white"
                                     style={{ backgroundColor: statusColor }}
                                   >
-                                    {status}
+                                    {status === '偏高' ? item.hiLabel : status}
                                   </span>
                                 </span>
                               </div>
@@ -11186,74 +11239,71 @@ export default function App() {
                 );
               })()}
 
-              {/* TOAST: 深度测算仪表盘 (咸度 / 含糖量 / 含水率与出成 / 合理区间) */}
+              {/* TOAST: 深度测算仪表盘 (含水率与出成 / 含糖咸度并入成分占比区间表) */}
               {mode === 'toast' && (() => {
-                const saltLevel = toastStats.saltPctOnFlour < 1.5 ? '偏淡' : toastStats.saltPctOnFlour <= 2.2 ? '适口' : '偏咸';
-                const sugarLevel = toastStats.sugarG <= 0.1 ? '无糖' : toastStats.sugarPctOnFlour <= 8 ? '低糖' : toastStats.sugarPctOnFlour <= 15 ? '常规甜度' : '偏甜';
                 const hydroLevel = toastStats.hydrationPct < 60 ? '偏干筋强' : toastStats.hydrationPct <= 75 ? '适中柔软' : '高含水湿润';
+                const ts = toastStats;
+                const gAt = (pct: number) => (pct * ts.flourG) / 100;
+                const tips: string[] = [];
+                if (ts.flourG <= 0) {
+                  tips.push('录入面粉与配料后，这里会按吐司标准算出该加减多少克。');
+                } else {
+                  if (ts.hydrationPct < 65) {
+                    tips.push(`含水率 ${fmt01(ts.hydrationPct)}% 低于吐司常规 65%–80%，面团偏硬、组织易紧：后加水约 ${fmtInt(Math.max(0, gAt(65) - ts.waterEq))}g 补到 65%，主面团液体按 68% 起步更稳。`);
+                  } else if (ts.hydrationPct > 100) {
+                    tips.push(`含水率 ${fmt01(ts.hydrationPct)}% 属超高水（吐司常规 65%–80%）：主面团水先留 10%–15% 分次后加，配折叠/翻面建面筋，酵母减 10%–20%，整形用刮板少手粉。`);
+                  } else if (ts.hydrationPct > 80) {
+                    tips.push(`含水率 ${fmt01(ts.hydrationPct)}% 高于常规 80%，属高含水吐司：发酵按标准方 ×0.8–0.9，出缸面团控 24–26℃，后段整形补少量手粉。`);
+                  }
+                  if (ts.fatPctOnFlour < 8) {
+                    tips.push(`油脂 ${fmt01(ts.fatPctOnFlour)}% 低于吐司 8%–12%，口感偏干实、老化快：黄油加到 8% 约再加 ${fmtInt(Math.max(0, gAt(8) - ts.fatG))}g（后油法，面筋形成后再加）。`);
+                  } else if (ts.fatPctOnFlour > 18) {
+                    tips.push(`油脂 ${fmt01(ts.fatPctOnFlour)}% 属极高油脂（>18%），面筋易软塌：盐提到 2.0% 稳面筋，发酵温度压到 24℃ 以下。`);
+                  } else if (ts.fatPctOnFlour > 12) {
+                    tips.push(`油脂 ${fmt01(ts.fatPctOnFlour)}% 高于标准 8%–12%，更柔软（接近生吐司口感）：总水量可减 2%–3%，避免油水打架。`);
+                  }
+                  if (ts.sugarPctOnFlour > 12) {
+                    tips.push(`添加糖 ${fmt01(ts.sugarPctOnFlour)}% 高于吐司常规 5%–12%：必须用耐高糖酵母，出缸温度压到 24℃，基础发酵缩短约 20%。`);
+                  } else if (ts.sugarG > 0.1 && ts.sugarPctOnFlour < 5) {
+                    tips.push(`添加糖 ${fmt01(ts.sugarPctOnFlour)}% 低于主食吐司 5%–8%，属低糖配方：发酵时间延长 10%–20%，上色偏浅可炉温升 5℃ 或表面刷蛋液。`);
+                  }
+                  if (ts.saltG > 0.05 && ts.saltPctOnFlour > 2.2) {
+                    tips.push(`盐 ${fmt01(ts.saltPctOnFlour)}% 超 2.2%，抑制酵母且偏咸：减盐约 ${fmtInt(Math.max(0, ts.saltG - gAt(2.0)))}g 回到 2.0%（最佳 1.8%–2.0%）。`);
+                  } else if (ts.saltG > 0.05 && ts.saltPctOnFlour < 1.5) {
+                    tips.push(`盐 ${fmt01(ts.saltPctOnFlour)}% 低于 1.5%，面筋松散、风味寡淡：加到 1.8% 约再加 ${fmtInt(Math.max(0, gAt(1.8) - ts.saltG))}g。`);
+                  }
+                  if (ts.yeastDryEqG > 0 && ts.yeastPctOnFlour > 1.5) {
+                    tips.push(`酵母（干当量）${fmt01(ts.yeastPctOnFlour)}% 超 1.5%，发酵过快易产酸：降到 1.2% ≈ 干酵母 ${fmt01(gAt(1.2))}g（鲜酵母 ×3），或改冷藏中种拉长发酵。`);
+                  } else if (ts.yeastDryEqG > 0 && ts.yeastPctOnFlour < 0.8) {
+                    tips.push(`酵母（干当量）${fmt01(ts.yeastPctOnFlour)}% 低于 0.8%，发酵偏慢：提到 1% ≈ 干酵母 ${fmt01(gAt(1))}g，或延长基础发酵 20%–30%。`);
+                  }
+                  if (tips.length === 0) tips.push('含水率、油脂、添加糖、盐、酵母都落在吐司常规区间内，按现有工艺直接做即可。');
+                }
 
                 const ranges = [
-                  { name: '脂肪供能比', val: toastStats.fatPct, min: 10, max: 30, scaleMax: 50, unit: '%', color: '#DC2626' },
-                  { name: '蛋白供能比', val: toastStats.protPct, min: 10, max: 20, scaleMax: 40, unit: '%', color: '#3F6E82' },
-                  { name: '碳水供能比', val: toastStats.carbPct, min: 50, max: 75, scaleMax: 90, unit: '%', color: '#2563EB' },
-                  { name: '盐比例 (盐/粉)', val: toastStats.saltPctOnFlour, min: 1.5, max: 2.2, scaleMax: 4.0, unit: '%', color: '#1D4ED8' },
-                  { name: '含水率 (水/粉)', val: toastStats.hydrationPct, min: 60, max: 75, scaleMax: 100, unit: '%', color: '#3F6E82' },
+                  { name: '含水率 (水/粉)', val: toastStats.hydrationPct, min: 65, max: 80, scaleMax: 120, unit: '%', color: '#3F6E82', hiColor: '#B45309', hiLabel: '高含水' },
+                  { name: '油脂 (油/粉)', val: toastStats.fatPctOnFlour, min: 8, max: 12, scaleMax: 25, unit: '%', color: '#FF9F0A', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '添加糖 (糖/粉)', val: toastStats.sugarPctOnFlour, min: 5, max: 12, scaleMax: 25, unit: '%', color: '#2563EB', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '盐 (盐/粉)', val: toastStats.saltPctOnFlour, min: 1.5, max: 2.2, scaleMax: 3, unit: '%', color: '#8A6FB0', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '酵母 (干酵母/粉)', val: toastStats.yeastPctOnFlour, min: 0.8, max: 1.5, scaleMax: 3, unit: '%', color: '#6C7D47', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '脂肪供能比', val: toastStats.fatPct, min: 15, max: 28, scaleMax: 45, unit: '%', color: '#FF9F0A', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '蛋白供能比', val: toastStats.protPct, min: 10, max: 16, scaleMax: 30, unit: '%', color: '#F5D022', hiColor: '#DC2626', hiLabel: '偏高' },
+                  { name: '碳水供能比', val: toastStats.carbPct, min: 55, max: 75, scaleMax: 90, unit: '%', color: '#A855F7', hiColor: '#DC2626', hiLabel: '偏高' },
                 ];
 
                 return (
                   <div className="space-y-2.5">
                     <div className="flex items-baseline justify-between px-1 pt-1">
-                      <h2 className="text-sm font-bold text-[#0F172A]">深度测算仪表盘</h2>
+                      <h2 className="inline-flex items-center gap-1 text-sm font-bold text-[#0F172A]">
+                        <ModeIcon className="h-4 w-4 text-[#475569]" />
+                        深度测算仪表盘
+                      </h2>
                       <span className="text-[10px] font-semibold tracking-wider text-[#475569]">LIVE DASHBOARD</span>
                     </div>
 
-                    {/* ① 咸度（盐/总粉） */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">咸度（盐/总粉）</span>
-                        <span className="text-[11px] font-bold text-[#1D4ED8]">
-                          盐比例 {fmt01(toastStats.saltPctOnFlour)}% · {saltLevel}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#475569]">
-                        食盐 <b className="text-[#0F172A]">{fmt01(toastStats.saltG)}g</b> ÷ 总粉 <b className="text-[#0F172A]">{fmtInt(toastStats.flourG)}g</b> · 油脂比例 <b className="text-[#0F172A]">{fmt01(toastStats.fatPctOnFlour)}%</b>
-                      </p>
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
-                        <div
-                          className="absolute top-0 bottom-0 bg-[#6C7D47]/30"
-                          style={{ left: `${(1.5 / 4.0) * 100}%`, width: `${((2.2 - 1.5) / 4.0) * 100}%` }}
-                        />
-                        <div
-                          className="absolute top-0 bottom-0 w-1.5 rounded-full bg-[#DC2626] -translate-x-1/2"
-                          style={{ left: `${Math.min(98, Math.max(2, (toastStats.saltPctOnFlour / 4.0) * 100))}%` }}
-                        />
-                      </div>
-                      <div className="flex justify-between text-[9px] text-[#475569]">
-                        <span>0%</span><span>参考区间 1.5%–2.2%</span><span>4%+</span>
-                      </div>
-                    </div>
-
-                    {/* ② 含糖量（糖/总粉） */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">含糖量（糖/总粉）</span>
-                        <span className="text-[11px] font-bold text-[#2563EB]">
-                          糖比例 {fmt01(toastStats.sugarPctOnFlour)}% · {sugarLevel}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#475569]">
-                        甜味剂合计 <b className="text-[#0F172A]">{fmt01(toastStats.sugarG)}g</b> · 烤重含糖 <b className="text-[#0F172A]">{fmt01(toastStats.sugarPer100Baked)}g/100g</b>
-                      </p>
-                      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
-                        <div
-                          className="absolute top-0 bottom-0 rounded-full bg-[#2563EB]"
-                          style={{ width: `${Math.min(100, (toastStats.sugarPctOnFlour / 25.0) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
 
                     {/* ③ 含水率与出成 */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
+                    <div className="rounded-2xl  bg-white p-3.5 space-y-2">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-xs font-bold text-[#0F172A]">含水率与出成</span>
                         <span className="text-[11px] font-bold text-[#3F6E82]">
@@ -11279,21 +11329,27 @@ export default function App() {
                     </div>
 
                     {/* ④ 成分占比 vs 合理区间 */}
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2.5">
+                    <div className="rounded-2xl  bg-white p-3.5 space-y-2.5">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">成分占比 vs 合理区间</span>
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F172A]">
+                          <ModeIcon className="h-3.5 w-3.5 text-[#475569]" />
+                          成分占比 vs 合理区间
+                        </span>
                         <span className="text-[10px] text-[#475569]">阴影为烘焙参考区间</span>
                       </div>
+                      <p className="text-[10px] leading-relaxed text-[#475569]/85">
+                        总粉 <b className="text-[#0F172A]">{fmtInt(toastStats.flourG)}g</b> · 食盐 <b className="text-[#0F172A]">{fmt01(toastStats.saltG)}g</b> · 油脂 <b className="text-[#0F172A]">{fmt01(toastStats.fatG)}g</b> · 添加糖 <b className="text-[#0F172A]">{fmt01(toastStats.sugarG)}g</b> · 酵母（干当量）<b className="text-[#0F172A]">{fmt01(toastStats.yeastDryEqG)}g</b> · 烤重含糖 <b className="text-[#0F172A]">{fmt01(toastStats.sugarPer100Baked)}g/100g</b>
+                      </p>
                       <div className="space-y-2">
                         {ranges.map((item) => {
                           const status = item.val < item.min ? '偏低' : item.val > item.max ? '偏高' : '合理';
-                          const statusColor = status === '合理' ? '#6C7D47' : status === '偏高' ? '#DC2626' : '#2563EB';
+                          const statusColor = status === '合理' ? '#6C7D47' : status === '偏高' ? item.hiColor : '#2563EB';
                           return (
                             <div key={item.name} className="space-y-1">
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className="font-semibold text-[#0F172A]">{item.name}</span>
                                 <span className="tabular-nums">
-                                  <b style={{ color: item.color }}>{fmt01(item.val)}{item.unit}</b>
+                                  <b style={{ color: macroInk(item.color) }}>{fmt01(item.val)}{item.unit}</b>
                                   <span className="ml-1.5 text-[10px] text-[#475569]">
                                     ({item.min}–{item.max}{item.unit})
                                   </span>
@@ -11301,7 +11357,7 @@ export default function App() {
                                     className="ml-1.5 rounded px-1 py-0.5 text-[9px] font-bold text-white"
                                     style={{ backgroundColor: statusColor }}
                                   >
-                                    {status}
+                                    {status === '偏高' ? item.hiLabel : status}
                                   </span>
                                 </span>
                               </div>
@@ -11326,13 +11382,32 @@ export default function App() {
                         })}
                       </div>
                     </div>
+
+                    {/* ⑤ 吐司标准建议（按当前配方实时给） */}
+                    <div className="rounded-2xl  bg-white p-3.5 space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F172A]">
+                          <ModeIcon className="h-3.5 w-3.5 text-[#475569]" />
+                          吐司标准建议
+                        </span>
+                        <span className="text-[10px] text-[#475569]">按当前配方实时计算</span>
+                      </div>
+                      {tips.map((t, i) => (
+                        <p key={i} className="text-[11px] leading-relaxed text-[#475569]">
+                          <span className="mr-1 font-bold text-[#2563EB]">·</span>{t}
+                        </p>
+                      ))}
+                    </div>
                   </div>
                 );
               })()}
 
               {/* Macro Energy Pie Chart */}
-              <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-                <h2 className="text-sm font-bold text-[#0F172A]">供能结构（三大营养素供能比）</h2>
+              <div className="rounded-2xl  bg-white p-4">
+                <h2 className="inline-flex items-center gap-1 text-sm font-bold text-[#0F172A]">
+                  <ModeIcon className="h-4 w-4 text-[#475569]" />
+                  供能结构（三大营养素供能比）
+                </h2>
                 <div className="relative h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -11364,8 +11439,11 @@ export default function App() {
 
               {/* Top Contributors Bar Chart */}
               {topContrib.length > 0 && (
-                <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-                  <h2 className="mb-2 text-sm font-bold text-[#0F172A]">主要热量来源 (kcal)</h2>
+                <div className="rounded-2xl  bg-white p-4">
+                  <h2 className="mb-2 inline-flex items-center gap-1 text-sm font-bold text-[#0F172A]">
+                    <ModeIcon className="h-4 w-4 text-[#475569]" />
+                    主要热量来源 (kcal)
+                  </h2>
                   <div className="relative h-56 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={topContrib} layout="vertical" margin={{ left: 10, right: 16 }}>
@@ -11394,21 +11472,89 @@ export default function App() {
             // 允许提前记到后五天
             const canGoNext = intakeDate < shiftDateKey(localDateKey(), 5);
             const macroRows = [
-              { label: '碳水', val: intakeDayTotals.c, max: goal.c, color: '#2563EB', dark: '#1E3A8A' },
-              { label: '蛋白', val: intakeDayTotals.p, max: goal.p, color: '#3F6E82', dark: '#25495A' },
-              { label: '脂肪', val: intakeDayTotals.f, max: goal.f, color: '#DC2626', dark: '#7F1D1D' },
+              { label: '碳水', val: intakeDayTotals.c, max: goal.c, color: '#A855F7', dark: '#6B21A8' },
+              { label: '蛋白', val: intakeDayTotals.p, max: goal.p, color: '#F5D022', dark: '#A16207' },
+              { label: '脂肪', val: intakeDayTotals.f, max: goal.f, color: '#FF9F0A', dark: '#C2410C' },
             ];
             const extraRows = [
-              { label: '膳食纤维', val: intakeDayTotals.fb, max: goal.fb, unit: 'g', cap: false, color: '#6E8B3D', dp: 1 },
-              { label: '添加糖', val: intakeDayTotals.sg, max: goal.sg, unit: 'g', cap: true, color: '#2563EB', dp: 1 },
-              { label: '钠', val: intakeDayTotals.na, max: goal.na, unit: 'mg', cap: true, color: '#8A6FB0', dp: 0 },
+              { label: '膳食纤维', val: intakeDayTotals.fb, max: goal.fb, unit: 'g', cap: false, color: '#6E8B3D', dark: '#4B5E24', dp: 1 },
+              { label: '添加糖', val: intakeDayTotals.sg, max: goal.sg, unit: 'g', cap: true, color: '#2563EB', dark: '#1E3A8A', dp: 1 },
+              { label: '钠', val: intakeDayTotals.na, max: goal.na, unit: 'mg', cap: true, color: '#8A6FB0', dark: '#5B4478', dp: 0 },
             ];
             return (
               <div className="space-y-3">
+                {/* 下滑后浮出的实时碳蛋脂条：热量胶囊 + 碳/蛋/脂 三条明显进度条，超目标转红 */}
+                {intakeFloat && (
+                  <div
+                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)', backgroundColor: theme.heroBg, color: theme.heroText }}
+                    className="fixed inset-x-0 top-0 z-30  shadow-lg"
+                  >
+                    <div className="mx-auto max-w-xl px-3 py-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
+                          style={{ backgroundColor: '#0A84FF' }}
+                        >
+                          {Math.round(intakeDayTotals.kcal)} / {fmtInt(goal.kcal)}
+                        </span>
+                        <span className="ml-auto shrink-0 text-[10px] font-semibold tabular-nums opacity-80">
+                          {over
+                            ? `超出 ${fmtInt(intakeDayTotals.kcal - goal.kcal)} kcal`
+                            : `还剩 ${fmtInt(Math.max(0, goal.kcal - intakeDayTotals.kcal))} kcal`}
+                        </span>
+                      </div>
+                      <div className="mt-1 grid grid-cols-3 gap-2">
+                        {macroRows.map((mr) => {
+                          const raw = mr.max > 0 ? mr.val / mr.max : 0;
+                          const ratio = Math.min(1, raw);
+                          const isOver = mr.max > 0 && mr.val > mr.max;
+                          const tone = mr.label === '碳水' ? '#A855F7' : mr.label === '蛋白' ? '#F5D022' : '#FF9F0A';
+                          const overDark = mr.label === '碳水' ? '#6B21A8' : mr.label === '蛋白' ? '#A16207' : '#C2410C'; // 本色系加深，与主图超出层同一套
+                          const overPct = isOver ? Math.min(0.35, raw - 1) : 0;
+                          return (
+                            <div key={mr.label} className="min-w-0">
+                              <div className="flex items-baseline justify-between gap-1 text-[10px] font-semibold leading-tight tabular-nums">
+                                <span className="shrink-0" style={{ color: tone }}>
+                                  {mr.label}
+                                </span>
+                                <span className="font-bold opacity-95">
+                                  {fmt01(mr.val)}<span className="opacity-60">/{fmt01(mr.max)}</span>
+                                </span>
+                              </div>
+                              <div
+                                className="relative mt-1 h-1.5 w-full overflow-hidden rounded-full"
+                                style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+                              >
+                                <div
+                                  className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
+                                  style={{
+                                    width: `${ratio > 0 ? Math.max(4, ratio * 100) : 0}%`,
+                                    backgroundColor: tone,
+                                  }}
+                                />
+                                {isOver && overPct > 0 && (
+                                  <div
+                                  className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
+                                    style={{
+                                      width: `${Math.max(3, overPct * 100)}%`,
+                                      backgroundColor: overDark,
+                                      backgroundImage:
+                                        'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {/* 日期条 */}
                 <div
-                  className="flex items-center justify-between rounded-2xl border px-2 py-1.5"
-                  style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                  className="flex items-center justify-between rounded-2xl  px-2 py-1.5"
+                  style={{ backgroundColor: theme.cardBg }}
                 >
                   <button
                     type="button"
@@ -11450,8 +11596,6 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setIntakeGoalDraft(goalDraftFromGoal(goal));
-                            setBodyDraft({ ...bodyProfile });
-                            setAutoTarget(bodyProfile.auto !== false);
                           }}
                           className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#F1F5F9] active:scale-95 transition-transform cursor-pointer"
                           title="修改每日目标"
@@ -11465,9 +11609,9 @@ export default function App() {
                       </div>
                       <div className="mt-1 text-[11px] font-semibold">
                         {over ? (
-                          <span className="text-rose-300">超出 {Math.round(intakeDayTotals.kcal - goal.kcal)} kcal</span>
+                          <span>超出 {Math.round(intakeDayTotals.kcal - goal.kcal)} kcal</span>
                         ) : (
-                          <span className="text-amber-300">还可吃 {Math.round(intakeRemain)} kcal</span>
+                          <span>还可吃 {Math.round(intakeRemain)} kcal</span>
                         )}
                         <span className="ml-2 opacity-70">共 {intakeDayEntries.length} 笔</span>
                       </div>
@@ -11492,7 +11636,7 @@ export default function App() {
                           cy="30"
                           r="26"
                           fill="none"
-                          stroke={over ? '#F87171' : theme.accent}
+                          stroke="#0A84FF"
                           strokeWidth="6"
                           strokeLinecap={over ? 'butt' : 'round'}
                           strokeDasharray={`${(pct * RING_LEN).toFixed(1)} ${RING_LEN}`}
@@ -11505,10 +11649,10 @@ export default function App() {
                               cy="30"
                               r="26"
                               fill="none"
-                              stroke="#991B1B"
+                              stroke="#1D4ED8"
                               strokeWidth="6"
                               strokeLinecap="butt"
-                              strokeDasharray={`${(overPct * RING_LEN).toFixed(1)} ${RING_LEN}`}
+                              strokeDasharray={`${(Math.max(0.03, overPct) * RING_LEN).toFixed(1)} ${RING_LEN}`}
                             />
                             <circle
                               cx="30"
@@ -11518,16 +11662,15 @@ export default function App() {
                               stroke="url(#intakeOverHatch)"
                               strokeWidth="6"
                               strokeLinecap="butt"
-                              strokeDasharray={`${(overPct * RING_LEN).toFixed(1)} ${RING_LEN}`}
+                              strokeDasharray={`${(Math.max(0.03, overPct) * RING_LEN).toFixed(1)} ${RING_LEN}`}
                             />
                           </>
                         )}
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center">
-                        <span className={`text-sm font-bold leading-none ${over ? 'text-rose-200' : ''}`}>
-                          {Math.round(pctRaw * 100)}%
-                        </span>
-                        <span className="mt-0.5 text-[9px] opacity-70">目标</span>
+                        <span className="text-[16px] font-bold leading-none tabular-nums">{Math.round(pctRaw * 100)}%</span>
+
+
                       </div>
                     </div>
                   </div>
@@ -11545,7 +11688,7 @@ export default function App() {
                             <span className="font-semibold opacity-80">{m.label}</span>
                             <span className="tabular-nums opacity-90">
                               {fmt01(m.val)} / {fmtInt(m.max)} g
-                              {mOver && <span className="ml-1 font-bold text-rose-300">超 {fmt01(m.val - m.max)}</span>}
+                              {mOver && <span className="ml-1 font-bold">超 {fmt01(m.val - m.max)}</span>}
                             </span>
                           </div>
                           <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-white/15">
@@ -11557,7 +11700,7 @@ export default function App() {
                               <div
                                 className="absolute inset-y-0 left-0 rounded-full"
                                 style={{
-                                  width: `${mOverPct * 100}%`,
+                                  width: `${Math.max(3, mOverPct * 100)}%`,
                                   backgroundColor: m.dark,
                                   backgroundImage:
                                     'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
@@ -11573,8 +11716,8 @@ export default function App() {
 
                 {/* 其余营养素（纤维 / 添加糖 / 钠 / 微量元素） */}
                 <div
-                  className="space-y-2.5 rounded-2xl border p-3.5"
-                  style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                  className="space-y-2.5 rounded-2xl  p-3.5"
+                  style={{ backgroundColor: theme.cardBg }}
                 >
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold text-[#0F172A]">其他营养素</h2>
@@ -11590,21 +11733,31 @@ export default function App() {
                             {r.label}
                             {r.cap && <span className="ml-1 text-[9px] text-[#94A3B8]">上限</span>}
                           </span>
-                          <span className={`tabular-nums ${isOver ? 'font-bold text-[#DC2626]' : 'text-[#334155]'}`}>
+                          <span className="tabular-nums text-[#334155]">
                             {r.dp === 0 ? fmtInt(r.val) : fmt01(r.val)} / {r.dp === 0 ? fmtInt(r.max) : fmt01(r.max)} {r.unit}
                             {isOver && <span className="ml-1">超 {r.dp === 0 ? fmtInt(r.val - r.max) : fmt01(r.val - r.max)}</span>}
                           </span>
                         </div>
-                        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]">
+                        <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]">
                           <div
                             className="h-full rounded-full transition-all"
-                            style={{ width: `${rp * 100}%`, backgroundColor: isOver ? '#DC2626' : r.color }}
+                            style={{ width: `${rp * 100}%`, backgroundColor: r.color }}
                           />
+                          {isOver && r.max > 0 && (
+                            <div
+                              className="absolute inset-y-0 left-0 rounded-full transition-all"
+                              style={{
+                                width: `${Math.max(3, Math.min(1, r.val / r.max - 1) * 100)}%`,
+                                backgroundColor: r.dark,
+                                backgroundImage:
+                                  'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
+                              }}
+                            />
+                          )}
                         </div>
                       </div>
                     );
                   })}
-
                   <details className="group pt-0.5">
                     <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-bold text-[#475569]">
                       <span>微量元素（mg）</span>
@@ -11656,9 +11809,9 @@ export default function App() {
                           e.stopPropagation();
                           clearDayIntake();
                         }}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg  px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                           intakeDayEntries.length > 0
-                            ? 'border-[#FCA5A5] bg-[#FEE2E2] text-[#B91C1C] cursor-pointer'
+                            ? 'border-[#BFD3F2] bg-[#EFF5FF] text-[#1D4ED8] cursor-pointer'
                             : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
                         }`}
                         title="清空当天全部记录（可撤销）"
@@ -11698,8 +11851,8 @@ export default function App() {
                     return (
                       <div
                         key={m.id}
-                        className="rounded-2xl border p-2.5"
-                        style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                        className="rounded-2xl  p-2.5"
+                        style={{ backgroundColor: theme.cardBg }}
                       >
                         <div className="flex items-center justify-between gap-2 px-0.5">
                           <span className="flex items-center gap-1.5">
@@ -11736,127 +11889,71 @@ export default function App() {
                               {list.length}
                             </span>
                           </span>
-                          <span className="text-[11px] font-bold tabular-nums text-[#2563EB]">{fmtInt(mealKcal)} kcal</span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[11px] font-bold tabular-nums text-[#2563EB]">{fmtInt(mealKcal)} kcal</span>
+                            {/* 每餐只留一个「＋」：点开整页二级页，再从成品 / 配方 / 食材里挑 */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIntakeAddMeal(m.id);
+                                setIntakeAddQuery('');
+                                setPickMeal(m.id);
+                                setPickTab(null);
+                                setIngPickQuery('');
+                              }}
+                              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full  bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
+                              title={`给${m.label}加一样（成品 / 配方 / 食材）`}
+                            >
+                              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                            </button>
+                          </span>
                         </div>
-                        {list.length > 0 ? (
-                          <div className="mt-1.5 space-y-1.5">{list.map((e) => renderIntakeRow(e))}</div>
-                        ) : (
-                          <p className="mt-1 px-0.5 text-[10px] text-[#94A3B8]">还没记，点下面加一样</p>
+                        {list.length > 0 && (
+                          <div className="mt-1 space-y-1">{list.map((e) => renderIntakeRow(e))}</div>
                         )}
-                        <div className="mt-1.5 grid grid-cols-3 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPickMeal(m.id);
-                              setPickTab('dish');
-                              setIngPickQuery('');
-                            }}
-                            className="flex items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-bold text-white cursor-pointer active:scale-[0.97] transition-transform"
-                            style={{ backgroundColor: theme.accent }}
-                            title={`从成品熟重挑一样记进${m.label}`}
-                          >
-                            <UtensilsCrossed className="h-3 w-3" />
-                            从成品
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPickMeal(m.id);
-                              setPickTab('recipe');
-                              setIngPickQuery('');
-                            }}
-                            className="flex items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[10px] font-bold cursor-pointer active:scale-[0.97] transition-transform"
-                            style={{ backgroundColor: theme.softBg, borderColor: theme.border, color: '#475569' }}
-                            title={`从已存配方挑一样记进${m.label}`}
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            从配方
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPickMeal(m.id);
-                              setPickTab('ing');
-                              setIngPickQuery('');
-                            }}
-                            className="flex items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-[10px] font-bold cursor-pointer active:scale-[0.97] transition-transform"
-                            style={{ backgroundColor: theme.softBg, borderColor: theme.border, color: '#475569' }}
-                            title={`从食材库挑一样记进${m.label}`}
-                          >
-                            <Package className="h-3 w-3" />
-                            从食材
-                          </button>
-                        </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* 同步到身体 + 复制日汇总 */}
-                <div
-                  className="space-y-2 rounded-2xl border p-3.5"
-                  style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+                {/* 同步到身体 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (intakeDayEntries.length === 0) {
+                      showToast('这一天还没有记录，先从成品或配方加一样');
+                      return;
+                    }
+                    const dayKcal = Math.round(intakeDayTotals.kcal);
+                    const targetDate = intakeDate;
+                    setBodyRecords((prev) => {
+                      const next = prev.some((r) => r.date === targetDate)
+                        ? prev.map((r) => (r.date === targetDate ? { ...r, intake: dayKcal, updatedAt: Date.now() } : r))
+                        : [
+                            ...prev,
+                            {
+                              date: targetDate,
+                              weight: null,
+                              waist: null,
+                              chest: null,
+                              arm: null,
+                              thigh: null,
+                              skinfold: null,
+                              customBf: null,
+                              intake: dayKcal,
+                              updatedAt: Date.now(),
+                            } as BodyRecord,
+                          ];
+                      return next.sort((a, b) => a.date.localeCompare(b.date));
+                    });
+                    showToast(`已同步 ${dayKcal} kcal 到身体 · ${targetDate}`);
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white shadow-sm active:scale-[0.98] transition-transform"
+                  style={{ backgroundColor: '#2563EB' }}
                 >
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-[#0F172A]">同步到身体</h2>
-                    <span className="text-[10px] text-[#94A3B8]">写进「身体 → 记录」的摄入列</span>
-                  </div>
-                  <div className="flex items-baseline gap-2 tabular-nums">
-                    <span className="text-lg font-bold text-[#2563EB]">{fmtInt(intakeDayTotals.kcal)}</span>
-                    <span className="text-[10px] text-[#94A3B8]">kcal · 碳 {fmt01(intakeDayTotals.c)} / 蛋 {fmt01(intakeDayTotals.p)} / 脂 {fmt01(intakeDayTotals.f)}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (intakeDayEntries.length === 0) {
-                          showToast('这一天还没有记录，先从成品或配方加一样');
-                          return;
-                        }
-                        const dayKcal = Math.round(intakeDayTotals.kcal);
-                        const targetDate = intakeDate;
-                        setBodyRecords((prev) => {
-                          const next = prev.some((r) => r.date === targetDate)
-                            ? prev.map((r) => (r.date === targetDate ? { ...r, intake: dayKcal, updatedAt: Date.now() } : r))
-                            : [
-                                ...prev,
-                                {
-                                  date: targetDate,
-                                  weight: null,
-                                  waist: null,
-                                  chest: null,
-                                  arm: null,
-                                  thigh: null,
-                                  skinfold: null,
-                                  customBf: null,
-                                  intake: dayKcal,
-                                  updatedAt: Date.now(),
-                                } as BodyRecord,
-                              ];
-                          return next.sort((a, b) => a.date.localeCompare(b.date));
-                        });
-                        showToast(`已同步 ${dayKcal} kcal 到身体 · ${targetDate}`);
-                      }}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white shadow-sm active:scale-[0.98] transition-transform"
-                      style={{ backgroundColor: '#2563EB' }}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      同步到身体
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { void handleCopyIntakeSummary(); }}
-                      className="flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-[11px] font-bold text-[#475569] active:scale-[0.98] transition-transform"
-                      style={{ borderColor: theme.border, backgroundColor: '#FFFFFF' }}
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      复制日汇总
-                    </button>
-                  </div>
-                  <p className="text-[9px] leading-relaxed text-[#94A3B8]">
-                    一天按最后一次同步的值覆盖，不会累加；摄入明细 CSV 导出已移到「身体 → 记录」。
-                  </p>
-                </div>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  同步到身体
+                </button>
 
                 {/* 长按多选后的浮动操作条：复制 / 保存食谱 */}
                 {selIntake.length > 0 && (() => {
@@ -12015,7 +12112,7 @@ export default function App() {
                     if (id === 'recipe') setRecipeSub('recipe');
                     // 进食材库默认落在当前模式的食材表（成品熟重仍可手动切）
                     if (id === 'pantry') setPantrySub(mode);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    window.scrollTo({ top: 0 });
                   }}
                   onContextMenu={(e) => e.preventDefault()}
                   style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
@@ -12031,7 +12128,7 @@ export default function App() {
                   {isRecipeBtn && (
                     <span
                       style={{
-                        backgroundColor: '#DC2626',
+                        backgroundColor: '#2563EB',
                         opacity: isLocked ? 1 : 0,
                         transform: isLocked ? 'scale(1)' : 'scale(0.6)',
                       }}
@@ -12092,7 +12189,7 @@ export default function App() {
         {/* 摄入页撤销提示：右下角一块可撤销提示，10 秒后自动收起；只有右侧「撤销」按钮能撤销，长按整块可提前隐藏 */}
         {tab === 'intake' && showFloatingUndo && intakeUndoStack.length > 0 && (
           <div
-            className="pointer-events-none fixed inset-x-0 z-40 flex justify-end px-3"
+            className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3"
             style={{ bottom: selIntake.length > 0 ? 'calc(8.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))' }}
           >
             <div
@@ -12155,6 +12252,394 @@ export default function App() {
 
         {/* 成品库已并入「我的 → 食材库 → 成品熟重」子分类，不再单独弹窗 */}
 
+        {/* ---------------- PAGE: INTAKE ADD (给这一餐加一样：三入口 + 最近添加混排) ---------------- */}
+        {intakeAddMeal && (() => {
+          const addMealLabel = MEAL_ORDER.find((m) => m.id === intakeAddMeal)?.label ?? '';
+          const closeAdd = () => {
+            setIntakeAddMeal(null);
+            setIntakeAddQuery('');
+            setPickMeal(null);
+            setPickTab(null);
+            setIngPickQuery('');
+          };
+          type RecentAdd = {
+            key: string;
+            kind: 'dish' | 'recipe' | 'ing';
+            name: string;
+            g: number;
+            kcal: number;
+            ts: number;
+            dishId?: string;
+            recipeId?: string;
+            recipeKind?: 'cn' | 'toast';
+            k_id?: string;
+            ingKind?: 'cn' | 'toast';
+          };
+          // 最近添加：摄入记录里 成品/配方/食材 混排去重，同一样只留最后一次
+          const seenAdd = new Map<string, RecentAdd>();
+          intakeLog
+            .slice()
+            .sort((a, b) => b.ts - a.ts)
+            .forEach((e) => {
+              if (e.src === 'dish' && e.dishId) {
+                const k = `dish:${e.dishId}`;
+                if (seenAdd.has(k) || !dishes.some((d) => d.id === e.dishId)) return;
+                seenAdd.set(k, { key: k, kind: 'dish', name: e.name, g: e.g, kcal: e.kcal, ts: e.ts, dishId: e.dishId });
+                return;
+              }
+              if (e.src === 'recipe' && e.recipeId) {
+                const k = `recipe:${e.recipeId}`;
+                if (seenAdd.has(k)) return;
+                const rk = allCnRecipeList.some((r) => r.id === e.recipeId)
+                  ? ('cn' as const)
+                  : allToastRecipeList.some((r) => r.id === e.recipeId)
+                    ? ('toast' as const)
+                    : null;
+                if (!rk) return;
+                seenAdd.set(k, {
+                  key: k,
+                  kind: 'recipe',
+                  name: e.name,
+                  g: e.g,
+                  kcal: e.kcal,
+                  ts: e.ts,
+                  recipeId: e.recipeId,
+                  recipeKind: rk,
+                });
+                return;
+              }
+              if (e.ingKey) {
+                const k = `ing:${e.ingKey}`;
+                if (seenAdd.has(k)) return;
+                const ik = CN_LIB[e.ingKey] ? ('cn' as const) : TOAST_LIB[e.ingKey] ? ('toast' as const) : null;
+                if (!ik) return;
+                seenAdd.set(k, {
+                  key: k,
+                  kind: 'ing',
+                  name: e.name,
+                  g: e.g,
+                  kcal: e.kcal,
+                  ts: e.ts,
+                  k_id: e.ingKey,
+                  ingKind: ik,
+                });
+              }
+            });
+          // 新建的食材 / 成品也要进「最近添加」：id 末尾带毫秒时间戳，按它参与排序
+          const tsFromId = (raw: string) => {
+            const m = String(raw).match(/(\d{12,})/);
+            return m ? Number(m[1]) : 0;
+          };
+          const pushLibIng = (kind: 'cn' | 'toast', k_id: string, n: string, c: number, p: number, f: number) => {
+            const k = `ing:${k_id}`;
+            if (seenAdd.has(k)) return;
+            seenAdd.set(k, {
+              key: k,
+              kind: 'ing',
+              name: n,
+              g: 100,
+              kcal: Math.round(c * 4 + p * 4 + f * 9),
+              ts: tsFromId(k_id),
+              k_id,
+              ingKind: kind,
+            });
+          };
+          cnLibCustom.forEach((i) => pushLibIng('cn', i.k_id, i.n, i.c, i.p, i.f));
+          toastLibCustom.forEach((i) => pushLibIng('toast', i.k_id, i.n, i.c, i.p, i.f));
+          dishes.forEach((d) => {
+            const k = `dish:${d.id}`;
+            if (seenAdd.has(k)) return;
+            seenAdd.set(k, {
+              key: k,
+              kind: 'dish',
+              name: d.name,
+              g: 100,
+              kcal: Math.round(d.kcal),
+              ts: d.createdAt || tsFromId(d.id),
+              dishId: d.id,
+            });
+          });
+          const recentAdds = Array.from(seenAdd.values()).sort((a, b) => b.ts - a.ts).slice(0, 50);
+          const openAdd = (r: RecentAdd) => {
+            if (r.kind === 'dish' && r.dishId) {
+              setDishGramsTarget({
+                dishId: r.dishId,
+                g: lastIntakeG(`dish:${r.dishId}`, String(r.g || 100)),
+                meal: intakeAddMeal,
+              });
+              return;
+            }
+            if (r.kind === 'recipe' && r.recipeId && r.recipeKind) {
+              setRecipeGramsTarget({
+                kind: r.recipeKind,
+                id: r.recipeId,
+                g: lastIntakeG(`recipe:${r.recipeKind}:${r.recipeId}`, String(r.g || 100)),
+                meal: intakeAddMeal,
+              });
+              return;
+            }
+            if (r.kind === 'ing' && r.k_id && r.ingKind) {
+              setIngPickKind(r.ingKind);
+              setIngGramsTarget({
+                kind: r.ingKind,
+                k_id: r.k_id,
+                g: lastIntakeG(`ing:${r.ingKind}:${r.k_id}`, String(r.g || 100)),
+                meal: intakeAddMeal,
+              });
+            }
+          };
+          const addEntries = [
+            {
+              id: 'dish' as const,
+              label: '从成品',
+              sub: '成品熟重',
+              n: dishes.length,
+              icon: <UtensilsCrossed className="h-6 w-6" />,
+            },
+            {
+              id: 'recipe' as const,
+              label: '从配方',
+              sub: '已存配方',
+              n: allCnRecipeList.length + allToastRecipeList.length,
+              icon: <BookOpen className="h-6 w-6" />,
+            },
+            {
+              id: 'ing' as const,
+              label: '从食材',
+              sub: '食材库',
+              n: Object.keys(CN_LIB).length + Object.keys(TOAST_LIB).length,
+              icon: <Package className="h-6 w-6" />,
+            },
+          ];
+          // 这一页自带全域搜索：一次搜遍 成品熟重 / 配方 / 中餐食材 / 烘焙原料
+          const aq = intakeAddQuery.trim().toLowerCase();
+          const searchingAll = aq.length > 0;
+          const hitDishes = searchingAll
+            ? dishes.filter((d) => String(d.name || '').toLowerCase().includes(aq)).slice(0, 20)
+            : [];
+          const hitRecipes = searchingAll
+            ? [
+                ...allCnRecipeList
+                  .filter((r) => String(r.name || '').toLowerCase().includes(aq))
+                  .map((r) => ({ r, kind: 'cn' as const, kindLabel: '中餐' })),
+                ...allToastRecipeList
+                  .filter((r) => String(r.name || '').toLowerCase().includes(aq))
+                  .map((r) => ({ r, kind: 'toast' as const, kindLabel: '烘焙' })),
+              ].slice(0, 20)
+            : [];
+          const hitIngs = searchingAll
+            ? [
+                ...Object.values(CN_LIB as Record<string, any>)
+                  .filter(
+                    (ing: any) =>
+                      ing.cat !== DISH_ING_CAT &&
+                      !CN_HIDDEN_KEYS.has(ing.k_id) &&
+                      (String(ing.n || '').toLowerCase().includes(aq) ||
+                        String(ing.cat || '').toLowerCase().includes(aq))
+                  )
+                  .map((ing: any) => ({ ing, kind: 'cn' as const, kindLabel: '中餐食材' })),
+                ...Object.values(TOAST_LIB as Record<string, any>)
+                  .filter(
+                    (ing: any) =>
+                      ing.cat !== DISH_ING_CAT &&
+                      (String(ing.n || '').toLowerCase().includes(aq) ||
+                        String(ing.cat || '').toLowerCase().includes(aq))
+                  )
+                  .map((ing: any) => ({ ing, kind: 'toast' as const, kindLabel: '烘焙原料' })),
+              ].slice(0, 30)
+            : [];
+          const hitTotal = hitDishes.length + hitRecipes.length + hitIngs.length;
+          const openHitDish = (d: any) =>
+            setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: intakeAddMeal });
+          const openHitRecipe = (kind: 'cn' | 'toast', r: any) =>
+            setRecipeGramsTarget({ kind, id: r.id, g: lastIntakeG(`recipe:${kind}:${r.id}`), meal: intakeAddMeal });
+          const openHitIng = (kind: 'cn' | 'toast', ing: any) => {
+            setIngPickKind(kind);
+            setIngGramsTarget({ kind, k_id: ing.k_id, g: lastIntakeG(`ing:${kind}:${ing.k_id}`), meal: intakeAddMeal });
+          };
+          return (
+            <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]">
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <button
+                  type="button"
+                  onClick={closeAdd}
+                  className="inline-flex shrink-0 cursor-pointer items-center rounded-lg px-1.5 py-1 text-[#0F172A] transition-transform active:scale-95"
+                  aria-label="返回摄入页"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold text-[#0F172A]">记进{addMealLabel}</div>
+                  <p className="mt-0.5 truncate text-[10px] text-[#64748B]">
+                    {dateLabel(intakeDate)} · 成品 / 配方 / 食材都能混着加
+                  </p>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  {addEntries.map((en) => (
+                    <button
+                      key={en.id}
+                      type="button"
+                      onClick={() => {
+                        setPickMeal(intakeAddMeal);
+                        setPickTab(en.id);
+                        setIngPickQuery('');
+                      }}
+                      className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl  bg-white px-2 py-3 text-center shadow-sm transition-transform active:scale-[0.98]"
+                      title={`从${en.sub}挑一样记进${addMealLabel}`}
+                    >
+                      <span className="text-[#2563EB]">{en.icon}</span>
+                      <span className="text-xs font-bold text-[#0F172A]">{en.label}</span>
+                      <span className="text-[10px] font-semibold tabular-nums text-[#94A3B8]">{en.n}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 flex items-center gap-1.5 rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                  <input
+                    type="text"
+                    value={intakeAddQuery}
+                    onChange={(e) => setIntakeAddQuery(e.target.value)}
+                    placeholder="全域搜索：成品、配方、食材一起搜"
+                    className="min-w-0 flex-1 bg-transparent text-sm text-[#0F172A] focus:outline-none"
+                    title="不用先进某个库，直接搜名字"
+                  />
+                  {intakeAddQuery.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIntakeAddQuery('')}
+                      className="shrink-0 cursor-pointer text-[#94A3B8]"
+                      title="清空搜索"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                {searchingAll && (
+                  <div className="mt-2 overflow-hidden rounded-2xl  bg-white">
+                    <div className="flex items-center justify-between gap-2  px-3.5 py-2.5">
+                      <span className="text-sm font-bold text-[#0F172A]">全域搜索</span>
+                      <span className="text-[10px] font-semibold tabular-nums text-[#94A3B8]">
+                        成品 {hitDishes.length} · 配方 {hitRecipes.length} · 食材 {hitIngs.length}
+                      </span>
+                    </div>
+                    {hitTotal === 0 && (
+                      <p className="px-3.5 py-6 text-center text-[11px] text-[#94A3B8]">
+                        三个库都没找到「{intakeAddQuery.trim()}」
+                      </p>
+                    )}
+                    {hitDishes.map((d) => (
+                      <div key={`sd_${d.id}`} className="flex items-center gap-2.5  px-3.5 py-2.5">
+                        <button type="button" onClick={() => openHitDish(d)} className="min-w-0 flex-1 cursor-pointer text-left">
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span className="shrink-0 rounded bg-[#E2E8F0] px-1 text-[9px] font-bold text-[#475569]">成品</span>
+                            <span className="truncate text-sm font-bold text-[#0F172A]">{d.name}</span>
+                          </span>
+                          <span className="mt-0.5 block text-[11px] font-semibold tabular-nums text-[#94A3B8]">
+                            {fmtInt(d.kcal)} kcal / 100g
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openHitDish(d)}
+                          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
+                          title={`把「${d.name}」记进${addMealLabel}`}
+                        >
+                          <Plus className="h-4 w-4" strokeWidth={3} />
+                        </button>
+                      </div>
+                    ))}
+                    {hitRecipes.map(({ r, kind, kindLabel }) => {
+                      const per = recipePer100(
+                        kind,
+                        ((r as any).items || []) as { key: string; g: number }[],
+                        kind === 'cn' ? ((r as any).cookedW || 0) : 0,
+                        kind === 'toast' ? ((r as any).prefs || []) : []
+                      );
+                      return (
+                        <div key={`sr_${kind}_${r.id}`} className="flex items-center gap-2.5  px-3.5 py-2.5">
+                          <button type="button" onClick={() => openHitRecipe(kind, r)} className="min-w-0 flex-1 cursor-pointer text-left">
+                            <span className="flex min-w-0 items-center gap-1">
+                              <span className="shrink-0 rounded bg-[#DBEAFE] px-1 text-[9px] font-bold text-[#2563EB]">配方</span>
+                              <span className="truncate text-sm font-bold text-[#0F172A]">{r.name}</span>
+                            </span>
+                            <span className="mt-0.5 block text-[11px] font-semibold tabular-nums text-[#94A3B8]">
+                              {kindLabel} · {fmtInt(per.kcal)} kcal / 100g
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openHitRecipe(kind, r)}
+                            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
+                            title={`把「${r.name}」记进${addMealLabel}`}
+                          >
+                            <Plus className="h-4 w-4" strokeWidth={3} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {hitIngs.map(({ ing, kind, kindLabel }) => (
+                      <div key={`si_${kind}_${ing.k_id}`} className="flex items-center gap-2.5  px-3.5 py-2.5">
+                        <button type="button" onClick={() => openHitIng(kind, ing)} className="min-w-0 flex-1 cursor-pointer text-left">
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span className="shrink-0 rounded bg-[#F1F5F9] px-1 text-[9px] font-bold text-[#475569]">食材</span>
+                            <span className="truncate text-sm font-bold text-[#0F172A]">{ing.n}</span>
+                          </span>
+                          <span className="mt-0.5 block text-[11px] font-semibold tabular-nums text-[#94A3B8]">
+                            {kindLabel} · {fmtInt(ingKcalPer100(ing))} kcal / 100g
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openHitIng(kind, ing)}
+                          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E6F0FF] text-[#2563EB] transition-transform active:scale-95"
+                          title={`把「${ing.n}」记进${addMealLabel}`}
+                        >
+                          <Plus className="h-4 w-4" strokeWidth={3} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!searchingAll && (
+                <div className="mt-3 overflow-hidden rounded-2xl  bg-white">
+                  <div className="flex items-center justify-between gap-2  px-3.5 py-2.5">
+                    <span className="text-sm font-bold text-[#0F172A]">最近添加</span>
+                    <span className="text-[10px] font-semibold text-[#94A3B8]">不分成品 / 配方 / 食材，按最近一次</span>
+                  </div>
+                  {recentAdds.length === 0 ? (
+                    <p className="px-3.5 py-6 text-center text-[11px] text-[#94A3B8]">还没有记录，先从上面挑一样试试</p>
+                  ) : (
+                    recentAdds.map((r) => (
+                      <div
+                        key={r.key}
+                        className="flex items-center gap-2.5  px-3.5 py-2.5 last:border-b-0"
+                      >
+                        <button type="button" onClick={() => openAdd(r)} className="min-w-0 flex-1 cursor-pointer text-left">
+                          <span className="block truncate text-sm font-bold text-[#0F172A]">{r.name}</span>
+                          <span className="mt-0.5 block text-[11px] font-semibold tabular-nums text-[#94A3B8]">
+                            {fmtInt(r.kcal)} kcal / {fmt01(r.g)} g
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openAdd(r)}
+                          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-transform active:scale-95"
+                          title={`把「${r.name}」记进${addMealLabel}`}
+                        >
+                          <Plus className="h-4 w-4" strokeWidth={3} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ---------------- MODAL: DISH CUSTOM (成品库手动添加 / 编辑营养) ---------------- */}
         {dishDraft &&
           (() => {
@@ -12202,7 +12687,7 @@ export default function App() {
             ];
             return (
               <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-                <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
                     onClick={closeDraft}
@@ -12230,14 +12715,14 @@ export default function App() {
                       value={dishDraft.name}
                       onChange={(e) => setDishDraft({ ...dishDraft, name: e.target.value })}
                       placeholder="例如：自制鸡胸肉丸"
-                      className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm font-bold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
                   <div>
                     <span className="text-[10px] font-semibold text-[#475569]">类型</span>
-                    <div className="mt-1 inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5">
+                    <div className="mt-1 inline-flex rounded-lg  bg-[#F1F5F9] p-0.5">
                       {([
-                        { v: 'cn' as const, label: '中餐', on: 'bg-[#DC2626] text-white' },
+                        { v: 'cn' as const, label: '中餐', on: 'bg-[#2563EB] text-white' },
                         { v: 'toast' as const, label: '烘焙', on: 'bg-[#1D4ED8] text-white' },
                       ]).map((o) => (
                         <button
@@ -12268,7 +12753,7 @@ export default function App() {
                           value={dishDraft[f.key]}
                           onChange={(e) => setDishDraft({ ...dishDraft, [f.key]: e.target.value })}
                           placeholder={f.key === 'kcal' ? '自动' : '0'}
-                          className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-1.5 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                         />
                         <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">{f.unit}</span>
                       </label>
@@ -12296,10 +12781,10 @@ export default function App() {
                       value={dishDraft.cookedW}
                       onChange={(e) => setDishDraft({ ...dishDraft, cookedW: e.target.value })}
                       placeholder="例如：1185"
-                      className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-1.5 text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
-                  <details className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2" open={extraFields.some((f) => num(dishDraft[f.key]) > 0)}>
+                  <details className="rounded-xl  bg-[#F1F5F9] px-2.5 py-2" open={extraFields.some((f) => num(dishDraft[f.key]) > 0)}>
                     <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">备选营养数据（钠 / 纤维 / 钙铁锌钾镁 / 维C，选填）{usePortion ? '· 按整份填' : ''}</summary>
                     <div className="mt-2 grid grid-cols-2 gap-1.5">
                       {extraFields.map((f) => (
@@ -12312,7 +12797,7 @@ export default function App() {
                             value={dishDraft[f.key]}
                             onChange={(e) => setDishDraft({ ...dishDraft, [f.key]: e.target.value })}
                             placeholder="0"
-                            className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                            className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                           />
                         </label>
                       ))}
@@ -12320,7 +12805,7 @@ export default function App() {
                   </details>
                 </div>
                 </div>
-                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                <div className="flex shrink-0 items-center justify-end gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                     <button
                       type="button"
                       onClick={closeDraft}
@@ -12399,7 +12884,7 @@ export default function App() {
           return (
             <div
               onClick={(e) => { if (e.target === e.currentTarget) { setDishGramsTarget(null); setPickMeal(null); } }}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 z-[75] flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
                 <div className="flex items-center gap-1.5">
@@ -12408,7 +12893,7 @@ export default function App() {
                     className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-bold"
                     style={
                       dish.kind === 'cn'
-                        ? { backgroundColor: '#F6E7DC', color: '#DC2626' }
+                        ? { backgroundColor: '#F5EBE2', color: '#8A5333' }
                         : { backgroundColor: '#DBEAFE', color: '#1D4ED8' }
                     }
                   >
@@ -12432,7 +12917,7 @@ export default function App() {
                     inputMode="decimal"
                     value={dishGramsTarget.g}
                     onChange={(e) => setDishGramsTarget({ ...dishGramsTarget, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -12490,8 +12975,10 @@ export default function App() {
                       };
                       pushIntakeUndo(`记入「${dish.name} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
+                      rememberIntakeG(`dish:${dish.id}`, g);
                       setDishGramsTarget(null);
                       setPickMeal(null);
+                      setIntakeAddMeal(null);
                       // 从「食材库 → 成品熟重」选的，记完回摄入页看今天
                       if (tab === 'me' || tab === 'catalog') setTab('intake');
                       showToast(`已记入${dishGramsTarget.meal ? MEAL_ORDER.find((x) => x.id === dishGramsTarget.meal)?.label : ''} ${dish.name} ${fmt01(g)}g`);
@@ -12617,18 +13104,23 @@ export default function App() {
             { id: 'ing' as const, label: '食材', n: Object.keys(CN_LIB).length + Object.keys(TOAST_LIB).length },
           ];
           return (
-            <div
-              onClick={(e) => { if (e.target === e.currentTarget) closePick(); }}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-            >
-              <div className="flex max-h-[85vh] w-full max-w-sm flex-col rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#0F172A]">
-                    选一样{mealLabel ? `记进${mealLabel}` : '记入摄入'}
-                  </h3>
-                  <button type="button" onClick={closePick} className="cursor-pointer text-[#94A3B8]" title="关闭">
-                    <X className="h-4 w-4" />
+            <div className="fixed inset-0 z-[65] flex flex-col bg-[#F8FAFC]">
+              <div className="mx-auto flex h-full min-h-0 w-full max-w-xl flex-col px-3 pb-4 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <div className="flex shrink-0 items-center gap-1 pb-1">
+                  <button
+                    type="button"
+                    onClick={closePick}
+                    className="inline-flex shrink-0 cursor-pointer items-center rounded-lg px-1.5 py-1 text-[#0F172A] transition-transform active:scale-95"
+                    aria-label="关闭选料"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
                   </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-[#0F172A]">
+                      选一样{mealLabel ? `记进${mealLabel}` : '记入摄入'}
+                    </div>
+                    <p className="mt-0.5 truncate text-[10px] text-[#64748B]">成品熟重 / 配方 / 食材，可跨库挑</p>
+                  </div>
                 </div>
                 <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                   {tabs.map((tb) => (
@@ -12675,7 +13167,7 @@ export default function App() {
                     value={ingPickQuery}
                     onChange={(e) => setIngPickQuery(e.target.value)}
                     placeholder="全域搜索：名称或分类..."
-                    className="min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
                     title="一次搜成品熟重、配方、中餐食材与烘焙原料"
                   />
                   <button
@@ -12719,10 +13211,10 @@ export default function App() {
                               key={`s_dish_${d.id}`}
                               type="button"
                               onClick={() => {
-                                setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined });
+                                setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: pickMeal ?? undefined });
                                 setPickTab(null);
                               }}
-                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                               title="选这个成品，填实际吃了多少克"
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -12759,10 +13251,10 @@ export default function App() {
                                 key={`s_recipe_${kind}_${r.id}`}
                                 type="button"
                                 onClick={() => {
-                                  setRecipeGramsTarget({ kind, id: r.id, g: '100', meal: pickMeal ?? undefined });
+                                  setRecipeGramsTarget({ kind, id: r.id, g: lastIntakeG(`recipe:${kind}:${r.id}`), meal: pickMeal ?? undefined });
                                   setPickTab(null);
                                 }}
-                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                                className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="flex min-w-0 items-center gap-1">
@@ -12793,10 +13285,10 @@ export default function App() {
                               type="button"
                               onClick={() => {
                                 setIngPickKind(kind);
-                                setIngGramsTarget({ kind, k_id: ing.k_id, g: '100', meal: pickMeal ?? undefined });
+                                setIngGramsTarget({ kind, k_id: ing.k_id, g: lastIntakeG(`ing:${kind}:${ing.k_id}`), meal: pickMeal ?? undefined });
                                 setPickTab(null);
                               }}
-                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="flex min-w-0 items-center gap-1">
@@ -12836,10 +13328,10 @@ export default function App() {
                                 key={d.id}
                                 type="button"
                                 onClick={() => {
-                                  setDishGramsTarget({ dishId: d.id, g: '100', meal: pickMeal ?? undefined });
+                                  setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: pickMeal ?? undefined });
                                   setPickTab(null);
                                 }}
-                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                                className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                                 title="选这个成品，填实际吃了多少克"
                               >
                                 <div className="flex items-center justify-between gap-2">
@@ -12884,10 +13376,10 @@ export default function App() {
                                 key={`${grp.kind}_${r.id}`}
                                 type="button"
                                 onClick={() => {
-                                  setRecipeGramsTarget({ kind: grp.kind, id: r.id, g: '100', meal: pickMeal ?? undefined });
+                                  setRecipeGramsTarget({ kind: grp.kind, id: r.id, g: lastIntakeG(`recipe:${grp.kind}:${r.id}`), meal: pickMeal ?? undefined });
                                   setPickTab(null);
                                 }}
-                                className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                                className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{r.name}</span>
@@ -12922,10 +13414,10 @@ export default function App() {
                               key={`${ingPickKind}_${ing.k_id}`}
                               type="button"
                               onClick={() => {
-                                setIngGramsTarget({ kind: ingPickKind, k_id: ing.k_id, g: '100', meal: pickMeal ?? undefined });
+                                setIngGramsTarget({ kind: ingPickKind, k_id: ing.k_id, g: lastIntakeG(`ing:${ingPickKind}:${ing.k_id}`), meal: pickMeal ?? undefined });
                                 setPickTab(null);
                               }}
-                              className="w-full cursor-pointer rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
+                              className="w-full cursor-pointer rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 text-left active:scale-[0.99] transition-transform"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="min-w-0 truncate text-xs font-bold text-[#0F172A]">{ing.n}</span>
@@ -12974,7 +13466,7 @@ export default function App() {
           return (
             <div
               onClick={(e) => { if (e.target === e.currentTarget) { setIngGramsTarget(null); setPickMeal(null); } }}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 z-[75] flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
                 <div className="flex items-center gap-1.5">
@@ -13004,7 +13496,7 @@ export default function App() {
                     inputMode="decimal"
                     value={t.g}
                     onChange={(e) => setIngGramsTarget({ ...t, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -13070,8 +13562,10 @@ export default function App() {
                       };
                       pushIntakeUndo(`记入「${ing.n} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
+                      rememberIntakeG(`ing:${t.kind}:${t.k_id}`, g);
                       setIngGramsTarget(null);
                       setPickMeal(null);
+                      setIntakeAddMeal(null);
                       showToast(`已记入${t.meal ? MEAL_ORDER.find((x) => x.id === t.meal)?.label : ''} ${ing.n} ${fmt01(g)}g`);
                     }}
                     className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
@@ -13126,14 +13620,14 @@ export default function App() {
           return (
             <div
               onClick={(e) => { if (e.target === e.currentTarget) { setRecipeGramsTarget(null); setPickMeal(null); } }}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 z-[75] flex items-center justify-center bg-black/40 p-4"
             >
               <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
                 <div className="flex items-center gap-1.5">
                   <h3 className="min-w-0 truncate text-sm font-bold text-[#0F172A]">{name}</h3>
                   <span
                     className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-bold"
-                    style={isCn ? { backgroundColor: '#F6E7DC', color: '#DC2626' } : { backgroundColor: '#DBEAFE', color: '#1D4ED8' }}
+                    style={isCn ? { backgroundColor: '#F5EBE2', color: '#8A5333' } : { backgroundColor: '#DBEAFE', color: '#1D4ED8' }}
                   >
                     {isCn ? '中餐' : '烘焙'}
                   </span>
@@ -13156,7 +13650,7 @@ export default function App() {
                     inputMode="decimal"
                     value={t.g}
                     onChange={(e) => setRecipeGramsTarget({ ...t, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-base font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -13221,8 +13715,10 @@ export default function App() {
                       };
                       pushIntakeUndo(`记入「${name} ${fmt01(g)}g」`);
                       setIntakeLog((prev) => [...prev, entry]);
+                      if (!isCur) rememberIntakeG(`recipe:${t.kind}:${t.id}`, g);
                       setRecipeGramsTarget(null);
                       setPickMeal(null);
+                      setIntakeAddMeal(null);
                       showToast(`已记入${t.meal ? MEAL_ORDER.find((x) => x.id === t.meal)?.label : ''} ${name} ${fmt01(g)}g`);
                     }}
                     className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
@@ -13304,7 +13800,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={copySelectedIntakeSameMeal}
-                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
+                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl  bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
                     title="把所选记录原样复刻到目标日期的各自原餐次"
                   >
                     <Copy className="h-4 w-4 text-[#1D4ED8]" />
@@ -13313,7 +13809,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={keepMeals ? copySelectedIntakeSameMeal : copySelectedIntake}
-                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
+                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl  bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
                     title={keepMeals ? '每笔回到它原来的那一餐' : `把所选记录全部复制到「${copyMealLabel}」`}
                   >
                     <Columns3 className="h-4 w-4 text-[#1D4ED8]" />
@@ -13386,7 +13882,7 @@ export default function App() {
                   value={saveDishName}
                   onChange={(e) => setSaveDishName(e.target.value)}
                   placeholder="菜名（如：芹菜豆干炒鸡胸）"
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                  className="w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                 />
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
@@ -13460,7 +13956,7 @@ export default function App() {
                 value={intakeDraft.name}
                 onChange={(e) => setIntakeDraft({ ...intakeDraft, name: e.target.value })}
                 placeholder="吃了什么（如：白吐司 2 片）"
-                className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                className="w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
               />
               <div className="flex flex-wrap items-center gap-1">
                 {MEAL_ORDER.map((m) => (
@@ -13490,7 +13986,7 @@ export default function App() {
                       value={intakeDraft[k]}
                       onChange={(e) => setIntakeDraft({ ...intakeDraft, [k]: e.target.value })}
                       placeholder={ph}
-                      className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
                 ))}
@@ -13519,7 +14015,7 @@ export default function App() {
                         });
                       }}
                       placeholder="0"
-                      className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
                 ))}
@@ -13528,11 +14024,11 @@ export default function App() {
                 热量随碳/蛋/脂联动（碳×4 + 蛋×4 + 脂×9），也可直接改热量。
               </p>
 
-              <details className="rounded-xl border border-[#E2E8F0] bg-white">
+              <details className="rounded-xl  bg-[#F1F5F9]">
                 <summary className="cursor-pointer list-none px-3 py-2 text-[11px] font-bold text-[#475569]">
                   + 更多营养素（膳食纤维 / 添加糖 / 钠 / 微量元素）
                 </summary>
-                <div className="grid grid-cols-3 gap-1.5 border-t border-[#F1F5F9] px-2.5 py-2">
+                <div className="grid grid-cols-3 gap-1.5  px-2.5 py-2">
                   {([
                     ['fb', '纤维 g'],
                     ['sg', '添加糖 g'],
@@ -13553,7 +14049,7 @@ export default function App() {
                         value={intakeDraft[k]}
                         onChange={(e) => setIntakeDraft({ ...intakeDraft, [k]: e.target.value })}
                         placeholder="0"
-                        className="mt-0.5 w-full rounded-md border border-[#E2E8F0] bg-[#FFFFFF] px-1.5 py-1 text-[11px] font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
+                        className="mt-0.5 w-full rounded-md  bg-[#FFFFFF] px-1.5 py-1 text-[11px] font-bold tabular-nums focus:border-[#2563EB] focus:outline-none"
                       />
                     </label>
                   ))}
@@ -13658,8 +14154,8 @@ export default function App() {
                 onChange={(e) => (onEdit ? onEdit(e.target.value) : setIntakeGoalDraft({ ...g, [k]: e.target.value }))}
                 className={
                   big
-                    ? 'mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
-                    : 'mt-0.5 w-full rounded-md border border-[#E2E8F0] bg-white px-1.5 py-1 text-[11px] font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
+                    ? 'mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
+                    : 'mt-0.5 w-full rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-[11px] font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
                 }
               />
             </label>
@@ -13727,7 +14223,7 @@ export default function App() {
                         const k = kcalFromMacros(g.c, g.p, g.f);
                         if (k) setIntakeGoalDraft({ ...g, kcal: k });
                       }}
-                      className="rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="rounded  bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       按碳蛋脂对齐
                     </button>
@@ -13850,7 +14346,7 @@ export default function App() {
                         color: isCurrent ? '#FFFFFF' : c,
                         borderColor: isCurrent ? c : `${c}40`,
                       }}
-                      className="rounded-xl border py-2.5 text-xs font-bold active:scale-95 transition-transform cursor-pointer"
+                      className="rounded-xl  py-2.5 text-xs font-bold active:scale-95 transition-transform cursor-pointer"
                     >
                       {sg}{isCurrent ? ' ✓' : ''}
                     </button>
@@ -13899,7 +14395,7 @@ export default function App() {
                 value={pickerQuery}
                 onChange={(e) => setPickerQuery(e.target.value)}
                 placeholder="全局搜索全部材料名或分类..."
-                className="mb-2 w-full shrink-0 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="mb-2 w-full shrink-0 rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
               />
               {!pickerQuery.trim() && (
                 <div className="mb-2 flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5">
@@ -13973,7 +14469,7 @@ export default function App() {
                   );
                 })}
               </div>
-              <div className="mt-2 shrink-0 border-t border-[#E2E8F0] pt-2.5">
+              <div className="mt-2 shrink-0  pt-2.5">
                 <button
                   type="button"
                   onClick={() => setPickerStage(null)}
@@ -13990,7 +14486,7 @@ export default function App() {
         {/* ---------------- PAGE: CREATE CUSTOM INGREDIENT（整页，同身体参数逻辑） ---------------- */}
         {createIngTarget && (
           <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+            <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
                 onClick={() => setCreateIngTarget(null)}
@@ -14014,7 +14510,7 @@ export default function App() {
                   value={createIngTarget.n}
                   onChange={(e) => setCreateIngTarget({ ...createIngTarget, n: e.target.value })}
                   placeholder={mode === 'cn' ? '如：自制鸡胸肉肠' : '如：椰子花糖'}
-                  className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                 />
               </label>
 
@@ -14023,7 +14519,7 @@ export default function App() {
                 <select
                   value={createIngTarget.cat}
                   onChange={(e) => setCreateIngTarget({ ...createIngTarget, cat: e.target.value })}
-                  className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                 >
                   {(mode === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER).map((cat) => (
                     <option key={cat} value={cat}>
@@ -14035,40 +14531,40 @@ export default function App() {
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#2563EB]">碳水 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#A855F7]">碳水 (g/100g)</span>
                   <input
                     type="number"
                     value={createIngTarget.c}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, c: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#3F6E82]">蛋白质 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#A16207]">蛋白质 (g/100g)</span>
                   <input
                     type="number"
                     value={createIngTarget.p}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, p: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#DC2626]">脂肪 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#C2410C]">脂肪 (g/100g)</span>
                   <input
                     type="number"
                     value={createIngTarget.f}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, f: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 {mode === 'cn' && (
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-[#475569]">钠 (mg/100g)</span>
+                    <span className="text-[11px] font-semibold text-[#8A6FB0]">钠 (mg/100g)</span>
                     <input
                       type="number"
                       value={createIngTarget.na}
                       onChange={(e) => setCreateIngTarget({ ...createIngTarget, na: e.target.value })}
-                      className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
                 )}
@@ -14078,7 +14574,7 @@ export default function App() {
                     type="number"
                     value={createIngTarget.addedSugar}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, addedSugar: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -14087,7 +14583,7 @@ export default function App() {
                     type="number"
                     value={createIngTarget.w}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, w: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -14096,7 +14592,7 @@ export default function App() {
                     type="number"
                     value={createIngTarget.g}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
               </div>
@@ -14111,7 +14607,7 @@ export default function App() {
                   <select
                     value={createIngTarget.stage}
                     onChange={(e) => setCreateIngTarget({ ...createIngTarget, stage: e.target.value as CnStage })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   >
                     {CN_STAGES.map((sg) => (
                       <option key={sg} value={sg}>
@@ -14130,21 +14626,21 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, liq: !createIngTarget.liq })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.liq ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.liq ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         液体（计入含水量）
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, salt: !createIngTarget.salt })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.salt ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.salt ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         含盐调味料
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, sugar: !createIngTarget.sugar })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.sugar ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.sugar ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         含糖材料
                       </button>
@@ -14154,42 +14650,42 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, flour: !createIngTarget.flour })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.flour ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.flour ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         面粉
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, liq: !createIngTarget.liq })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.liq ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.liq ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         液体
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, sugar: !createIngTarget.sugar })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.sugar ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.sugar ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         糖
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, fat: !createIngTarget.fat })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.fat ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.fat ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         脂肪
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, salt: !createIngTarget.salt })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.salt ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.salt ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         盐
                       </button>
                       <button
                         type="button"
                         onClick={() => setCreateIngTarget({ ...createIngTarget, yeast: !createIngTarget.yeast })}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.yeast ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
+                        className={`rounded-full  px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${createIngTarget.yeast ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]'}`}
                       >
                         酵母
                       </button>
@@ -14200,7 +14696,7 @@ export default function App() {
 
               </div>
             </div>
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+            <div className="flex shrink-0 items-center justify-end gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                 <button
                   type="button"
                   onClick={() => setCreateIngTarget(null)}
@@ -14259,40 +14755,40 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#2563EB]">碳水 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#A855F7]">碳水 (g/100g)</span>
                   <input
                     type="number"
                     value={editIngTarget.c}
                     onChange={(e) => setEditIngTarget({ ...editIngTarget, c: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#3F6E82]">蛋白质 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#A16207]">蛋白质 (g/100g)</span>
                   <input
                     type="number"
                     value={editIngTarget.p}
                     onChange={(e) => setEditIngTarget({ ...editIngTarget, p: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-[#DC2626]">脂肪 (g/100g)</span>
+                  <span className="text-[11px] font-semibold text-[#C2410C]">脂肪 (g/100g)</span>
                   <input
                     type="number"
                     value={editIngTarget.f}
                     onChange={(e) => setEditIngTarget({ ...editIngTarget, f: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 {editIngTarget.hasNa && (
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-[#475569]">钠 (mg/100g)</span>
+                    <span className="text-[11px] font-semibold text-[#8A6FB0]">钠 (mg/100g)</span>
                     <input
                       type="number"
                       value={editIngTarget.na}
                       onChange={(e) => setEditIngTarget({ ...editIngTarget, na: e.target.value })}
-                      className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                      className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
                 )}
@@ -14302,7 +14798,7 @@ export default function App() {
                     type="number"
                     value={editIngTarget.addedSugar}
                     onChange={(e) => setEditIngTarget({ ...editIngTarget, addedSugar: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -14311,12 +14807,12 @@ export default function App() {
                     type="number"
                     value={editIngTarget.g}
                     onChange={(e) => setEditIngTarget({ ...editIngTarget, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
               </div>
               <details
-                className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2"
+                className="rounded-xl  bg-[#F1F5F9] px-2.5 py-2"
                 open={MICRO_KEYS.some((mk) => String((editIngTarget.micro || {})[mk] || '').trim() !== '')}
               >
                 <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">
@@ -14343,7 +14839,7 @@ export default function App() {
                           setEditIngTarget({ ...editIngTarget, micro: { ...(editIngTarget.micro || {}), [f.key]: e.target.value } })
                         }
                         placeholder="0"
-                        className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                       />
                     </label>
                   ))}
@@ -14363,7 +14859,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={resetIngOverride}
-                    className="text-xs font-semibold text-[#475569] hover:text-[#DC2626] cursor-pointer"
+                    className="text-xs font-semibold text-[#475569] hover:text-[#8A5333] cursor-pointer"
                   >
                     恢复默认
                   </button>
@@ -14401,7 +14897,7 @@ export default function App() {
                 inputMode="decimal"
                 value={editGramsTarget.value}
                 onChange={(e) => setEditGramsTarget({ ...editGramsTarget, value: e.target.value })}
-                className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-base font-bold focus:border-[#2563EB] focus:outline-none"
+                className="w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-base font-bold focus:border-[#2563EB] focus:outline-none"
               />
               <div className="flex items-center gap-2">
                 {[-1, -0.1, 0.1, 1].map((d) => (
@@ -14530,7 +15026,7 @@ export default function App() {
                           key={ing.k_id}
                           type="button"
                           onClick={() => performSwap(ing.k_id)}
-                          className="w-full rounded-xl border border-[#E2E8F0]/70 bg-white px-3 py-2 text-left hover:border-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors cursor-pointer space-y-1"
+                          className="w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-left hover:border-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors cursor-pointer space-y-1"
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-bold text-[#0F172A]">{ing.n}</span>
@@ -14564,40 +15060,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: SAVE TO CATALOG ---------------- */}
-        {showSaveModal && (
-          <div onClick={(e) => { if (e.target === e.currentTarget) setShowSaveModal(false); }} className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-            <div className="w-full max-w-xs rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-3">
-              <h3 className="text-sm font-bold text-[#0F172A]">存为新配方进目录</h3>
-              <input
-                type="text"
-                autoFocus
-                value={saveNameInput}
-                onChange={(e) => setSaveNameInput(e.target.value)}
-                placeholder="输入配方名称"
-                className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowSaveModal(false)}
-                  className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={confirmSaveRecipe}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* ---------------- MODAL: COVER OLD RECIPE (SAME NAME ONLY) ---------------- */}
         {showCoverModal && (
           <div onClick={(e) => { if (e.target === e.currentTarget) setShowCoverModal(false); }} className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
@@ -14613,7 +15075,7 @@ export default function App() {
                     value={coverRenameInput}
                     onChange={(e) => setCoverRenameInput(e.target.value)}
                     placeholder="新名字"
-                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="w-full rounded-xl  bg-[#F1F5F9] px-3 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
                   />
                   <div className="flex justify-end gap-2">
                     <button
@@ -14655,7 +15117,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCoverRenameOpen(true)}
-                      className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#1D4ED8] cursor-pointer"
+                      className="w-full rounded-xl  bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       改个名字，另存为新配方
                     </button>
@@ -14669,6 +15131,60 @@ export default function App() {
                   </div>
                 </>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* ---------------- MODAL: NEW RECIPE TYPE PICKER ---------------- */}
+        {showNewRecipePick && (
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowNewRecipePick(false);
+            }}
+            className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+          >
+            <div className="w-full max-w-xs rounded-2xl bg-white p-4 shadow-xl space-y-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F172A]">新建配方</h3>
+                <p className="mt-1 text-[11px] leading-tight text-[#475569]">
+                  选一个类型，直接进入该模式的空白配方页；当前草稿会清空（可撤销），目录里的已存配方不受影响。
+                </p>
+              </div>
+              {([
+                {
+                  m: 'cn' as AppMode,
+                  label: '中餐配方',
+                  desc: '主料 / 腌料 / 碗汁 / 油',
+                  icon: <Soup className="h-4 w-4" />,
+                },
+                {
+                  m: 'toast' as AppMode,
+                  label: '烘焙配方',
+                  desc: '粉类 / 液体 / 糖与甜味 / 种面',
+                  icon: <Croissant className="h-4 w-4" />,
+                },
+              ]).map((o) => (
+                <button
+                  key={o.m}
+                  type="button"
+                  onClick={() => startNewRecipe(o.m)}
+                  className="flex w-full items-center gap-2 rounded-xl  bg-[#F8FAFC] px-3 py-2.5 text-left transition-colors hover:bg-[#F1F5F9] cursor-pointer"
+                >
+                  <span className="shrink-0 text-[#475569]">{o.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-[#0F172A]">{o.label}</span>
+                    <span className="block text-[10px] text-[#475569]">{o.desc}</span>
+                  </span>
+                  <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowNewRecipePick(false)}
+                className="w-full rounded-lg bg-[#F1F5F9] py-2 text-xs font-semibold text-[#475569] cursor-pointer"
+              >
+                取消
+              </button>
             </div>
           </div>
         )}
@@ -14690,7 +15206,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={confirmResetBlank}
-                  className="rounded-lg bg-[#DC2626] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                 >
                   确认重置
                 </button>
@@ -14702,7 +15218,7 @@ export default function App() {
         {/* ---------------- PAGE: EDIT CN CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogCn && (
           <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+            <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
                 onClick={() => {
@@ -14728,7 +15244,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogCn.name}
                     onChange={(e) => setEditingCatalogCn({ ...editingCatalogCn, name: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-xs font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -14737,7 +15253,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogCn.seasonName}
                     onChange={(e) => setEditingCatalogCn({ ...editingCatalogCn, seasonName: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#2563EB] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-xs font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </label>
               </div>
@@ -14745,7 +15261,7 @@ export default function App() {
                 <select
                   value={catAddKey}
                   onChange={(e) => setCatAddKey(e.target.value)}
-                  className="flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-xs"
+                  className="flex-1 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-xs"
                 >
                   <option value="">＋ 选择材料添加到此配方...</option>
                   {Object.values(CN_LIB).filter((ing) => !CN_HIDDEN_KEYS.has(ing.k_id)).map((ing) => (
@@ -14772,7 +15288,7 @@ export default function App() {
                 {editingCatalogCn.items.map((it, idx) => {
                   const ing = CN_LIB[it.key];
                   return (
-                    <div key={`${it.key}_${idx}`} className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5">
+                    <div key={`${it.key}_${idx}`} className="flex items-center gap-2 rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5">
                       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#0F172A]">{ing?.n || it.key}</span>
                       <select
                         value={normalizeStage(it.stage, ing)}
@@ -14781,7 +15297,7 @@ export default function App() {
                           next[idx] = { ...it, stage: e.target.value };
                           setEditingCatalogCn({ ...editingCatalogCn, items: next });
                         }}
-                        className="rounded border border-[#E2E8F0] bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold"
+                        className="rounded  bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold"
                       >
                         {CN_STAGES.map((sg) => <option key={sg} value={sg}>{sg}</option>)}
                       </select>
@@ -14793,7 +15309,7 @@ export default function App() {
                           next[idx] = { ...it, g: Math.max(0.1, Number(e.target.value) || 0.1) };
                           setEditingCatalogCn({ ...editingCatalogCn, items: next });
                         }}
-                        className="w-16 rounded border border-[#E2E8F0] px-1.5 py-0.5 text-right text-xs font-bold"
+                        className="w-16 rounded  px-1.5 py-0.5 text-right text-xs font-bold"
                       />
                       <span className="text-[10px] text-[#475569]">g</span>
                       <button
@@ -14814,7 +15330,7 @@ export default function App() {
               </div>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+            <div className="flex shrink-0 items-center gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                   {/* 自建配方删除：放在底栏最左，与保存同行 */}
                   {editingCatalogCn.isCustom && (
                     <button
@@ -14826,7 +15342,7 @@ export default function App() {
                         setCatAddKey('');
                         showToast('已删除自建配方');
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg  bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
                       title="删除这个自建配方"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -14867,7 +15383,7 @@ export default function App() {
         {/* ---------------- PAGE: EDIT TOAST CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogToast && (
           <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+            <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
               <button
                 type="button"
                 onClick={() => {
@@ -14893,7 +15409,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogToast.name}
                     onChange={(e) => setEditingCatalogToast({ ...editingCatalogToast, name: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                   />
                 </label>
                 <label className="block">
@@ -14902,7 +15418,7 @@ export default function App() {
                     type="text"
                     value={editingCatalogToast.tag}
                     onChange={(e) => setEditingCatalogToast({ ...editingCatalogToast, tag: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
+                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-xs font-bold focus:border-[#1D4ED8] focus:outline-none"
                   />
                 </label>
               </div>
@@ -14910,7 +15426,7 @@ export default function App() {
                 <select
                   value={catAddKey}
                   onChange={(e) => setCatAddKey(e.target.value)}
-                  className="flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 text-xs"
+                  className="flex-1 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-xs"
                 >
                   <option value="">＋ 选择原料添加到此配方...</option>
                   {Object.values(TOAST_LIB).map((ing) => (
@@ -14935,7 +15451,7 @@ export default function App() {
               </div>
               <div className="space-y-1.5 pr-1">
                 {editingCatalogToast.items.map((it, idx) => (
-                  <div key={`${it.key}_${idx}`} className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5">
+                  <div key={`${it.key}_${idx}`} className="flex items-center gap-2 rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5">
                     <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#0F172A]">{it.name || TOAST_LIB[it.key]?.n || it.key}</span>
                     <input
                       type="number"
@@ -14945,7 +15461,7 @@ export default function App() {
                         next[idx] = { ...it, g: Math.max(0.1, Number(e.target.value) || 0.1) };
                         setEditingCatalogToast({ ...editingCatalogToast, items: next });
                       }}
-                      className="w-16 rounded border border-[#E2E8F0] px-1.5 py-0.5 text-right text-xs font-bold"
+                      className="w-16 rounded  px-1.5 py-0.5 text-right text-xs font-bold"
                     />
                     <span className="text-[10px] text-[#475569]">g</span>
                     <button
@@ -14965,7 +15481,7 @@ export default function App() {
               </div>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+            <div className="flex shrink-0 items-center gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                   {/* 自建配方删除：放在底栏最左，与保存同行 */}
                   {editingCatalogToast.isCustom && (
                     <button
@@ -14977,7 +15493,7 @@ export default function App() {
                         setCatAddKey('');
                         showToast('已删除自建配方');
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg  bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
                       title="删除这个自建配方"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
