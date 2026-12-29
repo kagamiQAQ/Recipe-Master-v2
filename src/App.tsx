@@ -2572,7 +2572,8 @@ export default function App() {
   const [intakeUndoStack, setIntakeUndoStack] = useState<IntakeUndoSnap[]>([]);
   const [showFloatingUndo, setShowFloatingUndo] = useState<boolean>(false);
   const undoHideTimerRef = useRef<number | null>(null);
-  const revealFloatingUndo = useCallback(() => {
+  const undoPressTimerRef = useRef<number | null>(null);
+  const revealFloatingUndo = useCallback((holdMs: number = 3500) => {
     setShowFloatingUndo(true);
     if (undoHideTimerRef.current !== null) {
       window.clearTimeout(undoHideTimerRef.current);
@@ -2580,17 +2581,60 @@ export default function App() {
     undoHideTimerRef.current = window.setTimeout(() => {
       setShowFloatingUndo(false);
       undoHideTimerRef.current = null;
-    }, 3500);
+    }, holdMs);
+  }, []);
+  const hideFloatingUndo = useCallback(() => {
+    if (undoHideTimerRef.current !== null) {
+      window.clearTimeout(undoHideTimerRef.current);
+      undoHideTimerRef.current = null;
+    }
+    if (undoPressTimerRef.current !== null) {
+      window.clearTimeout(undoPressTimerRef.current);
+      undoPressTimerRef.current = null;
+    }
+    setShowFloatingUndo(false);
   }, []);
 
   // ---- 身体页内三段（概览 / 记录 / 规划）：唯一保留左右滑动的地方 ----
   const [bodySub, setBodySub] = useState<BodySub>('overview');
   const bodySubRef = useRef<BodySub>(bodySub);
   bodySubRef.current = bodySub;
+  // 身体参数改成整页打开（同「配方页齿轮 → 我的」的逻辑），左右滑动 / 左边缘滑返回
+  const [bodyParamPage, setBodyParamPage] = useState(false);
+  const bodyParamPageRef = useRef(false);
+  bodyParamPageRef.current = bodyParamPage;
 
   // ---- 边缘滑动返回：从左边缘向内滑 = 回上一层（子页 → 概览，其他页 → 配方首页） ----
   const goBackRef = useRef<() => void>(() => {});
   goBackRef.current = () => {
+    // 身体参数整页：先关这一页（同「我的」那种子页返回）
+    if (tab === 'body' && bodyParamPageRef.current) {
+      setBodyParamPage(false);
+      setBodyParamDraft(null);
+      return;
+    }
+    // 目录编辑页 / 食材库创建页整页：先关这一页
+    if (editingCatalogCnRef.current) {
+      setEditingCatalogCn(null);
+      setCatAddKey('');
+      return;
+    }
+    if (editingCatalogToastRef.current) {
+      setEditingCatalogToast(null);
+      setCatAddKey('');
+      return;
+    }
+    if (createIngRef.current) {
+      setCreateIngTarget(null);
+      return;
+    }
+    // 成品熟重（手动添加 / 编辑营养）整页
+    if (dishDraftRef.current) {
+      setDishDraft(null);
+      setTab('pantry');
+      setPantrySub('dish');
+      return;
+    }
     if (tab === 'body' && bodySub !== 'overview') {
       setBodySub('overview');
       window.scrollTo({ top: 0 });
@@ -2660,10 +2704,12 @@ export default function App() {
     window.history.back();
   };
 
-  // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划 ----
+  // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划，摄入页横滑切换日期 ----
   const mainRef = useRef<HTMLElement | null>(null);
   const tabRef = useRef<AppTab>(tab);
   tabRef.current = tab;
+  // 摄入页横滑切日期需要读到最新日期
+  const intakeDateRef = useRef<string>(localDateKey());
 
   const applySwipeShift = (px: number, animate: boolean) => {
     const el = mainRef.current;
@@ -2699,24 +2745,39 @@ export default function App() {
     let decided = false;
     let fromTouch = false;
     let edgeBack = false;
+    let intakeSwipe = false;
+    let subPageSwipe = false;
 
     const resetSwipe = () => {
       live = false;
       decided = false;
       lastDx = 0;
       edgeBack = false;
+      intakeSwipe = false;
+      subPageSwipe = false;
     };
 
     const beginSwipe = (x: number, y: number, target: EventTarget | null, touch: boolean) => {
       const node = target as HTMLElement | null;
-      if (!node || !home.contains(node)) {
+      // 整页子页（身体参数 / 目录编辑 / 食材库创建 / 成品熟重）挂在 main 外面，也要能起手
+      const subPageOpen = Boolean(
+        bodyParamPageRef.current ||
+          editingCatalogCnRef.current ||
+          editingCatalogToastRef.current ||
+          createIngRef.current ||
+          dishDraftRef.current,
+      );
+      if (!node || (!home.contains(node) && !subPageOpen)) {
         resetSwipe();
         return;
       }
       const blocked = isSwipeBlocked(node);
-      // 屏幕左边缘（含屏幕外起手）向内滑 = 返回上一层，任意页面可用，优先于身体页横滑
+      // 屏幕左边缘（含屏幕外起手）向内滑 = 返回上一层，任意页面可用，优先于页内横滑
       const isEdge = !blocked && x <= 24;
-      if (!isEdge && (tabRef.current !== 'body' || blocked)) {
+      // 整页子页：任意方向滑一下就返回
+      const isSubPage = !blocked && !isEdge && subPageOpen;
+      const isIntake = !blocked && !isEdge && !isSubPage && tabRef.current === 'intake';
+      if (!isEdge && !isSubPage && !isIntake && (tabRef.current !== 'body' || blocked)) {
         resetSwipe();
         return;
       }
@@ -2727,6 +2788,8 @@ export default function App() {
       decided = false;
       fromTouch = touch;
       edgeBack = isEdge;
+      intakeSwipe = isIntake;
+      subPageSwipe = isSubPage;
       applySwipeShift(0, false);
     };
 
@@ -2759,6 +2822,11 @@ export default function App() {
         applySwipeShift(Math.min(dx * 0.55, 120), false);
         return;
       }
+      if (intakeSwipe || subPageSwipe) {
+        lastDx = dx;
+        applySwipeShift(dx * 0.3, false);
+        return;
+      }
       const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
       const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= BODY_SUB_ORDER.length - 1);
       lastDx = dx;
@@ -2768,6 +2836,8 @@ export default function App() {
     const endSwipe = () => {
       const wasLive = live;
       const wasEdge = edgeBack;
+      const wasIntake = intakeSwipe;
+      const wasSubPage = subPageSwipe;
       const dx = wasLive ? lastDx : 0;
       resetSwipe();
       if (!wasLive) {
@@ -2782,13 +2852,64 @@ export default function App() {
         }
         return;
       }
+      // 整页子页：左右随便哪个方向滑一下都返回上一层
+      if (wasSubPage) {
+        if (Math.abs(dx) >= 44) {
+          blockClickUntil = performance.now() + 400;
+          if (bodyParamPageRef.current) {
+            setBodyParamPage(false);
+            setBodyParamDraft(null);
+          }
+          if (editingCatalogCnRef.current) setEditingCatalogCn(null);
+          if (editingCatalogToastRef.current) setEditingCatalogToast(null);
+          if (createIngRef.current) setCreateIngTarget(null);
+          if (dishDraftRef.current) {
+            setDishDraft(null);
+            setTab('pantry');
+            setPantrySub('dish');
+          }
+          setCatAddKey('');
+          applySwipeShift((dx < 0 ? -1 : 1) * 44, false);
+          window.requestAnimationFrame(() => applySwipeShift(0, true));
+        } else {
+          applySwipeShift(0, true);
+        }
+        return;
+      }
+      // 摄入页：左滑看后一天，右滑看前一天
+      if (wasIntake) {
+        if (Math.abs(dx) >= 44) {
+          blockClickUntil = performance.now() + 400;
+          const delta = dx < 0 ? 1 : -1;
+          setIntakeDate((prev) => shiftDateKey(prev, delta));
+          window.scrollTo({ top: 0 });
+          applySwipeShift((dx < 0 ? -1 : 1) * 44, false);
+          window.requestAnimationFrame(() => applySwipeShift(0, true));
+        } else {
+          applySwipeShift(0, true);
+        }
+        return;
+      }
+      // 身体参数整页：左右随便哪个方向滑一下都返回规划页
+      if (bodyParamPageRef.current) {
+        if (Math.abs(dx) >= 44) {
+          blockClickUntil = performance.now() + 400;
+          setBodyParamPage(false);
+          setBodyParamDraft(null);
+          applySwipeShift((dx < 0 ? -1 : 1) * 44, false);
+          window.requestAnimationFrame(() => applySwipeShift(0, true));
+        } else {
+          applySwipeShift(0, true);
+        }
+        return;
+      }
       const idx = BODY_SUB_ORDER.indexOf(bodySubRef.current);
       const dir = dx < 0 ? 1 : -1;
       const next = BODY_SUB_ORDER[idx + dir];
       if (Math.abs(dx) >= 44 && next) {
         blockClickUntil = performance.now() + 400;
         setBodySub(next);
-        window.scrollTo({ top: 0 });
+        // 切段后停在原来的滚动位置，不再强制回到顶部
         applySwipeShift(dir * 44, false);
         window.requestAnimationFrame(() => applySwipeShift(0, true));
       } else {
@@ -2854,6 +2975,18 @@ export default function App() {
       el.removeEventListener('click', onClickCapture, { capture: true });
     };
   }, []);
+  // 身体页往下滑之后，顶部三段按钮浮出来（浮动框左右顶满整屏宽度）
+  const [bodyTabsFloat, setBodyTabsFloat] = useState(false);
+  useEffect(() => {
+    if (tab !== 'body' || bodyParamPage) {
+      setBodyTabsFloat(false);
+      return;
+    }
+    const onScroll = () => setBodyTabsFloat(window.scrollY > 96);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [tab, bodyParamPage]);
   useEffect(() => {
     return () => {
       if (undoHideTimerRef.current !== null) {
@@ -2897,12 +3030,15 @@ export default function App() {
 
   const [bodyProfile, setBodyProfile] = useState<BodyProfile>(savedInit.bodyProfile || { ...EMPTY_BODY_PROFILE });
   const [intakeDate, setIntakeDate] = useState<string>(() => localDateKey());
+  intakeDateRef.current = intakeDate;
 
 
   // 成品熟重库（配方页「存成品」写入，摄入页「从成品」选用）
   const [dishes, setDishes] = useState<DishItem[]>(savedInit.dishes || []);
-  // 成品库手动添加 / 编辑弹窗
+  // 成品库手动添加 / 编辑整页
   const [dishDraft, setDishDraft] = useState<DishDraft | null>(null);
+  const dishDraftRef = useRef<boolean>(false);
+  dishDraftRef.current = Boolean(dishDraft);
   const [bodyRecords, setBodyRecords] = useState<BodyRecord[]>(savedInit.bodyRecords || BODY_SEED_RECORDS.map((r) => ({ ...r })));
   const [bodyParams, setBodyParams] = useState<BodyParams>(savedInit.bodyParams || { ...BODY_DEFAULT_PARAMS });
   // 身体数据是否随云端同步（默认开；关掉后本机数据不变，只是不上传/不被远端覆盖）
@@ -3034,6 +3170,7 @@ export default function App() {
     if (!bodyParamDraft) return;
     setBodyParams({ ...bodyParamDraft });
     setBodyParamDraft(null);
+    setBodyParamPage(false);
     showToast('身体参数已保存');
   };
   const [dishGramsTarget, setDishGramsTarget] = useState<{ dishId: string; g: string; meal?: MealId } | null>(null);
@@ -3273,6 +3410,9 @@ export default function App() {
     fat: boolean;
     yeast: boolean;
   } | null>(null);
+  // 食材库「创建食材/创建原料」整页：横滑返回用
+  const createIngRef = useRef<boolean>(false);
+  createIngRef.current = Boolean(createIngTarget);
 
   const [swapIdx, setSwapIdx] = useState<number | null>(null);
   const [moveStageTarget, setMoveStageTarget] = useState<{ idx: number; name: string; stage: CnStage } | null>(null);
@@ -3283,6 +3423,11 @@ export default function App() {
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [editingCatalogCn, setEditingCatalogCn] = useState<CnRecipe | null>(null);
   const [editingCatalogToast, setEditingCatalogToast] = useState<ToastRecipe | null>(null);
+  // 目录编辑页 / 食材库创建页都是整页，横滑或左边缘滑都能返回
+  const editingCatalogCnRef = useRef<CnRecipe | null>(null);
+  editingCatalogCnRef.current = editingCatalogCn;
+  const editingCatalogToastRef = useRef<ToastRecipe | null>(null);
+  editingCatalogToastRef.current = editingCatalogToast;
   const [catAddKey, setCatAddKey] = useState<string>('');
   const [importText, setImportText] = useState('');
   const [showCoverModal, setShowCoverModal] = useState(false);
@@ -3981,7 +4126,7 @@ export default function App() {
       const next = [...prev, { label, sig, entries }];
       return next.length > 20 ? next.slice(next.length - 20) : next;
     });
-    revealFloatingUndo();
+    revealFloatingUndo(10000);
   }, [intakeLog, revealFloatingUndo]);
 
   const performIntakeUndo = () => {
@@ -3991,8 +4136,8 @@ export default function App() {
     setIntakeUndoStack(next);
     setIntakeLog(snap.entries);
     showToast(`已撤销：${snap.label}`);
-    if (next.length > 0) revealFloatingUndo();
-    else setShowFloatingUndo(false);
+    if (next.length > 0) revealFloatingUndo(10000);
+    else hideFloatingUndo();
   };
 
   const updateCnGrams = (idx: number, nextG: number) => {
@@ -8091,7 +8236,7 @@ export default function App() {
               </div>
 
               <div className="px-1 text-[11px] text-[#475569]">
-                提示：点按卡片载入配方 · 长按卡片（或点铅笔图标）编辑配方材料
+                提示：点按卡片载入配方 · 长按卡片（或点铅笔图标）进编辑页改材料，删除也在编辑页右下角
               </div>
 
               {mode === 'cn' ? (
@@ -8166,14 +8311,6 @@ export default function App() {
                             items: r.items.map((it) => ({ ...it })),
                           });
                         }}
-                        onDelete={
-                          r.isCustom
-                            ? () => {
-                                setCnCustom((prev) => prev.filter((x) => x.id !== r.id));
-                                showToast('已删除自建配方');
-                              }
-                            : undefined
-                        }
                       />
                     ))}
                 </div>
@@ -8248,14 +8385,6 @@ export default function App() {
                             items: r.items.map((it) => ({ ...it })),
                           });
                         }}
-                        onDelete={
-                          r.isCustom
-                            ? () => {
-                                setToastCustom((prev) => prev.filter((x) => x.id !== r.id));
-                                showToast('已删除自建配方');
-                              }
-                            : undefined
-                        }
                       />
                     ))}
                 </div>
@@ -8282,6 +8411,29 @@ export default function App() {
           )}
           {tab === 'body' && (
             <div className="space-y-3 text-slate-900">
+              {/* 下滑后浮出的三段切换条：左右顶满整屏宽度 */}
+              {bodyTabsFloat && !bodyParamPage && (
+                <div className="fixed inset-x-0 top-0 z-30 border-b border-[#E2E8F0] bg-white/95 shadow-[0_6px_16px_-12px_rgba(15,23,42,0.35)] backdrop-blur">
+                  <div className="grid w-full grid-cols-3 gap-1 px-1.5 py-1.5">
+                    {([
+                      { id: 'overview', label: '概览' },
+                      { id: 'records', label: '记录' },
+                      { id: 'planner', label: '规划' },
+                    ] as const).map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => setBodySub(it.id)}
+                        className={`w-full rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          bodySub === it.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-[#F1F5F9] text-[#475569]'
+                        }`}
+                      >
+                        {it.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
                   {([
                     { id: 'overview', label: '概览' },
@@ -9247,7 +9399,10 @@ export default function App() {
                   {/* 身体参数（从「我的」搬来）：身高、年龄、活动系数、目标体脂、周掉重区间 */}
                   <button
                     type="button"
-                    onClick={() => setBodyParamDraft({ ...bodyParams })}
+                    onClick={() => {
+                      setBodyParamDraft({ ...bodyParams });
+                      setBodyParamPage(true);
+                    }}
                     className="flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-left shadow-sm transition active:bg-slate-50 cursor-pointer"
                   >
                     <Activity className="h-4 w-4 shrink-0 text-blue-600" />
@@ -9897,19 +10052,27 @@ export default function App() {
             </div>
           )}
 
-          {/* ---------------- 身体参数弹窗（从「身体 → 规划」打开） ---------------- */}
-          {bodyParamDraft && (
-            <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4">
-              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 shadow-xl sm:rounded-2xl">
-                <div className="mb-3 flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900">身体参数</h3>
-                    <p className="mt-0.5 text-xs text-slate-500">改完实时重算全站 BMR、TDEE 与建议摄入区间，不影响每日目标</p>
-                  </div>
-                  <button type="button" onClick={() => setBodyParamDraft(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
-                    <X className="h-4 w-4" />
-                  </button>
+          {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
+          {bodyParamDraft && bodyParamPage && (
+            <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+              <div className="flex shrink-0 items-center gap-1.5 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBodyParamPage(false);
+                    setBodyParamDraft(null);
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                  aria-label="返回规划"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-[#0F172A]">身体参数</div>
+                  <p className="mt-0.5 text-[10px] text-[#64748B]">改完实时重算全站 BMR、TDEE 与建议摄入区间，不影响每日目标</p>
                 </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-6 pt-3">
                 <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2">
                   <span className="text-[11px] font-medium text-slate-700">周期</span>
                   <span
@@ -10055,18 +10218,28 @@ export default function App() {
                     </div>
                   );
                 })()}
-                <div className="mt-3 flex items-center gap-2">
-                  <button type="button" onClick={saveBodyParams} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
-                    保存参数
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBodyParamDraft({ ...BODY_DEFAULT_PARAMS })}
-                    className="rounded-lg bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-200"
-                  >
-                    恢复默认
-                  </button>
-                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                <button type="button" onClick={saveBodyParams} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
+                  保存参数
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBodyParamDraft({ ...BODY_DEFAULT_PARAMS })}
+                  className="rounded-lg bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-200"
+                >
+                  恢复默认
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBodyParamPage(false);
+                    setBodyParamDraft(null);
+                  }}
+                  className="rounded-lg bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-200"
+                >
+                  取消
+                </button>
               </div>
             </div>
           )}
@@ -10074,14 +10247,21 @@ export default function App() {
           {/* ---------------- TAB: ME（我的） ---------------- */}
           {tab === 'me' && meSub === 'menu' && (
             <div className="space-y-3">
-              <div style={{ backgroundColor: theme.heroBg, color: theme.heroText }} className="rounded-2xl p-4 shadow-sm transition-colors duration-200">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold">配方大师</div>
-                    <div className="mt-0.5 text-[10px] text-[#F1F5F9]/60">食谱 · 摄入 · 身体 一本账，本地优先</div>
-                  </div>
-                  {renderModePill('border-white/25 bg-white/10 text-[#F1F5F9]')}
+              {/* 设置页页头：不再显示「配方大师」品牌块，改成与新整页一致的返回条 */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => goBackRef.current()}
+                  className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                  aria-label="返回配方"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold text-[#0F172A]">设置</div>
+                  <p className="mt-0.5 truncate text-[10px] text-[#64748B]">备份与恢复 · 云端同步</p>
                 </div>
+                {renderModePill('border-[#E2E8F0] bg-white text-[#0F172A]')}
               </div>
 
               {/* 每日目标已并入「摄入 → 改目标」；身体参数搬到「身体 → 规划」，这里不再重复入口 */}
@@ -11475,25 +11655,6 @@ export default function App() {
                       <span className="text-[10px] tabular-nums text-[#94A3B8]">
                         {intakeDayEntries.length} 笔 · {fmt01(intakeDayTotals.g)} g
                       </span>
-                      {/* 永久撤销：样式同配方页那颗（图标 + 撤销 (N)，空栈置灰） */}
-                      <button
-                        type="button"
-                        disabled={intakeUndoStack.length === 0}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (intakeUndoStack.length > 0) performIntakeUndo();
-                        }}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-                          intakeUndoStack.length > 0
-                            ? 'border-[#2563EB]/50 bg-[#DBEAFE] text-[#1D4ED8] cursor-pointer'
-                            : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
-                        }`}
-                        title="撤销上一步摄入记录操作"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        {intakeUndoStack.length > 0 ? `撤销 (${intakeUndoStack.length})` : '撤销'}
-                      </button>
                       {/* 清空：一键把当天全部记录清掉，走撤销栈可还原 */}
                       <button
                         type="button"
@@ -11936,22 +12097,61 @@ export default function App() {
           </button>
         )}
 
-        {/* 摄入页撤销：与配方页同一套浮动按钮，位置抬高避开多选操作条 */}
+        {/* 摄入页撤销提示：右下角一块可撤销提示，10 秒后自动收起；只有右侧「撤销」按钮能撤销，长按整块可提前隐藏 */}
         {tab === 'intake' && showFloatingUndo && intakeUndoStack.length > 0 && (
-          <button
-            type="button"
-            onClick={performIntakeUndo}
-            style={{
-              bottom: selIntake.length > 0 ? 'calc(8.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))',
-              backgroundColor: theme.heroBg,
-              color: theme.heroText,
-            }}
-            className="fixed left-1/2 z-40 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold shadow-xl ring-1 ring-white/15 active:scale-95 transition-transform cursor-pointer"
-            title="撤销上一步摄入记录操作"
+          <div
+            className="pointer-events-none fixed inset-x-0 z-40 flex justify-end px-3"
+            style={{ bottom: selIntake.length > 0 ? 'calc(8.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))' }}
           >
-            <Undo2 className="h-4 w-4 text-amber-300" />
-            撤销 ({intakeUndoStack.length})
-          </button>
+            <div
+              role="status"
+              onPointerDown={() => {
+                if (undoPressTimerRef.current !== null) window.clearTimeout(undoPressTimerRef.current);
+                undoPressTimerRef.current = window.setTimeout(() => {
+                  undoPressTimerRef.current = null;
+                  hideFloatingUndo();
+                }, 450);
+              }}
+              onPointerUp={() => {
+                if (undoPressTimerRef.current !== null) {
+                  window.clearTimeout(undoPressTimerRef.current);
+                  undoPressTimerRef.current = null;
+                }
+              }}
+              onPointerCancel={() => {
+                if (undoPressTimerRef.current !== null) {
+                  window.clearTimeout(undoPressTimerRef.current);
+                  undoPressTimerRef.current = null;
+                }
+              }}
+              onPointerLeave={() => {
+                if (undoPressTimerRef.current !== null) {
+                  window.clearTimeout(undoPressTimerRef.current);
+                  undoPressTimerRef.current = null;
+                }
+              }}
+              style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
+              className="pointer-events-auto inline-flex max-w-full select-none items-center gap-2 rounded-2xl px-3 py-2 shadow-xl ring-1 ring-white/15"
+              title="长按可提前收起"
+            >
+              <Undo2 className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="min-w-0 truncate text-[11px] font-semibold opacity-90">
+                {intakeUndoStack[intakeUndoStack.length - 1].label}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  performIntakeUndo();
+                }}
+                className="shrink-0 cursor-pointer rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11px] font-bold text-white active:scale-95 transition-transform"
+                title="撤销上一步摄入记录操作"
+              >
+                撤销
+              </button>
+            </div>
+          </div>
         )}
 
         {/* ---------------- TOAST SNACKBAR ---------------- */}
@@ -12009,19 +12209,23 @@ export default function App() {
               { key: 'vc' as const, label: '维C', unit: 'mg' },
             ];
             return (
-              <div
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) closeDraft();
-                }}
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-              >
-                <div className="max-h-[88vh] w-full max-w-sm space-y-2.5 overflow-y-auto rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="min-w-0 truncate text-sm font-bold text-[#0F172A]">{isEdit ? '编辑成品营养' : '手动添加成品'}</h3>
-                    <button type="button" onClick={closeDraft} className="rounded-lg p-1 text-[#475569] cursor-pointer" title="关闭">
-                      <X className="h-4 w-4" />
-                    </button>
+              <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+                <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={closeDraft}
+                    className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                    aria-label="返回食材库"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-[#0F172A]">{isEdit ? '编辑成品营养' : '手动添加成品'}</div>
+                    <p className="mt-0.5 truncate text-[10px] text-[#64748B]">{dishDraft.name.trim() || '成品熟重 · 每 100g 营养'}</p>
                   </div>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+                <div className="space-y-2.5">
                   <p className="text-[10px] leading-snug text-[#94A3B8]">
                     {usePortion
                       ? `先填总熟重，再按整份（${fmt01(baseW)}g）填热量和碳蛋脂，下面自动折成每 100g；钠、纤维与微量元素同样按整份填。`
@@ -12031,7 +12235,6 @@ export default function App() {
                     <span className="text-[10px] font-semibold text-[#475569]">成品名 *</span>
                     <input
                       type="text"
-                      autoFocus
                       value={dishDraft.name}
                       onChange={(e) => setDishDraft({ ...dishDraft, name: e.target.value })}
                       placeholder="例如：自制鸡胸肉丸"
@@ -12123,7 +12326,9 @@ export default function App() {
                       ))}
                     </div>
                   </details>
-                  <div className="flex justify-end gap-2 pt-0.5">
+                </div>
+                </div>
+                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                     <button
                       type="button"
                       onClick={closeDraft}
@@ -12188,7 +12393,6 @@ export default function App() {
                     >
                       保存
                     </button>
-                  </div>
                 </div>
               </div>
             );
@@ -13791,17 +13995,25 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: CREATE CUSTOM INGREDIENT ---------------- */}
+        {/* ---------------- PAGE: CREATE CUSTOM INGREDIENT（整页，同身体参数逻辑） ---------------- */}
         {createIngTarget && (
-          <div onClick={(e) => { if (e.target === e.currentTarget) setCreateIngTarget(null); }} className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-            <div className="max-h-[88vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#0F172A]">{mode === 'cn' ? '创建食材' : '创建原料'}</h3>
-                <button type="button" onClick={() => setCreateIngTarget(null)} className="cursor-pointer">
-                  <X className="h-4 w-4 text-[#475569]" />
-                </button>
+          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <button
+                type="button"
+                onClick={() => setCreateIngTarget(null)}
+                className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                aria-label="返回食材库"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-bold text-[#0F172A]">{mode === 'cn' ? '创建食材' : '创建原料'}</div>
+                <p className="mt-0.5 truncate text-[10px] text-[#64748B]">录入每 100g 营养，保存后即可在食材库点按加入配方</p>
               </div>
-              <p className="text-[11px] text-[#475569]">录入每 100g 营养，保存后即可在食材库点按加入配方</p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+              <div className="space-y-3">
 
               <label className="block">
                 <span className="text-[11px] font-semibold text-[#475569]">名称</span>
@@ -13994,7 +14206,9 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                 <button
                   type="button"
                   onClick={() => setCreateIngTarget(null)}
@@ -14009,7 +14223,6 @@ export default function App() {
                 >
                   保存并入库
                 </button>
-              </div>
             </div>
           </div>
         )}
@@ -14494,16 +14707,28 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: EDIT CN CATALOG RECIPE ---------------- */}
+        {/* ---------------- PAGE: EDIT CN CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogCn && (
-          <div onClick={(e) => { if (e.target === e.currentTarget) setEditingCatalogCn(null); }} className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4">
-            <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-t-3xl bg-[#F8FAFC] p-4 shadow-xl sm:rounded-3xl space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#0F172A]">编辑中餐配方材料</h3>
-                <button type="button" onClick={() => setEditingCatalogCn(null)} className="cursor-pointer">
-                  <X className="h-5 w-5 text-[#475569]" />
-                </button>
+          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCatalogCn(null);
+                  setCatAddKey('');
+                }}
+                className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                aria-label="返回目录"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-bold text-[#0F172A]">编辑中餐配方材料</div>
+                <p className="mt-0.5 truncate text-[10px] text-[#64748B]">{editingCatalogCn.name || '未命名配方'}</p>
               </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+              <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10px] font-semibold text-[#475569]">菜名</span>
@@ -14551,7 +14776,7 @@ export default function App() {
                   添加
                 </button>
               </div>
-              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+              <div className="space-y-1.5 pr-1">
                 {editingCatalogCn.items.map((it, idx) => {
                   const ing = CN_LIB[it.key];
                   return (
@@ -14595,12 +14820,34 @@ export default function App() {
                   );
                 })}
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span />
-                <div className="flex gap-2">
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                  {/* 自建配方删除：放在底栏最左，与保存同行 */}
+                  {editingCatalogCn.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`删除自建配方「${editingCatalogCn.name || '未命名'}」？`)) return;
+                        setCnCustom((prev) => prev.filter((x) => x.id !== editingCatalogCn.id));
+                        setEditingCatalogCn(null);
+                        setCatAddKey('');
+                        showToast('已删除自建配方');
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                      title="删除这个自建配方"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      删除
+                    </button>
+                  )}
+                  <div className="flex-1" />
                   <button
                     type="button"
-                    onClick={() => setEditingCatalogCn(null)}
+                    onClick={() => {
+                      setEditingCatalogCn(null);
+                      setCatAddKey('');
+                    }}
                     className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
                   >
                     取消
@@ -14615,27 +14862,38 @@ export default function App() {
                       }
                       showToast(`已按官方原始配方录入「${editingCatalogCn.name}」`);
                       setEditingCatalogCn(null);
+                      setCatAddKey('');
                     }}
                     className="rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                   >
                     保存
                   </button>
-                </div>
-              </div>
             </div>
           </div>
         )}
 
-        {/* ---------------- MODAL: EDIT TOAST CATALOG RECIPE ---------------- */}
+        {/* ---------------- PAGE: EDIT TOAST CATALOG RECIPE（整页，同身体参数逻辑） ---------------- */}
         {editingCatalogToast && (
-          <div onClick={(e) => { if (e.target === e.currentTarget) setEditingCatalogToast(null); }} className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4">
-            <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-t-3xl bg-[#F8FAFC] p-4 shadow-xl sm:rounded-3xl space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#0F172A]">编辑吐司配方材料</h3>
-                <button type="button" onClick={() => setEditingCatalogToast(null)} className="cursor-pointer">
-                  <X className="h-5 w-5 text-[#475569]" />
-                </button>
+          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="flex shrink-0 items-center gap-1 border-b border-[#E2E8F0] bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCatalogToast(null);
+                  setCatAddKey('');
+                }}
+                className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                aria-label="返回目录"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-bold text-[#0F172A]">编辑吐司配方材料</div>
+                <p className="mt-0.5 truncate text-[10px] text-[#64748B]">{editingCatalogToast.name || '未命名配方'}</p>
               </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+              <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10px] font-semibold text-[#475569]">名称</span>
@@ -14683,7 +14941,7 @@ export default function App() {
                   添加
                 </button>
               </div>
-              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+              <div className="space-y-1.5 pr-1">
                 {editingCatalogToast.items.map((it, idx) => (
                   <div key={`${it.key}_${idx}`} className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5">
                     <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#0F172A]">{it.name || TOAST_LIB[it.key]?.n || it.key}</span>
@@ -14713,12 +14971,34 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span />
-                <div className="flex gap-2">
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 border-t border-[#E2E8F0] bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                  {/* 自建配方删除：放在底栏最左，与保存同行 */}
+                  {editingCatalogToast.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`删除自建配方「${editingCatalogToast.name || '未命名'}」？`)) return;
+                        setToastCustom((prev) => prev.filter((x) => x.id !== editingCatalogToast.id));
+                        setEditingCatalogToast(null);
+                        setCatAddKey('');
+                        showToast('已删除自建配方');
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                      title="删除这个自建配方"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      删除
+                    </button>
+                  )}
+                  <div className="flex-1" />
                   <button
                     type="button"
-                    onClick={() => setEditingCatalogToast(null)}
+                    onClick={() => {
+                      setEditingCatalogToast(null);
+                      setCatAddKey('');
+                    }}
                     className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
                   >
                     取消
@@ -14733,13 +15013,12 @@ export default function App() {
                       }
                       showToast(`已按官方原始配方录入「${editingCatalogToast.name}」`);
                       setEditingCatalogToast(null);
+                      setCatAddKey('');
                     }}
                     className="rounded-lg bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                   >
                     保存
                   </button>
-                </div>
-              </div>
             </div>
           </div>
         )}
