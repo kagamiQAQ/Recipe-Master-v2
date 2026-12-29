@@ -2574,6 +2574,8 @@ export default function App() {
 
   // ---- 身体页内三段（概览 / 记录 / 规划）：点按切换，已取消左右滑动切段 ----
   const [bodySub, setBodySub] = useState<BodySub>('overview');
+  // 「建议摄入区间」落点口径：每日（逐天） / 周均（按自然周聚合）
+  const [bandMode, setBandMode] = useState<'day' | 'week'>('day');
   // 身体参数改成整页打开（同「配方页齿轮 → 我的」的逻辑），左右滑动 / 左边缘滑返回
   const [bodyParamPage, setBodyParamPage] = useState(false);
   const bodyParamPageRef = useRef(false);
@@ -3202,7 +3204,7 @@ export default function App() {
   };
   const [bodyRecColsOpen, setBodyRecColsOpen] = useState(false);
   // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
-  const [bodyChartRange, setBodyChartRange] = useState<'14' | '30' | '90' | 'all'>('30');
+  const [bodyChartRange, setBodyChartRange] = useState<'7' | '14' | '30' | '90' | 'all'>('30');
   const [bodyEnergyMode, setBodyEnergyMode] = useState<'deficit' | 'intake'>('deficit');
   // 体重趋势图主线：ma7 = 7 日均为主（默认），actual = 实际体重为主；副线一律灰虚线
   const [bodyWeightMain, setBodyWeightMain] = useState<'ma7' | 'actual'>('ma7');
@@ -8895,45 +8897,121 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* 建议每日摄入区间：阴影条 + 实际每日摄入落点 */}
+                          {/* 建议每日摄入区间：实心条 + 每日/周均落点 + 放纵日额度 */}
                           {(() => {
                             const sMin = s.sugIntakeMin;
                             const sMax = s.sugIntakeMax;
                             if (sMin === null || sMax === null) return null;
-                            const span = Math.max(sMax - sMin, 150);
-                            const pts = chartRows
+                            const raw = chartRows
                               .filter((r) => r.intake !== null && Number.isFinite(Number(r.intake)))
                               .map((r) => ({
                                 date: r.date,
                                 v: Number(r.intake),
                                 tdee: r.tdee === null || r.tdee === undefined ? null : Number(r.tdee),
                               }));
+                            // 自然周（周一起）聚合：周均 = 该周有记录天的平均摄入
+                            const weekKeyOf = (d: string) => {
+                              const dt = new Date(`${d}T00:00:00`);
+                              const dow = (dt.getDay() + 6) % 7;
+                              dt.setDate(dt.getDate() - dow);
+                              return `${dt.getMonth() + 1}/${dt.getDate()}`;
+                            };
+                            const dayPts = raw.map((p) => ({ key: p.date, v: p.v, tdee: p.tdee, cnt: 1 }));
+                            const wMap: Record<string, { sum: number; tdeeSum: number; tdeeCnt: number; cnt: number }> = {};
+                            raw.forEach((p) => {
+                              const k = weekKeyOf(p.date);
+                              if (!wMap[k]) wMap[k] = { sum: 0, tdeeSum: 0, tdeeCnt: 0, cnt: 0 };
+                              wMap[k].sum += p.v;
+                              wMap[k].cnt += 1;
+                              if (p.tdee !== null) {
+                                wMap[k].tdeeSum += p.tdee;
+                                wMap[k].tdeeCnt += 1;
+                              }
+                            });
+                            const weekPts = Object.keys(wMap).map((k) => {
+                              const g = wMap[k];
+                              return {
+                                key: k,
+                                v: g.sum / Math.max(1, g.cnt),
+                                tdee: g.tdeeCnt ? g.tdeeSum / g.tdeeCnt : null,
+                                cnt: g.cnt,
+                              };
+                            });
+                            const weekly = bandMode === 'week';
+                            const pts = weekly ? weekPts : dayPts;
+                            const unit = weekly ? '周' : '天';
+                            const span = Math.max(sMax - sMin, 150);
                             const dataMin = pts.length ? Math.min(...pts.map((p) => p.v)) : sMin;
                             const dataMax = pts.length ? Math.max(...pts.map((p) => p.v)) : sMax;
-                            // 左右留余量：两侧各留约一倍带宽的空白，且保证所有实际摄入点都落在轴内
                             const lo = Math.min(sMin - span * 0.9, dataMin - span * 0.15);
                             const hi = Math.max(sMax + span * 0.9, dataMax + span * 0.15);
                             const pct = (v: number) => Math.max(1.5, Math.min(98.5, ((v - lo) / (hi - lo)) * 100));
                             const inCnt = pts.filter((p) => p.v >= sMin && p.v <= sMax).length;
                             const lowCnt = pts.filter((p) => p.v < sMin).length;
                             const highCnt = pts.filter((p) => p.v > sMax).length;
-                            // 红点：减脂期 = 摄入突破当日 TDEE；增肌期 = 摄入超过建议上限（增肌期吃超 TDEE 是正常的，不能算红）
+                            // 红点：减脂期 = 摄入突破 TDEE（周均时比周均 TDEE）；增肌期 = 超过建议上限
                             const overCnt = isBulk
                               ? pts.filter((p) => p.v > sMax).length
                               : pts.filter((p) => p.tdee !== null && p.v > p.tdee).length;
                             const todayK = localDateKey();
-                            const focusDate = pts.some((p) => p.date === todayK) ? todayK : pts.length ? pts[pts.length - 1].date : null;
+                            const focusKey = weekly ? weekKeyOf(todayK) : todayK;
+                            const focusDate = pts.some((p) => p.key === focusKey)
+                              ? focusKey
+                              : pts.length
+                                ? pts[pts.length - 1].key
+                                : null;
                             const bandL = pct(sMin);
                             const bandW = Math.max(2, pct(sMax) - bandL);
                             const avgV = pts.length ? pts.reduce((a, b) => a + b.v, 0) / pts.length : null;
+                            const dayAvg = dayPts.length ? dayPts.reduce((a, b) => a + b.v, 0) / dayPts.length : null;
                             const rangeLabel = bodyChartRange === 'all' ? '全部记录' : `近 ${bodyChartRange} 天`;
+                            // 放纵日额度：一周 7 天里 6 天按「本周（周一起）」的日均吃，剩 1 天吃到「周预算 = 目标模拟器的模拟每日摄入 × 7」为止
+                            // 口径是自然周而不是滚动 7 天：本周日均 = 本周已记录天数的平均摄入
+                            const curWeekK = weekKeyOf(localDateKey());
+                            const curWeekG = wMap[curWeekK];
+                            const keepV = curWeekG
+                              ? curWeekG.sum / Math.max(1, curWeekG.cnt)
+                              : weekPts.length
+                                ? weekPts[weekPts.length - 1].v
+                                : null;
+                            const nwSim = bodyData.nextWeek;
+                            const kcalPerKgSim = Number(bodyParams.kcalPerKgFat) || 7700;
+                            const simIntake = nwSim
+                              ? bodyParams.mode === 'bulk'
+                                ? nwSim.tdee + ((nwSim.baseWeight * Number(simBulkWeeklyRate || 0) * kcalPerKgSim) / 100 / 7)
+                                : nwSim.tdee - ((nwSim.baseWeight * Number(simWeeklyRate || 0) * kcalPerKgSim) / 100 / 7)
+                              : null;
+                            const capDaily = simIntake ?? sMax;
+                            const weekBudget = capDaily * 7;
+                            const cheatCap = keepV === null ? null : weekBudget - 6 * keepV;
                             return (
                               <div className="rounded-2xl  bg-white p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="text-xs font-semibold text-slate-900">建议每日摄入区间</div>
-                                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-blue-700">
-                                    {bFmt(sMin, 0)} ~ {bFmt(sMax, 0)} kcal
-                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5">
+                                      {(
+                                        [
+                                          ['day', '每日'],
+                                          ['week', '周均'],
+                                        ] as const
+                                      ).map(([k, l]) => (
+                                        <button
+                                          key={k}
+                                          type="button"
+                                          onClick={() => setBandMode(k)}
+                                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                                            bandMode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                                          }`}
+                                        >
+                                          {l}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-blue-700">
+                                      {bFmt(sMin, 0)} ~ {bFmt(sMax, 0)} kcal
+                                    </span>
+                                  </div>
                                 </div>
 
                                 <div className="relative mt-3">
@@ -8945,7 +9023,7 @@ export default function App() {
                                         const x = pct(p.v);
                                         const lane = Math.abs(x - laneLast[0]) >= Math.abs(x - laneLast[1]) ? 0 : 1;
                                         laneLast[lane] = x;
-                                        const isFocus = p.date === focusDate;
+                                        const isFocus = p.key === focusDate;
                                         // 仅减脂期把「破 TDEE」当红；增肌期吃超 TDEE 属正常甚至仍偏低，不能标红
                                         const isOverTdee = !isBulk && p.tdee !== null && p.v > p.tdee;
                                         const isOverMax = p.v > sMax;
@@ -8968,21 +9046,42 @@ export default function App() {
                                             : isOverMax
                                               ? ' · 高于建议区间'
                                               : '';
+                                        const tipFull = weekly
+                                          ? `${p.key} 起的一周 · 周均 ${bFmt(p.v, 0)} kcal（${p.cnt} 天记录）${p.tdee !== null ? ` / TDEE ${bFmt(p.tdee, 0)}` : ''}${overTag}`
+                                          : `${p.key} · ${bFmt(p.v, 0)} kcal${p.tdee !== null ? ` / TDEE ${bFmt(p.tdee, 0)}` : ''}${overTag}`;
+                                        const tipShort = weekly
+                                          ? `${p.key} 起 · 周均 ${bFmt(p.v, 0)}${overTag}`
+                                          : `${p.key.slice(5)} · ${bFmt(p.v, 0)} kcal${overTag}`;
+                                        // 贴边时把气泡往内收，避免溢出卡片
+                                        const tipShift = x < 22 ? -8 : x > 78 ? -92 : -50;
                                         return (
-                                          <span
-                                            key={`${p.date}-${i}`}
-                                            title={`${p.date} · ${bFmt(p.v, 0)} kcal${p.tdee !== null ? ` / TDEE ${bFmt(p.tdee, 0)}` : ''}${overTag}`}
-                                            className={`absolute -translate-x-1/2 rounded-full ${isFocus ? 'h-[11px] w-[11px]' : 'h-[7px] w-[7px]'}`}
+                                          <button
+                                            key={`${p.key}-${i}`}
+                                            type="button"
+                                            aria-label={tipFull}
+                                            className="group absolute flex -translate-x-1/2 items-center justify-center border-0 bg-transparent p-1 cursor-pointer"
                                             style={{
                                               left: `${x}%`,
-                                              top: isFocus ? 0 : lane === 0 ? 1 : 14,
-                                              backgroundColor: fill,
-                                              zIndex: isFocus ? 3 : 1,
-                                              boxShadow: isFocus
-                                                ? '0 0 0 2px #fff, 0 0 7px 2px rgba(37,99,235,0.45)'
-                                                : '0 0 0 2px #fff',
+                                              top: isFocus ? -1 : lane === 0 ? 0 : 13,
+                                              zIndex: isFocus ? 4 : 2,
                                             }}
-                                          />
+                                          >
+                                            <span
+                                              className={`block rounded-full ${isFocus ? 'h-[11px] w-[11px]' : 'h-[7px] w-[7px]'}`}
+                                              style={{
+                                                backgroundColor: fill,
+                                                boxShadow: isFocus
+                                                  ? '0 0 0 2px #fff, 0 0 7px 2px rgba(37,99,235,0.45)'
+                                                  : '0 0 0 2px #fff',
+                                              }}
+                                            />
+                                            <span
+                                              className="pointer-events-none absolute bottom-full left-1/2 mb-0.5 hidden whitespace-nowrap rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow-sm group-hover:block group-focus:block"
+                                              style={{ transform: `translateX(${tipShift}%)` }}
+                                            >
+                                              {tipShort}
+                                            </span>
+                                          </button>
                                         );
                                       });
                                     })()}
@@ -9014,25 +9113,57 @@ export default function App() {
 
                                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-slate-500">
                                   <span>
-                                    {rangeLabel} <b className="text-slate-800">{pts.length}</b> 天有摄入
+                                    {rangeLabel} <b className="text-slate-800">{pts.length}</b> {unit}有摄入
                                   </span>
-                                  <span className="text-emerald-600">在区间 {inCnt} 天</span>
-                                  {lowCnt > 0 && <span className="text-sky-600">偏低 {lowCnt} 天</span>}
-                                  {!isBulk && highCnt > 0 && <span className="text-amber-600">偏高 {highCnt} 天</span>}
+                                  <span className="text-emerald-600">
+                                    在区间 {inCnt} {unit}
+                                  </span>
+                                  {lowCnt > 0 && (
+                                    <span className="text-sky-600">
+                                      偏低 {lowCnt} {unit}
+                                    </span>
+                                  )}
+                                  {!isBulk && highCnt > 0 && (
+                                    <span className="text-amber-600">
+                                      偏高 {highCnt} {unit}
+                                    </span>
+                                  )}
                                   {overCnt > 0 && (
                                     <span className="text-rose-600">
-                                      {isBulk ? `超上限 ${overCnt} 天` : `破 TDEE ${overCnt} 天`}
+                                      {isBulk ? `超上限 ${overCnt} ${unit}` : `破 TDEE ${overCnt} ${unit}`}
                                     </span>
                                   )}
                                   {avgV !== null && (
                                     <span>
-                                      日均 <b className="text-slate-800">{bFmt(avgV, 0)}</b>
+                                      {weekly ? '周均' : '日均'} <b className="text-slate-800">{bFmt(avgV, 0)}</b>
                                     </span>
+                                  )}
+                                </div>
+
+                                {/* 放纵日额度：保持当前摄入不超周预算，剩下那 1 天最多能吃多少 */}
+                                <div className="mt-2 rounded-xl bg-[#F1F5F9] px-2.5 py-1.5 text-[11px] tabular-nums text-slate-500">
+                                  {cheatCap === null ? (
+                                    <span>还没有摄入记录，先记一天就能算放纵日额度</span>
+                                  ) : cheatCap > 0 ? (
+                                    <>
+                                      <span className="font-semibold text-slate-800">放纵日 ≤ {bFmt(cheatCap, 0)} kcal</span>
+                                      <span className="ml-1 text-slate-400">
+                                        （本周日均 {bFmt(keepV ?? 0, 0)}（周一起）×6 天 + 放纵 1 天 = 周预算 {bFmt(weekBudget, 0)}，＝目标模拟器模拟每日摄入 {bFmt(capDaily, 0)}×7）
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span className="font-semibold text-rose-600">已超周预算 {bFmt(Math.abs(cheatCap), 0)} kcal</span>
+                                      <span className="ml-1 text-slate-400">
+                                        （6 天就吃掉了 {bFmt(6 * (keepV ?? 0), 0)}，周预算只有 {bFmt(weekBudget, 0)}，本周没有放纵日额度）
+                                      </span>
+                                    </>
                                   )}
                                 </div>
                               </div>
                             );
                           })()}
+
 
                           {/* 提醒 */}
                           {alerts.map((a) => (
@@ -9059,6 +9190,7 @@ export default function App() {
                           <div className="flex items-center justify-end gap-2">
                             <div className="inline-flex rounded-lg  bg-[#F1F5F9] p-0.5">
                               {([
+                                { id: '7', label: '7 天' },
                                 { id: '14', label: '14 天' },
                                 { id: '30', label: '30 天' },
                                 { id: '90', label: '90 天' },
