@@ -443,6 +443,229 @@ async function bodyPhotosMergeRemote(remote: BodyPhotoMap, local: BodyPhotoMap):
   return { map, added };
 }
 
+// ---- 身体照片云端同步：一天一个文件（照片 base64 太大，塞进 recipes.json 会把备份文件顶到十几 MB，
+//      手机上读不全、写不动；改成 <备份目录>/body_photos/<日期>.json，按天增量传、按天按需拉） ----
+const PHOTO_CLOUD_STATE_KEY = 'rm_body_photo_cloud_state';
+
+type PhotoCloudState = Record<string, { sha: string; count: number; sig: string }>;
+
+type PhotoCloudCfg = { repo: string; path: string; branch?: string; token: string };
+
+function photoCloudDir(cfg: PhotoCloudCfg): string {
+  const p = cfg.path.trim().replace(/^\/+/, '');
+  const i = p.lastIndexOf('/');
+  return `${i >= 0 ? p.slice(0, i + 1) : ''}body_photos`;
+}
+
+function photoCloudApiBase(cfg: PhotoCloudCfg): { base: string; slug: string; headers: Record<string, string> } {
+  const raw = cfg.repo.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  const matched = raw.match(/^(https?:\/\/[^/]+)\/(.+)$/);
+  let base = 'https://api.github.com';
+  let slug = raw;
+  if (matched) {
+    const host = matched[1];
+    slug = matched[2];
+    if (!/^https?:\/\/(www\.)?github\.com$/i.test(host)) base = `${host}/api/v3`;
+  }
+  return {
+    base,
+    slug,
+    headers: {
+      Authorization: `Bearer ${cfg.token.trim()}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+    },
+  };
+}
+
+function photoCloudUrl(cfg: PhotoCloudCfg, filePath: string): string {
+  const { base, slug } = photoCloudApiBase(cfg);
+  return `${base}/repos/${slug}/contents/${encodeURI(filePath)}`;
+}
+
+// 照片一次一张地传，单个请求卡住不能把整轮同步拖死：统一 60 秒超时
+async function photoCloudFetch(url: string, init: RequestInit, timeoutMs = 60000): Promise<Response> {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = window.setTimeout(() => ctl?.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctl?.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function photoSig(items: BodyPhoto[]): string {
+  let len = 0;
+  let h = 5381;
+  for (const it of items) {
+    const s = it.src || '';
+    len += s.length;
+    for (let i = 0; i < s.length; i += 97) h = (h * 33 + s.charCodeAt(i)) >>> 0;
+    h = (h * 33 + (it.angle || 0)) >>> 0;
+  }
+  return `${items.length}-${len}-${h.toString(36)}`;
+}
+
+function loadPhotoCloudState(): PhotoCloudState {
+  try {
+    const raw = localStorage.getItem(PHOTO_CLOUD_STATE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as PhotoCloudState) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePhotoCloudState(state: PhotoCloudState): void {
+  try {
+    localStorage.setItem(PHOTO_CLOUD_STATE_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+// 云端 body_photos 目录：日期 → 文件 sha
+async function photoCloudList(cfg: PhotoCloudCfg): Promise<Map<string, string>> {
+  const url = `${photoCloudUrl(cfg, photoCloudDir(cfg))}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`;
+  const res = await photoCloudFetch(url, { headers: photoCloudApiBase(cfg).headers });
+  if (res.status === 404) return new Map();
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`照片目录读取失败 HTTP ${res.status}${body ? `：${body.slice(0, 120)}` : ''}`);
+  }
+  const arr = (await res.json()) as { name?: string; sha?: string }[];
+  const map = new Map<string, string>();
+  (Array.isArray(arr) ? arr : []).forEach((f) => {
+    const name = String(f?.name || '');
+    if (!name.endsWith('.json')) return;
+    map.set(name.slice(0, -5), String(f?.sha || ''));
+  });
+  return map;
+}
+
+async function photoCloudReadFile(cfg: PhotoCloudCfg, date: string): Promise<BodyPhoto[]> {
+  const url = `${photoCloudUrl(cfg, `${photoCloudDir(cfg)}/${date}.json`)}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`;
+  const res = await photoCloudFetch(url, {
+    headers: { Authorization: `Bearer ${cfg.token.trim()}`, Accept: 'application/vnd.github.raw' },
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`照片读取失败 HTTP ${res.status}（${date}）`);
+  const text = await res.text();
+  if (!text.trim()) return [];
+  const parsed = JSON.parse(text) as { items?: BodyPhoto[] };
+  const items = Array.isArray(parsed?.items) ? parsed.items : [];
+  return items.filter((p) => p && typeof p.src === 'string' && p.src.length > 0);
+}
+
+async function photoCloudWriteFile(
+  cfg: PhotoCloudCfg,
+  date: string,
+  items: BodyPhoto[],
+  sha: string | null
+): Promise<string> {
+  const filePath = `${photoCloudDir(cfg)}/${date}.json`;
+  const put = async (useSha: string | null) => {
+    const res = await photoCloudFetch(photoCloudUrl(cfg, filePath), {
+      method: 'PUT',
+      headers: photoCloudApiBase(cfg).headers,
+      body: JSON.stringify({
+        message: `身体照片 ${date} · ${new Date().toLocaleString('zh-CN')}`,
+        content: b64EncodeUtf8(JSON.stringify({ date, items })),
+        branch: cfg.branch || 'main',
+        ...(useSha ? { sha: useSha } : {}),
+      }),
+    });
+    return res;
+  };
+  let res = await put(sha);
+  if (res.status === 409 || res.status === 422 || res.status === 404) {
+    // sha 过期（别的设备刚写过这天）：重取一次目录再覆盖
+    const list = await photoCloudList(cfg).catch(() => new Map<string, string>());
+    res = await put(list.get(date) || null);
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`照片上传失败 HTTP ${res.status}（${date}）${body ? `：${body.slice(0, 120)}` : ''}`);
+  }
+  const json = (await res.json().catch(() => ({}))) as { content?: { sha?: string } };
+  return String(json?.content?.sha || '');
+}
+
+// 按天增量上传：本地这天没变（签名一致）且云端已有 → 跳过
+async function photoCloudPush(
+  cfg: PhotoCloudCfg,
+  map: BodyPhotoMap,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ pushed: number; days: number; failed: string[] }> {
+  const state = loadPhotoCloudState();
+  const remotes = await photoCloudList(cfg);
+  const dates = Object.keys(map || {}).filter((d) => (map[d] || []).length > 0).sort();
+  let pushed = 0;
+  let done = 0;
+  const failed: string[] = [];
+  for (const date of dates) {
+    const items = map[date] || [];
+    const sig = photoSig(items);
+    const st = state[date];
+    done += 1;
+    if (st && st.sig === sig && remotes.has(date)) {
+      onProgress?.(done, dates.length);
+      continue;
+    }
+    try {
+      const newSha = await photoCloudWriteFile(cfg, date, items, remotes.get(date) || null);
+      state[date] = { sha: newSha, count: items.length, sig };
+      pushed += 1;
+    } catch (e) {
+      failed.push(date);
+    }
+    onProgress?.(done, dates.length);
+  }
+  savePhotoCloudState(state);
+  return { pushed, days: dates.length, failed };
+}
+
+// 按天增量拉取：云端这天没变（sha 一致）且本机张数不少于云端 → 跳过，不重复下载
+async function photoCloudPull(
+  cfg: PhotoCloudCfg,
+  map: BodyPhotoMap,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ map: BodyPhotoMap; gotDays: number; gotPhotos: number; days: number }> {
+  const state = loadPhotoCloudState();
+  const remotes = await photoCloudList(cfg);
+  const next: BodyPhotoMap = { ...(map || {}) };
+  let gotDays = 0;
+  let gotPhotos = 0;
+  let done = 0;
+  const total = remotes.size;
+  for (const [date, sha] of remotes) {
+    done += 1;
+    const local = next[date] || [];
+    const st = state[date];
+    if (st && st.sha === sha && local.length >= st.count) {
+      onProgress?.(done, total);
+      continue;
+    }
+    let items: BodyPhoto[] = [];
+    try {
+      items = await photoCloudReadFile(cfg, date);
+    } catch {
+      onProgress?.(done, total);
+      continue;
+    }
+    if (items.length && items.length > local.length) {
+      next[date] = items;
+      gotDays += 1;
+      gotPhotos += items.length - local.length;
+      try {
+        await bodyPhotosWriteDate(date, items);
+      } catch {}
+    }
+    state[date] = { sha, count: Math.max(items.length, local.length), sig: photoSig(items.length ? items : local) };
+    onProgress?.(done, total);
+  }
+  savePhotoCloudState(state);
+  return { map: next, gotDays, gotPhotos, days: remotes.size };
+}
+
 // 上传前压到长边 900px、JPEG 0.72（一张约 60~120KB，够看清体型变化又不撑爆存储）
 function bodyPhotoCompress(file: File, maxSide = 900, quality = 0.72): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -5061,6 +5284,9 @@ export default function App() {
   const [bodyRecords, setBodyRecords] = useState<BodyRecord[]>(savedInit.bodyRecords || []);
   // 身体照片：date → dataURL[]，存 IndexedDB（不随 GitHub 同步载荷上传）
   const [bodyPhotos, setBodyPhotos] = useState<BodyPhotoMap>({});
+  // 照片同步要用「最新」的快照：上传回调里读到的是闭包里的旧值，所以另存一份 ref
+  const bodyPhotosRef = useRef<BodyPhotoMap>({});
+  bodyPhotosRef.current = bodyPhotos;
   const [bodyPhotoView, setBodyPhotoView] = useState<{ date: string; idx: number } | null>(null);
   // 照片墙 → 浏览页 → 对比页
   const [bodyPhotoWallOpen, setBodyPhotoWallOpen] = useState(false);
@@ -8337,16 +8563,17 @@ export default function App() {
         bodyProfile,
         bodyRecords,
         bodyParams,
-        bodyPhotos,
         dishes,
         tempCnDraft,
         tempToastDraft,
       };
+      // 照片不进备份 JSON：base64 太大（一天几百 KB，几十天就十几 MB），
+      // 会把文件顶到接口读不全的体积，单独走 body_photos/<日期>.json 分日同步
+      delete payload.bodyPhotos;
       // 身体数据云同步开关：关掉时不把体重/围度/参数写进云端文件，本机数据不动
       if (!bodySyncOn) {
         delete payload.bodyRecords;
         delete payload.bodyParams;
-        delete payload.bodyPhotos;
       }
       return payload;
     },
@@ -8466,6 +8693,71 @@ export default function App() {
     return String(json?.content?.sha || '');
   }, []);
 
+  const photoBusyRef = useRef(false);
+  // 照片走哪套配置：优先「身体数据同步 · 独立仓库」（照片本来就是身体数据），
+  // 没开独立仓库时跟主备份走；都没就不同步
+  const photoCfgNow = useCallback((): PhotoCloudCfg | null => {
+    if (!bodySyncOn) return null;
+    if (bSyncCfg.enabled && bSyncCfg.repo.trim() && bSyncCfg.path.trim() && bSyncCfg.token.trim()) {
+      return { repo: bSyncCfg.repo, path: bSyncCfg.path, branch: bSyncCfg.branch, token: bSyncCfg.token };
+    }
+    if (syncCfg.enabled && syncReady(syncCfg)) {
+      return { repo: syncCfg.repo, path: syncCfg.path, branch: syncCfg.branch, token: syncCfg.token };
+    }
+    return null;
+  }, [bSyncCfg, bodySyncOn, syncCfg, syncReady]);
+
+  const runPhotoPush = useCallback(
+    async (map: BodyPhotoMap, scope: 'main' | 'body' = 'main'): Promise<string> => {
+      const cfg = photoCfgNow();
+      if (!cfg) return '';
+      if (photoBusyRef.current) return '';
+      photoBusyRef.current = true;
+      const sayBusy = (text: string) => {
+        if (scope === 'body') setBSyncState({ kind: 'busy', text, at: Date.now() });
+        else setSyncState({ kind: 'busy', text, at: Date.now() });
+      };
+      try {
+        const r = await photoCloudPush(cfg, map, (done, total) => {
+          sayBusy(`正在上传照片 ${done}/${total} 天…`);
+        });
+        if (!r.days) return '照片 无';
+        const tail = r.failed.length ? `，${r.failed.length} 天失败` : '';
+        return `照片 ${r.days} 天（新传 ${r.pushed} 天${tail}）`;
+      } catch (e) {
+        return `照片同步失败：${e instanceof Error ? e.message : String(e)}`;
+      } finally {
+        photoBusyRef.current = false;
+      }
+    },
+    [photoCfgNow]
+  );
+
+  const runPhotoPull = useCallback(
+    async (map: BodyPhotoMap, scope: 'main' | 'body' = 'main'): Promise<{ note: string; map: BodyPhotoMap }> => {
+      const cfg = photoCfgNow();
+      if (!cfg) return { note: '', map };
+      if (photoBusyRef.current) return { note: '', map };
+      photoBusyRef.current = true;
+      const sayBusy = (text: string) => {
+        if (scope === 'body') setBSyncState({ kind: 'busy', text, at: Date.now() });
+        else setSyncState({ kind: 'busy', text, at: Date.now() });
+      };
+      try {
+        const r = await photoCloudPull(cfg, map, (done, total) => {
+          sayBusy(`正在拉取照片 ${done}/${total} 天…`);
+        });
+        if (!r.days) return { note: '照片 无', map };
+        return { note: `照片 ${r.days} 天（本次拉到 ${r.gotDays} 天 / ${r.gotPhotos} 张）`, map: r.map };
+      } catch (e) {
+        return { note: `照片同步失败：${e instanceof Error ? e.message : String(e)}`, map };
+      } finally {
+        photoBusyRef.current = false;
+      }
+    },
+    [photoCfgNow]
+  );
+
   const runPull = useCallback(
     async (cfg: SyncCfg, opts?: { forceBody?: boolean }) => {
       if (!syncReady(cfg)) {
@@ -8496,6 +8788,10 @@ export default function App() {
         setSyncDiag(
           `${expAt && !isNaN(expAt.getTime()) ? `云端导出于 ${expAt.toLocaleString('zh-CN')} · ` : ''}合并更新 ${sum.updatedCount} 项 · ${bodyTextOn}`
         );
+        // 照片：按天增量拉（云端有、本机没有的那天才下载）
+        const photoRes = await runPhotoPull(bodyPhotosRef.current, 'main');
+        if (photoRes.map !== bodyPhotosRef.current) setBodyPhotos(photoRes.map);
+        if (photoRes.note) setSyncDiag((cur) => (cur ? `${cur} · ${photoRes.note}` : photoRes.note));
         setSyncState({
           kind: 'ok',
           text: opts?.forceBody ? '已用云端身体数据覆盖本机' : '已从云端拉取，按修改时间合并',
@@ -8507,7 +8803,7 @@ export default function App() {
         syncBusyRef.current = false;
       }
     },
-    [applyBackupObject, backupBody, bodyRecords.length, ghReadRemote, syncReady]
+    [applyBackupObject, backupBody, bodyRecords.length, ghReadRemote, runPhotoPull, syncReady]
   );
 
   const runPush = useCallback(
@@ -8543,6 +8839,10 @@ export default function App() {
         syncShaRef.current = nextSha || sha;
         syncLastBodyRef.current = bodyText;
         setSyncState({ kind: 'ok', text: '已上传到云端', at: Date.now() });
+        // 照片按天增量单独上传（不在这份 JSON 里）
+        const photoNote = await runPhotoPush(bodyPhotosRef.current, 'main');
+        setSyncState({ kind: 'ok', text: photoNote ? `已上传到云端 · ${photoNote}` : '已上传到云端', at: Date.now() });
+        if (photoNote) setSyncDiag(photoNote);
       } catch (e) {
         setSyncState({ kind: 'err', text: describeSyncError(e, '上传'), at: Date.now() });
       } finally {
@@ -8555,7 +8855,7 @@ export default function App() {
         }
       }
     },
-    [backupBody, ghReadRemote, ghWriteRemote, syncReady]
+    [backupBody, ghReadRemote, ghWriteRemote, runPhotoPush, syncReady]
   );
   runPushRef.current = runPush;
 
@@ -8676,7 +8976,7 @@ export default function App() {
     };
   }, [backupBody, runPush, syncCfg, syncReady]);
 
-  // ===== 身体数据独立同步：只搬体重 / 围度 / 皮褶 / 身体参数 =====
+  // ===== 身体数据独立同步：只搬体重 / 围度 / 皮褶 / 身体参数（照片单独分日同步，不在这份文件里） =====
   const bodySyncPayload = useCallback(
     () => ({
       app: 'recipe-master',
@@ -8684,9 +8984,8 @@ export default function App() {
       exportedAt: new Date().toISOString(),
       params: bodyParams,
       records: bodyRecords,
-      photos: bodyPhotos,
     }),
-    [bodyParams, bodyRecords, bodyPhotos]
+    [bodyParams, bodyRecords]
   );
 
   const bSyncReady = useCallback(
@@ -8720,14 +9019,16 @@ export default function App() {
         setBSyncSha(nextSha || sha || '');
         setBSyncAt(Date.now());
         bSyncLastRef.current = JSON.stringify({ params: bodyParams, records: bodyRecords, photoSig: bodyPhotoSig });
-        setBSyncState({ kind: 'ok', text: '身体数据已上传', at: Date.now() });
+        // 照片分日同步：跟身体数据放同一个仓库，目录是 <身体文件目录>/body_photos/
+        const photoNote = await runPhotoPush(bodyPhotosRef.current, 'body');
+        setBSyncState({ kind: 'ok', text: photoNote ? `身体数据已上传 · ${photoNote}` : '身体数据已上传', at: Date.now() });
       } catch (e) {
         setBSyncState({ kind: 'err', text: describeSyncError(e, '身体数据上传'), at: Date.now() });
       } finally {
         bSyncBusyRef.current = false;
       }
     },
-    [bSyncReady, bodySyncPayload, bodyParams, bodyRecords, ghReadRemote, ghWriteRemote]
+    [bSyncReady, bodySyncPayload, bodyParams, bodyRecords, ghReadRemote, ghWriteRemote, runPhotoPush]
   );
 
   const runBodyPull = useCallback(
@@ -8790,6 +9091,7 @@ export default function App() {
         }
         let photoDays = 0;
         let localPhotoDays = Object.keys(bodyPhotos).length;
+        // 旧版身体文件里带着 photos 字段：还能读进来的先合一次，新版照片走分日文件
         const remotePhotoDays = parsed.photos && typeof parsed.photos === 'object' ? Object.keys(parsed.photos).filter((d) => Array.isArray(parsed.photos![d]) && parsed.photos![d].length > 0).length : 0;
         if (parsed.photos && typeof parsed.photos === 'object') {
           const mergedPhotos = await bodyPhotosMergeRemote(parsed.photos, bodyPhotos);
@@ -8799,6 +9101,9 @@ export default function App() {
             localPhotoDays = Object.keys(mergedPhotos.map).length;
           }
         }
+        // 分日照片：云端有、本机没有（或云端更多）的那天才下载
+        const photoRes = await runPhotoPull(bodyPhotosRef.current, 'body');
+        if (photoRes.map !== bodyPhotosRef.current) setBodyPhotos(photoRes.map);
         if (touched > 0) {
           setBodyRecords(Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date)));
         }
@@ -8808,7 +9113,9 @@ export default function App() {
         // 云端还没有照片、本机有：留空让自动上传补一次，把照片推上去
         if (remotePhotoDays === 0 && localPhotoDays > 0) bSyncLastRef.current = '';
         setBSyncDiag(
-          `云端身体数据 ${recs.length} 条 · 本次更新 ${touched} 条 · 照片${photoDays ? ` ${photoDays} 天` : '未变'} · 身体参数${paramsApplied ? '已应用' : '未变'}${
+          `云端身体数据 ${recs.length} 条 · 本次更新 ${touched} 条 · 照片${photoDays ? ` ${photoDays} 天` : '未变'}${
+            photoRes.note ? ` · ${photoRes.note}` : ''
+          } · 身体参数${paramsApplied ? '已应用' : '未变'}${
             fallbackTs ? ` · 云端导出于 ${new Date(fallbackTs).toLocaleString('zh-CN')}` : ''
           }`
         );
@@ -8819,7 +9126,7 @@ export default function App() {
         bSyncBusyRef.current = false;
       }
     },
-    [bSyncReady, ghReadRemote, metaUpdatedAt, metaDeletedAt, bodyRecords, bodyParams, bodyPhotos]
+    [bSyncReady, ghReadRemote, metaUpdatedAt, metaDeletedAt, bodyRecords, bodyParams, bodyPhotos, runPhotoPull]
   );
 
   const runBodyDiag = useCallback(
@@ -15336,7 +15643,7 @@ export default function App() {
 
                 </div>
                 <p className="text-[11px] text-[#475569]">
-                  含配方（中餐 {cnCustom.length} / 吐司 {toastCustom.length}）、官方配方改动（{Object.keys(cnPresetEdits).length + Object.keys(toastPresetEdits).length}）、素材营养（{Object.keys(cnOverrides).length + Object.keys(toastOverrides).length}）、食材（中餐 {cnLibCustom.length} / 烘焙 {toastLibCustom.length}）、成品（{dishes.length}）、摄入（{intakeLog.length} 笔）、身体记录（{bodyRecords.length} 天）与身体参数。
+                  含配方（中餐 {cnCustom.length} / 吐司 {toastCustom.length}）、官方配方改动（{Object.keys(cnPresetEdits).length + Object.keys(toastPresetEdits).length}）、素材营养（{Object.keys(cnOverrides).length + Object.keys(toastOverrides).length}）、食材（中餐 {cnLibCustom.length} / 烘焙 {toastLibCustom.length}）、成品（{dishes.length}）、摄入（{intakeLog.length} 笔）、身体记录（{bodyRecords.length} 天）与身体参数；照片（{bodyPhotoDates.length} 天）按天单独存成小文件同步，不塞进备份 JSON。
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -15386,6 +15693,9 @@ export default function App() {
                       `成品 ${dishes.length}`,
                       `摄入 ${intakeLog.length} 笔`,
                       bodySyncOn ? `身体 ${bodyRecords.length} 天` : '身体 未同步',
+                      bodySyncOn
+                        ? `照片 ${bodyPhotoDates.length} 天 / ${bodyPhotoDates.reduce((s, d) => s + (bodyPhotos[d]?.length || 0), 0)} 张`
+                        : '照片 未同步',
                     ].map((t) => (
                       <span
                         key={t}
