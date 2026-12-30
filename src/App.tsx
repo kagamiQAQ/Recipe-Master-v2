@@ -40,6 +40,7 @@ import {
   Maximize2,
   CheckCircle2,
   AlertTriangle,
+  Camera,
   TrendingDown,
 } from 'lucide-react';
 import {
@@ -298,6 +299,236 @@ const rmBackBridge: { handle: (() => void) | null } = { handle: null };
       }
     }
   }
+}
+
+// ---- 返回层栈：所有整页浮层 / 弹窗按「打开顺序」自己登记 ----
+// 系统返回（安卓返回键、边缘手势）永远先关最上面那一层，而不是一口气跳回配方页
+const rmBackLayers: Array<() => void> = [];
+// 浮层开/关时通知「返回守卫」重算：浮层开着的时候哪怕人在配方首页，也要垫一层 history 守卫
+const rmBackLayerListeners = new Set<() => void>();
+function notifyBackLayers() {
+  rmBackLayerListeners.forEach((fn) => fn());
+}
+function useBackLayer(open: boolean, close: () => void) {
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const handler = () => closeRef.current();
+    rmBackLayers.push(handler);
+    notifyBackLayers();
+    return () => {
+      const i = rmBackLayers.indexOf(handler);
+      if (i >= 0) rmBackLayers.splice(i, 1);
+      notifyBackLayers();
+    };
+  }, [open]);
+}
+
+// ---- 身体照片：按日期归档（date → dataURL[]） ----
+// 存 IndexedDB（Quota 大、不进 GitHub 同步载荷）；IndexedDB 不可用时退回 localStorage。
+type BodyPhotoMap = Record<string, string[]>;
+const BODY_PHOTO_DB = 'rm_body_photos';
+const BODY_PHOTO_STORE = 'byDate';
+const BODY_PHOTO_LS_KEY = 'rm_body_photos_v1';
+let bodyPhotoIdbBroken = false;
+
+function bodyPhotoOpenDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('no-idb'));
+      return;
+    }
+    const req = indexedDB.open(BODY_PHOTO_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(BODY_PHOTO_STORE)) db.createObjectStore(BODY_PHOTO_STORE, { keyPath: 'date' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('idb-open-failed'));
+  });
+}
+
+async function bodyPhotosLoadAll(): Promise<BodyPhotoMap> {
+  if (!bodyPhotoIdbBroken) {
+    try {
+      const db = await bodyPhotoOpenDb();
+      const rows = await new Promise<{ date: string; items: string[] }[]>((resolve, reject) => {
+        const tx = db.transaction(BODY_PHOTO_STORE, 'readonly');
+        const req = tx.objectStore(BODY_PHOTO_STORE).getAll();
+        req.onsuccess = () => resolve((req.result || []) as { date: string; items: string[] }[]);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      const map: BodyPhotoMap = {};
+      rows.forEach((row) => {
+        if (row && row.date && Array.isArray(row.items) && row.items.length) map[row.date] = row.items;
+      });
+      return map;
+    } catch {
+      bodyPhotoIdbBroken = true;
+    }
+  }
+  try {
+    const raw = localStorage.getItem(BODY_PHOTO_LS_KEY);
+    return raw ? (JSON.parse(raw) as BodyPhotoMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function bodyPhotosWriteDate(date: string, items: string[]): Promise<void> {
+  let saved = false;
+  if (!bodyPhotoIdbBroken) {
+    try {
+      const db = await bodyPhotoOpenDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(BODY_PHOTO_STORE, 'readwrite');
+        const store = tx.objectStore(BODY_PHOTO_STORE);
+        if (items.length) store.put({ date, items });
+        else store.delete(date);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      saved = true;
+    } catch {
+      bodyPhotoIdbBroken = true;
+    }
+  }
+  if (saved) return;
+  try {
+    const raw = localStorage.getItem(BODY_PHOTO_LS_KEY);
+    const map: BodyPhotoMap = raw ? (JSON.parse(raw) as BodyPhotoMap) : {};
+    if (items.length) map[date] = items;
+    else delete map[date];
+    localStorage.setItem(BODY_PHOTO_LS_KEY, JSON.stringify(map));
+  } catch {
+    /* 两条路都写不进去时静默：内存里仍能看，刷新会丢这一张 */
+  }
+}
+
+// 云端照片合进本机：本机缺这一天就整组搬过来；两边都有则保留张数多的一方
+async function bodyPhotosMergeRemote(remote: BodyPhotoMap, local: BodyPhotoMap): Promise<{ map: BodyPhotoMap; added: number }> {
+  const map: BodyPhotoMap = { ...local };
+  let added = 0;
+  for (const date of Object.keys(remote || {})) {
+    const items = Array.isArray(remote[date]) ? remote[date].filter((s) => typeof s === 'string' && s.length > 0) : [];
+    if (!items.length) continue;
+    const cur = map[date] || [];
+    if (cur.length >= items.length) continue;
+    map[date] = items;
+    added += 1;
+    try {
+      await bodyPhotosWriteDate(date, items);
+    } catch {}
+  }
+  return { map, added };
+}
+
+// 上传前压到长边 900px、JPEG 0.72（一张约 60~120KB，够看清体型变化又不撑爆存储）
+function bodyPhotoCompress(file: File, maxSide = 900, quality = 0.72): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          const ctx = cv.getContext('2d');
+          if (!ctx) {
+            resolve(dataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL('image/jpeg', quality));
+        } catch {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => reject(new Error('decode-failed'));
+      img.src = dataUrl;
+    };
+    reader.onerror = () => reject(reader.error || new Error('read-failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// 照片按上传顺序当「角度一 / 二 / 三」：索引 0/1/2
+const BODY_PHOTO_ANGLES = ['角度一', '角度二', '角度三'];
+function bodyPhotoAngleName(i: number): string {
+  return BODY_PHOTO_ANGLES[i] || `角度${i + 1}`;
+}
+// 2026-08-14 → 8月14日；2026-08 → 2026年8月
+function bodyPhotoMonthDay(date: string): string {
+  return `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
+}
+function bodyPhotoYmLabel(ym: string): string {
+  return `${ym.slice(0, 4)}年${Number(ym.slice(5, 7))}月`;
+}
+// 2026-08-14 → 2026年8月14日（全屏查看层标题）
+function bodyPhotoFullDay(date: string): string {
+  return `${date.slice(0, 4)}年${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
+}
+// 照片墙缩略图默认高斯模糊（90% 隐藏强度：blur 18px + 放大 1.18 倍盖住边缘发虚）
+const BODY_PHOTO_WALL_BLUR = 'blur(18px)';
+// ---- 小工具 · 复配代糖（阿洛酮糖 + 甜菊糖苷 + 罗汉果糖 + 三氯蔗糖）配方与成本 ----
+// 口径照搬《阿洛酮糖复配代糖_1080g配方与换算表 · 配方与成本》：
+// 以阿洛酮糖份数为基准份，1 份克数 = 计划用量 ÷ 阿洛酮糖份数，其余原料按份数等比放大。
+interface SweetBlendItem {
+  id: string;
+  name: string;
+  sweet: number; // 甜度倍数（蔗糖 = 1）
+  price: number; // 单价 元/kg
+  parts: number; // 配比份数
+}
+interface SweetBlendCfg {
+  planG: number; // 阿洛酮糖计划用量 g（整批基准）
+  sugarBasePrice: number; // 白砂糖对照价 元/kg
+  items: SweetBlendItem[];
+}
+const SWEET_BLEND_KEY = 'rm_sweet_blend_cfg';
+const SWEET_ACCENT: Record<string, string> = {
+  allulose: '#2563EB',
+  stevia: '#12B681',
+  monk: '#F29C0E',
+  sucralose: '#A855F7',
+};
+const SWEET_BLEND_DEFAULT: SweetBlendCfg = {
+  planG: 360,
+  sugarBasePrice: 15,
+  items: [
+    { id: 'allulose', name: '阿洛酮糖', sweet: 0.7, price: 31.48, parts: 502 },
+    { id: 'stevia', name: '甜菊糖苷', sweet: 280, price: 150.6, parts: 4 },
+    { id: 'monk', name: '罗汉果糖', sweet: 200, price: 5790, parts: 1 },
+    { id: 'sucralose', name: '三氯蔗糖', sweet: 600, price: 267.2, parts: 0.6 },
+  ],
+};
+function sweetBlendCompute(cfg: SweetBlendCfg) {
+  const baseParts = cfg.items.find((i) => i.id === 'allulose')?.parts || cfg.items[0]?.parts || 0;
+  const unitG = baseParts > 0 ? cfg.planG / baseParts : 0;
+  const rows = cfg.items.map((it) => {
+    const g = it.parts * unitG;
+    return { ...it, g, eq: g * it.sweet, cost: (g / 1000) * it.price };
+  });
+  const totalG = rows.reduce((a, b) => a + b.g, 0);
+  const totalEq = rows.reduce((a, b) => a + b.eq, 0);
+  const totalCost = rows.reduce((a, b) => a + b.cost, 0);
+  return {
+    rows,
+    totalG,
+    totalEq,
+    totalCost,
+    sweetMul: totalG > 0 ? totalEq / totalG : 0,
+    unitPrice: totalG > 0 ? (totalCost / totalG) * 1000 : 0,
+    costPerKgEq: totalEq > 0 ? (totalCost / totalEq) * 1000 : 0,
+  };
 }
 
 // 六餐：摄入页按这 6 个框分餐记录（未标餐的旧记录按时间就近归位）
@@ -1216,6 +1447,209 @@ function CircFold(props: { open: boolean; onToggle: () => void; label: string })
 
 
 
+// 图表/表格的「左右滑动 + 双指缩放 + 长按划定区域」容器：窄屏挤在一起时双指放大把数据宽度拉开，
+// 放大后单指左右滑动看另一段；长按 0.42s 后横拖框出区间，松手只显示那一段；双击回到原宽度并清掉区间。
+// 缩放宽度用内层 width = zoom*100% 实现，Recharts 的 ResponsiveContainer 会跟着重测，不撕图。
+function ChartPanZoom(props: {
+  children: React.ReactNode | ((xd: [number, number] | null) => React.ReactNode);
+  className?: string;
+  boxClassName?: string;
+  fill?: boolean;
+  maxZoom?: number;
+  xFull?: [number, number];
+}) {
+  const { children, className = '', boxClassName, fill = true, maxZoom = 4, xFull } = props;
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
+  const [xDomain, setXDomain] = useState<[number, number] | null>(null);
+  const xDomainRef = useRef<[number, number] | null>(null);
+  xDomainRef.current = xDomain;
+  const xFullRef = useRef(xFull);
+  xFullRef.current = xFull;
+  const pinchRef = useRef<{ d0: number; z0: number; mid: number } | null>(null);
+  const lastTapRef = useRef(0);
+  const suppressRef = useRef(0);
+  // 长按划区：press = 按下待命；band = 已经在拖的框选带（相对盒子左边缘的 px）
+  const pressRef = useRef<{ x: number; y: number; timer: number } | null>(null);
+  const bandRef = useRef<{ x0: number; x1: number } | null>(null);
+  const [band, setBand] = useState<{ x0: number; x1: number } | null>(null);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const clearPress = () => {
+      if (pressRef.current) {
+        window.clearTimeout(pressRef.current.timer);
+        pressRef.current = null;
+      }
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        clearPress();
+        const r = el.getBoundingClientRect();
+        pinchRef.current = {
+          d0: dist(e.touches),
+          z0: zoomRef.current,
+          mid: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left + el.scrollLeft,
+        };
+        suppressRef.current = Date.now() + 450;
+        return;
+      }
+      if (e.touches.length === 1 && xFullRef.current) {
+        clearPress();
+        const t0 = e.touches[0];
+        const sx = t0.clientX;
+        const sy = t0.clientY;
+        pressRef.current = {
+          x: sx,
+          y: sy,
+          timer: window.setTimeout(() => {
+            pressRef.current = null;
+            const r = el.getBoundingClientRect();
+            const x0 = sx - r.left;
+            bandRef.current = { x0, x1: x0 };
+            setBand({ x0, x1: x0 });
+            suppressRef.current = Date.now() + 800;
+            if (navigator.vibrate) {
+              try {
+                navigator.vibrate(12);
+              } catch {
+                /* 震不了就算了 */
+              }
+            }
+          }, 420),
+        };
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      const p = pinchRef.current;
+      if (p && e.touches.length >= 2) {
+        if (e.cancelable) e.preventDefault();
+        const ratio = dist(e.touches) / Math.max(1, p.d0);
+        const z = Math.min(maxZoom, Math.max(1, p.z0 * ratio));
+        const r = el.getBoundingClientRect();
+        const midClient = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        if (Math.abs(z - zoomRef.current) > 0.005) setZoom(z);
+        // 宽度变化要等下一帧才生效，再按「双指中心」对齐滚动位置，缩放时手指下的数据不动
+        requestAnimationFrame(() => {
+          el.scrollLeft = Math.max(0, p.mid * (z / p.z0) - (midClient - r.left));
+        });
+        return;
+      }
+      if (bandRef.current) {
+        if (e.cancelable) e.preventDefault();
+        const r = el.getBoundingClientRect();
+        const x1 = e.touches[0].clientX - r.left;
+        bandRef.current = { x0: bandRef.current.x0, x1 };
+        setBand({ x0: bandRef.current.x0, x1 });
+        return;
+      }
+      // 还没到 0.42s 就挪了 10px：当作普通滑动，取消长按
+      const pr = pressRef.current;
+      if (pr && e.touches.length === 1) {
+        if (Math.abs(e.touches[0].clientX - pr.x) > 10 || Math.abs(e.touches[0].clientY - pr.y) > 10) clearPress();
+      }
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length >= 2) return;
+      clearPress();
+      if (pinchRef.current) {
+        pinchRef.current = null;
+        suppressRef.current = Date.now() + 450;
+        return;
+      }
+      const b = bandRef.current;
+      if (b) {
+        bandRef.current = null;
+        setBand(null);
+        suppressRef.current = Date.now() + 450;
+        const full = xDomainRef.current ?? xFullRef.current;
+        const w = Math.abs(b.x1 - b.x0);
+        if (full && w >= 12 && full[1] > full[0]) {
+          // 把框选的 px 换算成 X 轴真实时间范围：优先用 X 轴本身的位置（已扣掉左侧 Y 轴宽度）
+          const axis = el.querySelector('.recharts-xAxis') as SVGGraphicsElement | null;
+          const ar = axis ? axis.getBoundingClientRect() : el.getBoundingClientRect();
+          const br = el.getBoundingClientRect();
+          const toFrac = (px: number) => {
+            const f = (px + br.left - ar.left) / Math.max(1, ar.width);
+            return Math.max(0, Math.min(1, f));
+          };
+          let f0 = toFrac(Math.min(b.x0, b.x1));
+          let f1 = toFrac(Math.max(b.x0, b.x1));
+          if (f1 - f0 > 0.012) {
+            if (f1 - f0 < 0.06) {
+              // 框太窄会看不到点，往两边各补一点，至少 6% 跨度
+              const mid = (f0 + f1) / 2;
+              f0 = Math.max(0, mid - 0.03);
+              f1 = Math.min(1, mid + 0.03);
+            }
+            setXDomain([full[0] + f0 * (full[1] - full[0]), full[0] + f1 * (full[1] - full[0])]);
+          }
+        }
+        return;
+      }
+      if (e.touches.length === 0) {
+        const now = Date.now();
+        if (now - lastTapRef.current < 320) {
+          lastTapRef.current = 0;
+          suppressRef.current = now + 450;
+          setZoom(1);
+          setXDomain(null);
+          el.scrollLeft = 0;
+        } else {
+          lastTapRef.current = now;
+        }
+      }
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd, { passive: true });
+    el.addEventListener('touchcancel', onEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+      clearPress();
+    };
+  }, [maxZoom]);
+
+  return (
+    <div
+      className={`relative ${className}`}
+      onClickCapture={(e) => {
+        // 双指缩放 / 长按划区 / 双击复位后紧跟着的 click 不要再冒泡去开全屏大图
+        if (Date.now() < suppressRef.current) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      }}
+    >
+      {band && (
+        <div
+          className="pointer-events-none absolute bottom-0 top-0 z-10 rounded-[3px] border-x border-[#2563EB] bg-[#2563EB]/12"
+          style={{ left: Math.min(band.x0, band.x1), width: Math.abs(band.x1 - band.x0) }}
+        />
+      )}
+      <div
+        ref={boxRef}
+        className={
+          boxClassName ??
+          'h-full w-full overflow-x-auto overflow-y-hidden overscroll-x-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
+        }
+        style={{ touchAction: 'pan-x pan-y' }}
+      >
+        <div style={{ width: `${zoom * 100}%`, height: fill ? '100%' : undefined }}>
+          {typeof children === 'function' ? children(xDomain) : children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // 轻量记录面板：只记当天体重（每日目标全部挪到「其他营养素」卡的「编辑」里改）
 // 键盘排版与「修改克重」一致（右侧 + / - 列可做加减）
 function WeightPad(props: {
@@ -1732,6 +2166,9 @@ interface BodyRecord {
   chest: number | null;
   arm: number | null;
   thigh: number | null;
+  hip?: number | null;
+  shoulder?: number | null;
+  calf?: number | null;
   sfChest?: number | null;
   sfAbdomen?: number | null;
   sfThigh?: number | null;
@@ -1860,20 +2297,48 @@ const BODY_REC_COLS_DEFAULT = {
   weekday: true,
   weekNo: true,
   waist: true,
+  hip: true,
+  shoulder: true,
+  calf: true,
   skinfold: true,
   bf: true,
   thigh: false,
   lean: false,
   intake: true,
   deficit: true,
-  del: false,
 };
 type BodyRecCols = typeof BODY_REC_COLS_DEFAULT;
 type BodyRecPreset = 'compact' | 'detail';
 // 两套预设的出厂列配置
 const BODY_REC_PRESET_COLS: Record<BodyRecPreset, BodyRecCols> = {
-  compact: { weekday: true, weekNo: false, waist: true, skinfold: true, bf: true, thigh: false, lean: false, intake: true, deficit: true, del: false },
-  detail: { weekday: true, weekNo: true, waist: true, skinfold: true, bf: true, thigh: true, lean: true, intake: true, deficit: true, del: true },
+  compact: {
+    weekday: true,
+    weekNo: false,
+    waist: true,
+    hip: true,
+    shoulder: true,
+    calf: true,
+    skinfold: true,
+    bf: true,
+    thigh: false,
+    lean: false,
+    intake: true,
+    deficit: true,
+  },
+  detail: {
+    weekday: true,
+    weekNo: true,
+    waist: true,
+    hip: true,
+    shoulder: true,
+    calf: true,
+    skinfold: true,
+    bf: true,
+    thigh: true,
+    lean: true,
+    intake: true,
+    deficit: true,
+  },
 };
 type BodyRecColsPref = {
   cur: BodyRecCols;
@@ -1991,6 +2456,9 @@ const IOS_RANGE_CSS = `
 .rm-ios-range::-moz-range-track{height:4px;border-radius:999px;background:#DFE4EA;}
 .rm-ios-range::-moz-range-progress{height:4px;border-radius:999px;background:#2563EB;}
 .rm-ios-range::-moz-range-thumb{width:22px;height:22px;border:none;border-radius:999px;background:#FFFFFF;box-shadow:0 1px 2px rgba(15,23,42,0.22),0 2px 6px rgba(15,23,42,0.16);}
+/* 记录表：表头（日期那一行）纵向滚动时钉住，日期列同时横向钉住 */
+.rm-sticky-table thead th{position:sticky;top:0;z-index:20;background-color:#F8FAFC;box-shadow:inset 0 -1px 0 0 #E2E8F0;}
+.rm-sticky-table thead th:first-child{z-index:30;}
 `;
 
 const rangeStyle = (v: number, min: number, max: number): React.CSSProperties => {
@@ -2313,6 +2781,9 @@ interface BodyDraft {
   chest: string;
   arm: string;
   thigh: string;
+  hip: string;
+  shoulder: string;
+  calf: string;
   note: string;
   phaseMarker: '' | 'cut_start' | 'bulk_start' | 'cheat';
 }
@@ -2332,6 +2803,9 @@ const emptyBodyDraft = (date: string, weight = ''): BodyDraft => ({
   chest: '',
   arm: '',
   thigh: '',
+  hip: '',
+  shoulder: '',
+  calf: '',
   note: '',
   phaseMarker: '',
 });
@@ -2350,6 +2824,9 @@ const bodyDraftFromRecord = (r: BodyRecord): BodyDraft => ({
   chest: r.chest !== null ? String(r.chest) : '',
   arm: r.arm !== null ? String(r.arm) : '',
   thigh: r.thigh !== null ? String(r.thigh) : '',
+  hip: r.hip !== null && r.hip !== undefined ? String(r.hip) : '',
+  shoulder: r.shoulder !== null && r.shoulder !== undefined ? String(r.shoulder) : '',
+  calf: r.calf !== null && r.calf !== undefined ? String(r.calf) : '',
   note: r.note ? String(r.note) : '',
   phaseMarker:
     r.phaseMarker === 'cut_start' || r.phaseMarker === 'bulk_start' || r.phaseMarker === 'cheat'
@@ -3421,8 +3898,54 @@ export default function App() {
   bodyParamPageRef.current = bodyParamPage;
 
   // ---- 边缘滑动返回：从左边缘向内滑 = 回上一层（子页 → 概览，其他页 → 配方首页） ----
+  // 摄入页顶部日期条点开：当月碳蛋脂日历（整页浮层，按月翻页，点某天回到那天）
+  // 声明在返回链之前：goBackRef / 系统返回守卫都要读它
+  const [intakeCalOpen, setIntakeCalOpen] = useState(false);
+  const [intakeCalMonth, setIntakeCalMonth] = useState<string>('');
+  const intakeCalOpenRef = useRef(false);
+  intakeCalOpenRef.current = intakeCalOpen;
+
+  // ---- 退出闸门：停在底部任意一个主页面时，先提示一次，2 秒内再返回一次才真的退出 ----
+  const exitArmedRef = useRef(0);
+  const exitingRef = useRef(false);
+  const pushBackGuard = () => {
+    const st = window.history.state as { rmGuard?: boolean } | null;
+    if (st && st.rmGuard) return;
+    try {
+
+      window.history.pushState({ rmGuard: true }, '' );
+    } catch {
+      /* 个别 WebView 拒绝 pushState 时静默忽略 */
+    }
+  };
+  const requestAppExit = () => {
+    const now = Date.now();
+    const bridge = (window as unknown as { AndroidSystemBars?: { exitApp?: () => void } }).AndroidSystemBars;
+    if (exitArmedRef.current && now - exitArmedRef.current < 2000) {
+      exitArmedRef.current = 0;
+      if (bridge && typeof bridge.exitApp === 'function') {
+        bridge.exitApp();
+        return;
+      }
+      exitingRef.current = true;
+      window.history.back();
+      return;
+    }
+    exitArmedRef.current = now;
+    showToast('再返回一次退出');
+  };
   const goBackRef = useRef<() => void>(() => {});
   goBackRef.current = () => {
+    // 登记过的浮层 / 弹窗（克重键盘、选料、确认框…）压在最上面时，先关它
+    if (rmBackLayers.length > 0) {
+      rmBackLayers[rmBackLayers.length - 1]();
+      return;
+    }
+    // 摄入日历整页（含安卓系统边缘返回手势 / 返回键）：先关这一页，别直接跳回配方
+    if (intakeCalOpenRef.current) {
+      setIntakeCalOpen(false);
+      return;
+    }
     // 摄入页「记进这一餐」里再开的选料整页：先关它，退回上一页
     if (pickTabRef.current) {
       setPickTab(null);
@@ -3479,40 +4002,49 @@ export default function App() {
       window.scrollTo({ top: 0 });
       return;
     }
-    if (tab !== 'recipe') {
+    // 设置页不在底部 5 个主页面里：返回退回配方页
+    if (tab === 'me') {
       setTab('recipe');
       setRecipeSub('recipe');
       window.scrollTo({ top: 0 });
       return;
     }
-    showToast('已经在配方首页了');
+    // 底部 5 个主页面（配方 / 目录 / 食材库 / 摄入 / 身体）一律同级：
+    // 停在任何一页再返回都进「退出闸门」，2 秒内再返回一次才退出，不再从摄入页跳回配方页
+    requestAppExit();
   };
 
-  // ---- 安卓系统返回键 / 系统边缘返回手势：垫一层 history「守卫项」，系统返回才落回应用内，而不是直接退到桌面 ----
-  // 不在配方首页时垫一个 { rmGuard:true } 的守卫项；系统返回吃掉守卫项 → popstate → 执行应用内返回；
-  // 守卫被吃掉后回到首页，再按返回就不再有守卫项，交给系统退出 App。
-  const atRootRef = useRef(true);
-  atRootRef.current = tab === 'recipe' && recipeSub === 'recipe';
-
+  // ---- 安卓系统返回键 / 系统边缘返回手势：垫一层 history「守卫项」，系统返回先落回应用内，而不是直接退到桌面 ----
+  // 任何页面（含底部 5 个主页面）都垫一层 history 守卫：系统返回先落回应用内，
+  // 由守卫消费 → popstate / 原生返回再决定是关浮层、退子页，还是进「退出闸门」
   useEffect(() => {
-    if (atRootRef.current) return;
-    const st = window.history.state as { rmGuard?: boolean } | null;
-    if (st && st.rmGuard) return;
-    try {
-      window.history.pushState({ rmGuard: true }, '');
-    } catch {
-      /* 个别 WebView 拒绝 pushState 时静默忽略，其它返回方式不受影响 */
-    }
-  }, [tab, recipeSub, bodySub, meSub]);
+    const sync = () => {
+      pushBackGuard();
+    };
+    sync();
+    rmBackLayerListeners.add(sync);
+    return () => {
+      rmBackLayerListeners.delete(sync);
+    };
+  }, [tab, recipeSub, bodySub, meSub, intakeCalOpen]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const st = e.state as { rmGuard?: boolean } | null;
       // 落在守卫项上（浏览器的前进/后退按钮），不当作系统返回
       if (st && st.rmGuard) return;
-      // 已经在首页：这次返回就是退出 App，交给系统处理
-      if (atRootRef.current) return;
+      // 正在退出：别再把守卫垫回来
+      if (exitingRef.current) return;
+      // 有浮层 / 弹窗压着：就算在主页面也是先关它，不是退出 App
+      if (rmBackLayers.length > 0) {
+        rmBackLayers[rmBackLayers.length - 1]();
+        pushBackGuard();
+        return;
+      }
+      const armedBefore = exitArmedRef.current;
       goBackRef.current();
+      // 关子页 / 退子页之后守卫被消费，补回去；刚进退出闸门时不再补，下一次返回直接离场
+      if (!exitingRef.current && exitArmedRef.current === armedBefore) pushBackGuard();
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -3520,17 +4052,14 @@ export default function App() {
 
   // ---- 安卓原生返回：把应用内返回逻辑挂到模块级 window 钩子（钩子本身在模块顶部注册） ----
   rmBackBridge.handle = () => {
-    if (!atRootRef.current) {
-      goBackRef.current();
+    if (exitingRef.current) return;
+    // 浮层 / 弹窗优先：安卓返回键、边缘手势都先关最上面那一层（克重键盘、选料、确认框…）
+    if (rmBackLayers.length > 0) {
+      rmBackLayers[rmBackLayers.length - 1]();
       return;
     }
-    const bridge = (window as unknown as { AndroidSystemBars?: { exitApp?: () => void } }).AndroidSystemBars;
-    if (bridge && typeof bridge.exitApp === 'function') {
-      bridge.exitApp();
-      return;
-    }
-    // 兜底：浏览器里就是回到上一页
-    window.history.back();
+    // 其余全部交给 goBackRef：子页逐层退，停在底部 5 个主页面则进「退出闸门」
+    goBackRef.current();
   };
 
   // ---- 底部导航左右滑动已取消；手势只在身体页内切换概览/记录/规划，摄入页横滑切换日期 ----
@@ -3654,7 +4183,11 @@ export default function App() {
           createIngRef.current ||
           dishDraftRef.current ||
           intakeAddMealRef.current ||
-          pickTabRef.current,
+          pickTabRef.current ||
+          // 摄入日历也是整页浮层：压在 main 上面，边缘返回/横滑返回都要能从它上面起手
+          intakeCalOpenRef.current ||
+          // 克重键盘 / 弹窗（挂在 main 外面的 fixed 层）同样要能从它们身上起手返回
+          rmBackLayers.length > 0,
       );
       if (!node || (!home.contains(node) && !subPageOpen)) {
         resetSwipe();
@@ -3755,6 +4288,12 @@ export default function App() {
       if (wasSubPage) {
         if (Math.abs(dx) >= 44) {
           blockClickUntil = performance.now() + 400;
+          if (rmBackLayers.length > 0) {
+            rmBackLayers[rmBackLayers.length - 1]();
+          }
+          if (intakeCalOpenRef.current) {
+            setIntakeCalOpen(false);
+          }
           if (bodyParamPageRef.current) {
             setBodyParamPage(false);
             setBodyParamDraft(null);
@@ -3939,6 +4478,80 @@ export default function App() {
   const dishDraftRef = useRef<boolean>(false);
   dishDraftRef.current = Boolean(dishDraft);
   const [bodyRecords, setBodyRecords] = useState<BodyRecord[]>(savedInit.bodyRecords || []);
+  // 身体照片：date → dataURL[]，存 IndexedDB（不随 GitHub 同步载荷上传）
+  const [bodyPhotos, setBodyPhotos] = useState<BodyPhotoMap>({});
+  const [bodyPhotoView, setBodyPhotoView] = useState<{ date: string; idx: number } | null>(null);
+  // 照片墙 → 浏览页 → 对比页
+  const [bodyPhotoWallOpen, setBodyPhotoWallOpen] = useState(false);
+  const [bodyPhotoCmpOpen, setBodyPhotoCmpOpen] = useState(false);
+  const [bodyPhotoCmpA, setBodyPhotoCmpA] = useState('');
+  const [bodyPhotoCmpB, setBodyPhotoCmpB] = useState('');
+  const [bodyPhotoCmpAngle, setBodyPhotoCmpAngle] = useState(0);
+  // 照片墙缩略图默认模糊隐藏（每次启动都回到模糊态，右上角眼睛临时切换）
+  const [bodyPhotoWallBlur, setBodyPhotoWallBlur] = useState(true);
+  // 照片签名：只要照片有增删就变，用它触发自动上传（避免每轮序列化整包 base64）
+  const bodyPhotoSig = useMemo(() => {
+    let n = 0;
+    let len = 0;
+    Object.keys(bodyPhotos).forEach((d) => {
+      const arr = bodyPhotos[d] || [];
+      n += arr.length;
+      arr.forEach((s) => {
+        len += s.length;
+      });
+    });
+    return `${n}:${len}`;
+  }, [bodyPhotos]);
+  // 有照片的日期（升序）与各日期体重（浏览页卡片右上显示）
+  const bodyPhotoDates = useMemo(() => Object.keys(bodyPhotos).filter((d) => (bodyPhotos[d] || []).length > 0).sort(), [bodyPhotos]);
+  const bodyPhotoLatestDate = bodyPhotoDates.length ? bodyPhotoDates[bodyPhotoDates.length - 1] : '';
+  const bodyPhotoWeights = useMemo(() => {
+    const m: Record<string, number | null> = {};
+    bodyRecords.forEach((r) => {
+      m[r.date] = typeof r.weight === 'number' ? r.weight : null;
+    });
+    return m;
+  }, [bodyRecords]);
+  // 小工具 · 复配代糖配置（只存本机）
+  const [sweetBlendOpen, setSweetBlendOpen] = useState(false);
+  const [sweetSugarGrams, setSweetSugarGrams] = useState(100);
+  const [sweetLocked, setSweetLocked] = useState(true);
+  const [sweetBlendCfg, setSweetBlendCfg] = useState<SweetBlendCfg>(() => {
+    try {
+      const raw = localStorage.getItem(SWEET_BLEND_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as SweetBlendCfg;
+        if (p && Array.isArray(p.items) && p.items.length === SWEET_BLEND_DEFAULT.items.length) return p;
+      }
+    } catch {}
+    return { ...SWEET_BLEND_DEFAULT, items: SWEET_BLEND_DEFAULT.items.map((i) => ({ ...i })) };
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(SWEET_BLEND_KEY, JSON.stringify(sweetBlendCfg));
+    } catch {}
+  }, [sweetBlendCfg]);
+  // 工具页打开时锁住页面滚动，避免出现两条滚动条
+  useEffect(() => {
+    if (!sweetBlendOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [sweetBlendOpen]);
+  const bodyPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    let alive = true;
+    bodyPhotosLoadAll()
+      .then((map) => {
+        if (alive) setBodyPhotos(map);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [bodyParams, setBodyParams] = useState<BodyParams>(savedInit.bodyParams || { ...BODY_DEFAULT_PARAMS });
   // 身体数据是否随云端同步（默认开；关掉后本机数据不变，只是不上传/不被远端覆盖）
   const [bodySyncOn, setBodySyncOn] = useState<boolean>(() => {
@@ -3955,6 +4568,8 @@ export default function App() {
     } catch {}
   }, [bodySyncOn]);
   const [bodyRecDraft, setBodyRecDraft] = useState<BodyDraft | null>(null);
+  // 录入页「记录更多身体数据」展开状态（默认收起，只留日期/照片/体重）
+  const [bodyMoreOpen, setBodyMoreOpen] = useState(false);
   // 最近一次更新的体重（按日期取最新一条有体重的记录），新记录默认带出来
   const latestBodyWeight = (() => {
     for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
@@ -4002,6 +4617,39 @@ export default function App() {
     setBodyRecCols(next);
   };
   const [bodyRecColsOpen, setBodyRecColsOpen] = useState(false);
+  // 记录表表头「日期」随滚动显示当前首行的年份（行里不再带年份）
+  const bodyRecTableRef = useRef<HTMLDivElement | null>(null);
+  const [bodyRecHeadYear, setBodyRecHeadYear] = useState('');
+  const syncBodyRecHeadYear = () => {
+    const box = bodyRecTableRef.current;
+    if (!box) return;
+    const table = box.querySelector('table');
+    if (!table) return;
+    const rows = table.querySelectorAll('tbody tr');
+    if (!rows.length) {
+      setBodyRecHeadYear('');
+      return;
+    }
+    const headH = table.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    const limit = box.getBoundingClientRect().top + headH + 1;
+    let lo = 0;
+    let hi = rows.length - 1;
+    let ans = rows.length - 1;
+    // 行高不等，用二分找「第一条底边还在表头下方」的行
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const rect = (rows[mid] as HTMLElement).getBoundingClientRect();
+      if (rect.bottom > limit) {
+        ans = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    const d = (rows[ans] as HTMLElement).dataset.date || '';
+    const y = d.slice(0, 4);
+    setBodyRecHeadYear((prev) => (prev === y ? prev : y));
+  };
   // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
   // 时间区间胶囊点一下就落盘，重进沿用上次选的（默认 30 天）
   const [bodyChartRange, setBodyChartRange] = useState<BodyChartRange>(() => readBodyViewPrefs().chartRange ?? '30');
@@ -4283,6 +4931,26 @@ export default function App() {
     return rows;
   }, [bodyData.rows, bodyRecWeek, bodyRecOnlyMeasured, bodyRecOnlyMissing, bodyRecSort]);
 
+  // 表头年份跟着表格滚动刷新（滚动事件用 rAF 节流，避免每帧都量 DOM）
+  useEffect(() => {
+    const box = bodyRecTableRef.current;
+    if (!box) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        syncBodyRecHeadYear();
+      });
+    };
+    box.addEventListener('scroll', onScroll, { passive: true });
+    syncBodyRecHeadYear();
+    return () => {
+      box.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [bodySub, bodyRecView, bodyRecCols]);
+
   const saveBodyRecord = () => {
     if (!bodyRecDraft) return;
     const d = bodyRecDraft;
@@ -4301,6 +4969,9 @@ export default function App() {
       chest: bodyNumOrNull(d.chest),
       arm: bodyNumOrNull(d.arm),
       thigh: bodyNumOrNull(d.thigh),
+      hip: bodyNumOrNull(d.hip),
+      shoulder: bodyNumOrNull(d.shoulder),
+      calf: bodyNumOrNull(d.calf),
       sfChest: bodyNumOrNull(d.sfChest),
       sfAbdomen: bodyNumOrNull(d.sfAbdomen),
       sfThigh: bodyNumOrNull(d.sfThigh),
@@ -4323,7 +4994,71 @@ export default function App() {
 
   const removeBodyRecord = (date: string) => {
     setBodyRecords((prev) => prev.filter((r) => r.date !== date));
+    // 当天照片跟着这条记录一起清掉（照片只挂在有记录的日期上）
+    if (bodyPhotos[date]?.length) {
+      const next = { ...bodyPhotos };
+      delete next[date];
+      setBodyPhotos(next);
+      void bodyPhotosWriteDate(date, []);
+    }
     showToast(`已删除 ${date} 的记录`);
+  };
+
+  // ---- 身体照片：上传 / 删除 / 查看 ----
+  const addBodyPhotos = async (date: string, files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (!list.length) {
+      showToast('只支持图片文件');
+      return;
+    }
+    const added: string[] = [];
+    for (const f of list) {
+      try {
+        added.push(await bodyPhotoCompress(f));
+      } catch {
+        /* 单张解码失败就跳过，不打断整批 */
+      }
+    }
+    if (!added.length) {
+      showToast('照片读取失败，换一张试试');
+      return;
+    }
+    const next = [...(bodyPhotos[date] || []), ...added];
+    setBodyPhotos({ ...bodyPhotos, [date]: next });
+    await bodyPhotosWriteDate(date, next);
+    showToast(`已添加 ${added.length} 张照片`);
+  };
+
+  const removeBodyPhoto = async (date: string, idx: number) => {
+    const cur = bodyPhotos[date] || [];
+    const next = cur.filter((_, i) => i !== idx);
+    const map = { ...bodyPhotos };
+    if (next.length) map[date] = next;
+    else delete map[date];
+    setBodyPhotos(map);
+    await bodyPhotosWriteDate(date, next);
+  };
+
+  // 录入页每项的「上次」提示：取该日期之前最近一条有值的记录
+  const bodyFieldPrev = (
+    key: 'weight' | 'customBf' | 'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'thigh' | 'calf' | 'intake' | 'exercise',
+    unit: string,
+  ): string => {
+    if (!bodyRecDraft) return '';
+    const date = bodyRecDraft.date;
+    const prev = [...bodyRecords]
+      .filter((r) => r.date < date)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .find((r) => {
+        const v = r[key];
+        return v !== null && v !== undefined && !isNaN(Number(v));
+      });
+    if (!prev) return '上次 —';
+    const v = Number(prev[key]);
+    const [y, m, d] = prev.date.split('-').map(Number);
+    const when = date.slice(0, 4) === prev.date.slice(0, 4) ? `${m}月${d}日` : `${y}年${m}月${d}日`;
+    const num = Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+    return `上次 ${num}${unit}，${when}`;
   };
 
   const saveBodyParams = () => {
@@ -4666,9 +5401,37 @@ export default function App() {
   const [coverRenameInput, setCoverRenameInput] = useState('');
   // 摄入页「只改克重」小弹窗：base 是这一笔原来的克重，用来等比缩放营养
   const [intakeGEdit, setIntakeGEdit] = useState<{ id: string; name: string; g: string; base: number } | null>(null);
-  // 摄入页顶部日期条点开：当月碳蛋脂日历（整页浮层，按月翻页，点某天回到那天）
-  const [intakeCalOpen, setIntakeCalOpen] = useState(false);
-  const [intakeCalMonth, setIntakeCalMonth] = useState<string>(() => intakeDate.slice(0, 7));
+
+  // ---- 这些浮层 / 弹窗全部登记进返回栈：系统返回、边缘手势先关它们 ----
+  useBackLayer(Boolean(dishGramsTarget), () => {
+    setDishGramsTarget(null);
+    setPickMeal(null);
+  });
+  useBackLayer(Boolean(ingGramsTarget), () => {
+    setIngGramsTarget(null);
+    setPickMeal(null);
+  });
+  useBackLayer(Boolean(recipeGramsTarget), () => {
+    setRecipeGramsTarget(null);
+    setPickMeal(null);
+  });
+  useBackLayer(Boolean(addGramsTarget), () => setAddGramsTarget(null));
+  useBackLayer(Boolean(editGramsTarget), () => setEditGramsTarget(null));
+  useBackLayer(Boolean(intakeGEdit), () => setIntakeGEdit(null));
+  useBackLayer(Boolean(copyPanelOpen), () => setCopyPanelOpen(false));
+  useBackLayer(Boolean(saveDishPanelOpen), () => setSaveDishPanelOpen(false));
+  useBackLayer(Boolean(moveStageTarget), () => setMoveStageTarget(null));
+  useBackLayer(Boolean(pickerStage), () => setPickerStage(null));
+  useBackLayer(swapIdx !== null, () => setSwapIdx(null));
+  useBackLayer(Boolean(showCoverModal), () => setShowCoverModal(false));
+  useBackLayer(Boolean(showNewRecipePick), () => setShowNewRecipePick(false));
+  useBackLayer(Boolean(showResetConfirm), () => setShowResetConfirm(false));
+  useBackLayer(Boolean(bodyPhotoView), () => setBodyPhotoView(null));
+  useBackLayer(Boolean(bodyPhotoWallOpen), () => setBodyPhotoWallOpen(false));
+  useBackLayer(Boolean(bodyPhotoCmpOpen), () => setBodyPhotoCmpOpen(false));
+  useBackLayer(Boolean(sweetBlendOpen), () => setSweetBlendOpen(false));
+  // 身体记录录入整页也进返回栈：克重键盘之外的老整页同样吃系统返回
+  useBackLayer(Boolean(bodyRecDraft), () => setBodyRecDraft(null));
 
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams });
@@ -6677,6 +7440,11 @@ export default function App() {
     if (Array.isArray(parsed.dishes)) {
       setDishes(mergeById('dish', dishes, parsed.dishes as DishItem[]));
     }
+    if (parsed.bodyPhotos && typeof parsed.bodyPhotos === 'object' && bodySyncOn) {
+      void bodyPhotosMergeRemote(parsed.bodyPhotos as BodyPhotoMap, bodyPhotos).then((ph) => {
+        if (ph.added > 0) setBodyPhotos(ph.map);
+      });
+    }
     if (Array.isArray(parsed.bodyRecords) && bodySyncOn) {
       const incArr = parsed.bodyRecords as BodyRecord[];
       bodyRemoteCount = incArr.length;
@@ -6861,6 +7629,7 @@ export default function App() {
         bodyProfile,
         bodyRecords,
         bodyParams,
+        bodyPhotos,
         dishes,
         tempCnDraft,
         tempToastDraft,
@@ -6869,6 +7638,7 @@ export default function App() {
       if (!bodySyncOn) {
         delete payload.bodyRecords;
         delete payload.bodyParams;
+        delete payload.bodyPhotos;
       }
       return payload;
     },
@@ -6889,6 +7659,7 @@ export default function App() {
       bodyRecords,
       bodyParams,
       bodySyncOn,
+      bodyPhotos,
       dishes,
       tempCnDraft,
       tempToastDraft,
@@ -7171,8 +7942,9 @@ export default function App() {
       exportedAt: new Date().toISOString(),
       params: bodyParams,
       records: bodyRecords,
+      photos: bodyPhotos,
     }),
-    [bodyParams, bodyRecords]
+    [bodyParams, bodyRecords, bodyPhotos]
   );
 
   const bSyncReady = useCallback(
@@ -7205,7 +7977,7 @@ export default function App() {
         }
         setBSyncSha(nextSha || sha || '');
         setBSyncAt(Date.now());
-        bSyncLastRef.current = JSON.stringify({ params: bodyParams, records: bodyRecords });
+        bSyncLastRef.current = JSON.stringify({ params: bodyParams, records: bodyRecords, photoSig: bodyPhotoSig });
         setBSyncState({ kind: 'ok', text: '身体数据已上传', at: Date.now() });
       } catch (e) {
         setBSyncState({ kind: 'err', text: describeSyncError(e, '身体数据上传'), at: Date.now() });
@@ -7238,6 +8010,7 @@ export default function App() {
           exportedAt?: string;
           params?: Partial<BodyParams>;
           records?: BodyRecord[];
+          photos?: BodyPhotoMap;
         };
         const fallbackTs = typeof parsed.exportedAt === 'string' ? Date.parse(parsed.exportedAt) || 0 : 0;
         const recs = Array.isArray(parsed.records) ? parsed.records : [];
@@ -7273,14 +8046,27 @@ export default function App() {
             paramsApplied = true;
           }
         }
+        let photoDays = 0;
+        let localPhotoDays = Object.keys(bodyPhotos).length;
+        const remotePhotoDays = parsed.photos && typeof parsed.photos === 'object' ? Object.keys(parsed.photos).filter((d) => Array.isArray(parsed.photos![d]) && parsed.photos![d].length > 0).length : 0;
+        if (parsed.photos && typeof parsed.photos === 'object') {
+          const mergedPhotos = await bodyPhotosMergeRemote(parsed.photos, bodyPhotos);
+          if (mergedPhotos.added > 0) {
+            setBodyPhotos(mergedPhotos.map);
+            photoDays = mergedPhotos.added;
+            localPhotoDays = Object.keys(mergedPhotos.map).length;
+          }
+        }
         if (touched > 0) {
           setBodyRecords(Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date)));
         }
         setMetaUpdatedAt(nextMeta);
         setMetaDeletedAt(nextDeleted);
-        bSyncLastRef.current = JSON.stringify({ params: bodyParams, records: bodyRecords });
+        bSyncLastRef.current = JSON.stringify({ params: bodyParams, records: bodyRecords, photoSig: bodyPhotoSig });
+        // 云端还没有照片、本机有：留空让自动上传补一次，把照片推上去
+        if (remotePhotoDays === 0 && localPhotoDays > 0) bSyncLastRef.current = '';
         setBSyncDiag(
-          `云端身体数据 ${recs.length} 条 · 本次更新 ${touched} 条 · 身体参数${paramsApplied ? '已应用' : '未变'}${
+          `云端身体数据 ${recs.length} 条 · 本次更新 ${touched} 条 · 照片${photoDays ? ` ${photoDays} 天` : '未变'} · 身体参数${paramsApplied ? '已应用' : '未变'}${
             fallbackTs ? ` · 云端导出于 ${new Date(fallbackTs).toLocaleString('zh-CN')}` : ''
           }`
         );
@@ -7291,7 +8077,7 @@ export default function App() {
         bSyncBusyRef.current = false;
       }
     },
-    [bSyncReady, ghReadRemote, metaUpdatedAt, metaDeletedAt, bodyRecords, bodyParams]
+    [bSyncReady, ghReadRemote, metaUpdatedAt, metaDeletedAt, bodyRecords, bodyParams, bodyPhotos]
   );
 
   const runBodyDiag = useCallback(
@@ -7402,13 +8188,13 @@ export default function App() {
       bSyncArmedRef.current = true;
       return;
     }
-    const text = JSON.stringify({ params: bodyParams, records: bodyRecords });
+    const text = JSON.stringify({ params: bodyParams, records: bodyRecords, photoSig: bodyPhotoSig });
     if (text === bSyncLastRef.current) return;
     const timer = window.setTimeout(() => {
       void runBodyPush(bSyncCfg, true);
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, [bSyncCfg, bSyncReady, runBodyPush, bodyParams, bodyRecords]);
+  }, [bSyncCfg, bSyncReady, runBodyPush, bodyParams, bodyRecords, bodyPhotoSig]);
 
   const applySyncDraft = () => {
     const next: SyncCfg = {
@@ -10374,25 +11160,27 @@ export default function App() {
                                           （{pMin}~{pMax}% × {bFmt(baseW, 1)}kg）
                                         </span>
                                       </div>
-                                      <div className="mt-1 text-[11px] tabular-nums text-slate-400">
-                                        共 {s.count} 条 · {s.trackDays} 天
-                                      </div>
                                     </>
                                   );
                                 })()}
                               </div>
 
-                            {/* 围度四项：默认折叠成一行，点「展开」才显示（皮褶总和已并入上方「当前体脂率」格） */}
+                            {/* 围度七项：默认折叠成一行，点「展开」才显示（皮褶总和已并入上方「当前体脂率」格） */}
                             {bodyCircOpen && [
                               { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
+                                { key: 'hip' as const, label: '臀围', unit: 'cm', d: 1 },
                                 { key: 'chest' as const, label: '胸围', unit: 'cm', d: 1 },
+                                { key: 'shoulder' as const, label: '肩宽', unit: 'cm', d: 1 },
                                 { key: 'arm' as const, label: '手臂围', unit: 'cm', d: 1 },
                                 { key: 'thigh' as const, label: '大腿围', unit: 'cm', d: 1 },
-                              ].map((mf) => {
+                                { key: 'calf' as const, label: '小腿围', unit: 'cm', d: 1 },
+                              ].map((mf, mIdx, mArr) => {
+                                // 7 项在 2 列网格里是奇数，最后一项占满整行，避免右下留半格空白
+                                const wide = mIdx === mArr.length - 1 && mArr.length % 2 === 1 ? ' col-span-2' : '';
                                 const vals = rows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined);
                                 if (vals.length === 0) {
                                   return (
-                                    <div key={mf.key} className="p-3.5">
+                                    <div key={mf.key} className={`p-3.5${wide}`}>
                                       <div className="text-xs text-slate-500">{mf.label}</div>
                                       <div className="mt-1 text-[11px] text-slate-400">暂无数据</div>
                                     </div>
@@ -10402,7 +11190,7 @@ export default function App() {
                                 const last = Number(vals[vals.length - 1][mf.key]);
                                 const diff = last - first;
                                 return (
-                                  <div key={mf.key} className="p-3.5 tabular-nums">
+                                  <div key={mf.key} className={`p-3.5 tabular-nums${wide}`}>
                                     <div className="mb-1 text-xs text-slate-500">{mf.label}</div>
                                     <div className="flex items-baseline gap-1.5">
                                       <span className="text-xl font-bold text-slate-900">{bFmt(last, mf.d)}</span>
@@ -10417,7 +11205,7 @@ export default function App() {
                                   </div>
                                 );
                               })}
-                            <CircFold open={bodyCircOpen} onToggle={() => setBodyCircOpen((v) => !v)} label="围度（腰围 / 胸围 / 手臂围 / 大腿围）" />
+                            <CircFold open={bodyCircOpen} onToggle={() => setBodyCircOpen((v) => !v)} label="围度（腰围 · 臀围 · 胸围 · 肩宽 · 手臂围 · 大腿围 · 小腿围）" />
                             </div>
                           </div>
 
@@ -11025,7 +11813,11 @@ export default function App() {
                             {chartData.filter((d) => d.weight !== null).length < 2 ? (
                               <div className="mt-3 rounded-xl bg-slate-50 px-3 py-8 text-center text-[11px] text-slate-400">至少 2 条带体重的记录才会画出趋势</div>
                             ) : (
-                              <div className="mt-2 h-56 w-full">
+                              <ChartPanZoom
+                                className="mt-2 h-56 w-full"
+                                xFull={lineData.length ? [lineData[0].ts, lineData[lineData.length - 1].ts] : undefined}
+                              >
+                                {(xd) => (
                                 <ResponsiveContainer width="100%" height="100%">
                                   <ComposedChart data={lineData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
                                     <defs>
@@ -11038,7 +11830,8 @@ export default function App() {
                                     <XAxis
                                       dataKey="ts"
                                       type="number"
-                                      domain={['dataMin', 'dataMax']}
+                                      domain={(xd ?? ['dataMin', 'dataMax']) as any}
+                                      allowDataOverflow
                                       tickFormatter={tsTick}
                                       tick={{ fontSize: 10, fill: '#64748b' }}
                                       tickLine={false}
@@ -11098,7 +11891,8 @@ export default function App() {
                                     )}
                                   </ComposedChart>
                                 </ResponsiveContainer>
-                              </div>
+                                )}
+                              </ChartPanZoom>
                             )}
                           </div>
 
@@ -11113,14 +11907,19 @@ export default function App() {
                                 <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">体脂率 (%) 与 去脂体重 (kg)</h3>
                                 <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                               </div>
-                              <div className="mt-1.5 h-44 w-full sm:h-56">
+                              <ChartPanZoom
+                                className="mt-1.5 h-44 w-full sm:h-56"
+                                xFull={lineData.length ? [lineData[0].ts, lineData[lineData.length - 1].ts] : undefined}
+                              >
+                                {(xd) => (
                                 <ResponsiveContainer width="100%" height="100%">
                                   <ComposedChart data={lineData} margin={{ top: 8, right: 2, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
                                       type="number"
-                                      domain={['dataMin', 'dataMax']}
+                                      domain={(xd ?? ['dataMin', 'dataMax']) as any}
+                                      allowDataOverflow
                                       tickFormatter={tsTick}
                                       tick={{ fontSize: 9, fill: '#64748b' }}
                                       tickLine={false}
@@ -11145,7 +11944,8 @@ export default function App() {
                                     {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.4} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
                                   </ComposedChart>
                                 </ResponsiveContainer>
-                              </div>
+                                )}
+                              </ChartPanZoom>
                             </div>
 
                             <div
@@ -11157,14 +11957,19 @@ export default function App() {
                                 <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">围度变化 (cm)</h3>
                                 <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                               </div>
-                              <div className="mt-1.5 h-44 w-full sm:h-56">
+                              <ChartPanZoom
+                                className="mt-1.5 h-44 w-full sm:h-56"
+                                xFull={lineData.length ? [lineData[0].ts, lineData[lineData.length - 1].ts] : undefined}
+                              >
+                                {(xd) => (
                                 <ResponsiveContainer width="100%" height="100%">
                                   <ComposedChart data={lineData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
                                       type="number"
-                                      domain={['dataMin', 'dataMax']}
+                                      domain={(xd ?? ['dataMin', 'dataMax']) as any}
+                                      allowDataOverflow
                                       tickFormatter={tsTick}
                                       tick={{ fontSize: 9, fill: '#64748b' }}
                                       tickLine={false}
@@ -11185,7 +11990,8 @@ export default function App() {
                                     {CIRC_SERIES.map((s) => circShow[s.key as keyof typeof circShow] && <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2)}</React.Fragment>)}
                                   </ComposedChart>
                                 </ResponsiveContainer>
-                              </div>
+                                )}
+                              </ChartPanZoom>
                             </div>
                           </div>
 
@@ -11591,14 +12397,19 @@ export default function App() {
                                 ))}
                               </div>
                             </div>
-                            <div className="mt-2 h-52 w-full">
+                            <ChartPanZoom
+                              className="mt-2 h-52 w-full"
+                              xFull={chartData.length ? [chartData[0].ts, chartData[chartData.length - 1].ts] : undefined}
+                            >
+                              {(xd) => (
                               <ResponsiveContainer width="100%" height="100%">
                                 <ComposedChart data={chartData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
                                   <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                   <XAxis
                                     dataKey="ts"
                                     type="number"
-                                    domain={['dataMin', 'dataMax']}
+                                    domain={(xd ?? ['dataMin', 'dataMax']) as any}
+                                    allowDataOverflow
                                     tickFormatter={tsTick}
                                     tick={{ fontSize: 10, fill: '#64748b' }}
                                     tickLine={false}
@@ -11652,7 +12463,64 @@ export default function App() {
                                   )}
                                 </ComposedChart>
                               </ResponsiveContainer>
+                              )}
+                            </ChartPanZoom>
+                          </div>
+
+                          {/* 身体照片墙：最近一次记录的三角度缩略图（默认高斯模糊，右上角眼睛切换），点缩略图或按钮进照片浏览 */}
+                          <div className="rounded-2xl  bg-white p-4" data-body-photo-wall-card="1">
+                            <div className="mb-2.5 flex items-center justify-between gap-2">
+                              <h3 className="flex items-baseline gap-1.5 text-sm font-semibold text-slate-900">
+                                <span>身体照片</span>
+                                {bodyPhotoLatestDate && (
+                                  <span className="text-[11px] font-normal text-slate-500 tabular-nums">{bodyPhotoMonthDay(bodyPhotoLatestDate)}</span>
+                                )}
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={() => setBodyPhotoWallBlur((v) => !v)}
+                                aria-label={bodyPhotoWallBlur ? '显示照片' : '隐藏照片'}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 active:scale-95 transition-transform cursor-pointer"
+                              >
+                                {bodyPhotoWallBlur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                              </button>
                             </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {[0, 1, 2].map((i) => {
+                                const src = (bodyPhotoLatestDate && bodyPhotos[bodyPhotoLatestDate]?.[i]) || '';
+                                return (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    onClick={() => setBodyPhotoWallOpen(true)}
+                                    className="flex flex-col items-center gap-1 cursor-pointer"
+                                  >
+                                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#F2F3F5]">
+                                      {src ? (
+                                        <img
+                                          src={src}
+                                          alt={bodyPhotoAngleName(i)}
+                                          className="h-full w-full object-cover transition-[filter] duration-200"
+                                          style={bodyPhotoWallBlur ? { filter: BODY_PHOTO_WALL_BLUR, transform: 'scale(1.18)' } : undefined}
+                                        />
+                                      ) : (
+                                        <div className="flex h-full w-full items-center justify-center">
+                                          <Camera className="h-5 w-5 text-slate-300" />
+                                        </div>
+                                      )}
+                                    </div>
+                                    <span className="text-[10px] text-slate-500">{bodyPhotoAngleName(i)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setBodyPhotoWallOpen(true)}
+                              className="mt-3 h-11 w-full rounded-xl bg-[#2563EB] text-sm font-semibold text-white active:scale-[0.99] transition-transform cursor-pointer"
+                            >
+                              浏览全部身体照片
+                            </button>
                           </div>
 
                           {/* 每周统计汇总：卡内上下滑动看全部周（表头吸顶）；点卡不再跳记录页（记录页从「当前体重」进） */}
@@ -11661,7 +12529,10 @@ export default function App() {
                               <h3 className="text-sm font-semibold text-slate-900">每周统计汇总</h3>
                               <span className="text-[10px] text-slate-500">共 {bodyData.weekly.length} 周</span>
                             </div>
-                            <div className="max-h-[176px] overflow-y-auto overflow-x-auto overscroll-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                            <ChartPanZoom
+                              fill={false}
+                              boxClassName="max-h-[176px] overflow-y-auto overflow-x-auto overscroll-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                            >
                               <table className="w-full border-collapse text-left text-[11px] tabular-nums">
                                 <thead>
                                   <tr className=" bg-slate-50 font-semibold text-slate-600">
@@ -11707,7 +12578,7 @@ export default function App() {
                                   })}
                                 </tbody>
                               </table>
-                            </div>
+                            </ChartPanZoom>
                           </div>
 
                           {/* 三块明细 */}
@@ -12179,13 +13050,15 @@ export default function App() {
                           { key: 'weekday', label: '星期' },
                           { key: 'weekNo', label: '周序' },
                           { key: 'waist', label: '腰围' },
+                          { key: 'hip', label: '臀围' },
+                          { key: 'shoulder', label: '肩宽' },
+                          { key: 'calf', label: '小腿围' },
                           { key: 'skinfold', label: '皮褶' },
                           { key: 'bf', label: '体脂率' },
                           { key: 'thigh', label: '大腿' },
                           { key: 'lean', label: '去脂体重' },
                           { key: 'intake', label: '摄入' },
-                          { key: 'deficit', label: '缺口/盈余' },
-                          { key: 'del', label: '行内删除' },
+                          {key: 'deficit', label: '缺口/盈余' },
                         ] as const).map((c) => (
                           <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
                             <input
@@ -12205,12 +13078,16 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 不再限制行数：整表随页面滚动，只保留横向滚动（列多时）与日期列黏左 */}
-                  <div className="overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                    <table className="w-full border-collapse text-left text-xs tabular-nums">
+                  {/* 表头（日期行）钉住不随行滚动；日期列黏左；表格内部纵向滚动 */}
+                  <div ref={bodyRecTableRef} className="max-h-[calc(100vh-14rem)] overflow-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                    <table className="rm-sticky-table w-full border-collapse text-left text-xs tabular-nums">
                       <thead>
                         <tr className="font-semibold text-slate-600">
-                          <th className="sticky left-0 z-20 w-[86px] min-w-[86px] whitespace-nowrap bg-slate-50 px-1.5 py-2.5 shadow-[inset_-1px_0_0_0_#E2E8F0]">日期</th>
+                          <th className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-slate-50 px-1.5 py-2.5 shadow-[inset_-1px_0_0_0_#E2E8F0]">
+                            日期
+                            <br />
+                            <span className="font-normal tabular-nums text-slate-400">{bodyRecHeadYear}</span>
+                          </th>
                           {bodyRecCols.weekday && <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5">星期</th>}
                           {bodyRecCols.weekNo && <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-center">周序</th>}
                           <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
@@ -12226,6 +13103,27 @@ export default function App() {
                           {bodyRecCols.waist && (
                             <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
                               腰围
+                              <br />
+                              <span className="font-normal text-slate-400">(cm)</span>
+                            </th>
+                          )}
+                          {bodyRecCols.hip && (
+                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
+                              臀围
+                              <br />
+                              <span className="font-normal text-slate-400">(cm)</span>
+                            </th>
+                          )}
+                          {bodyRecCols.shoulder && (
+                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
+                              肩宽
+                              <br />
+                              <span className="font-normal text-slate-400">(cm)</span>
+                            </th>
+                          )}
+                          {bodyRecCols.calf && (
+                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
+                              小腿围
                               <br />
                               <span className="font-normal text-slate-400">(cm)</span>
                             </th>
@@ -12272,7 +13170,6 @@ export default function App() {
                               <span className="font-normal text-slate-400">(kcal)</span>
                             </th>
                           )}
-                          {bodyRecCols.del && <th className=" w-8 bg-slate-50 px-1 py-2.5" />}
                         </tr>
                       </thead>
                       <tbody className="">
@@ -12285,13 +13182,15 @@ export default function App() {
                                   bodyRecCols.weekday,
                                   bodyRecCols.weekNo,
                                   bodyRecCols.waist,
+                                  bodyRecCols.hip,
+                                  bodyRecCols.shoulder,
+                                  bodyRecCols.calf,
                                   bodyRecCols.skinfold,
                                   bodyRecCols.bf,
                                   bodyRecCols.thigh,
                                   bodyRecCols.lean,
                                   bodyRecCols.intake,
                                   bodyRecCols.deficit,
-                                  bodyRecCols.del,
                                 ].filter(Boolean).length
                               }
                               className="py-10 text-center text-slate-400"
@@ -12303,6 +13202,7 @@ export default function App() {
                         {bodyRecView.map((r) => (
                           <tr
                             key={r.date}
+                            data-date={r.date}
                             onClick={() => {
                               const src = bodyRecords.find((x) => x.date === r.date);
                               setBodyRecDraft(src ? bodyDraftFromRecord(src) : newBodyDraft(r.date));
@@ -12310,12 +13210,12 @@ export default function App() {
                             className={`group cursor-pointer transition-colors ${r.isSunday ? 'bg-blue-50 hover:bg-blue-100/70' : 'hover:bg-slate-50'}`}
                           >
                             <td
-                              className={`sticky left-0 z-10 w-[86px] min-w-[86px] whitespace-nowrap px-1.5 py-2 font-medium text-slate-900 shadow-[inset_-1px_0_0_0_#E2E8F0] ${
+                              className={`sticky left-0 z-10 w-[72px] min-w-[72px] whitespace-nowrap px-1.5 py-2 font-medium text-slate-900 shadow-[inset_-1px_0_0_0_#E2E8F0] ${
                                 r.isSunday ? 'bg-blue-50 group-hover:bg-blue-100/70' : 'bg-white group-hover:bg-slate-50'
                               }`}
                             >
                               <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-[11px]">{r.date}</span>
+                                <span className="text-[11px]">{r.date.slice(5)}</span>
                                 {r.phaseMarker === 'cut_start' && (
                                   <span className="rounded  bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-blue-700">减脂开始</span>
                                 )}
@@ -12324,6 +13224,15 @@ export default function App() {
                                 )}
                                 {r.phaseMarker === 'cheat' && (
                                   <span className="rounded  bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-rose-700">放纵餐</span>
+                                )}
+                                {(bodyPhotos[r.date]?.length ?? 0) > 0 && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 rounded  bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-violet-700"
+                                    title={`${bodyPhotos[r.date].length} 张照片`}
+                                  >
+                                    <Camera className="h-2.5 w-2.5" />
+                                    {bodyPhotos[r.date].length}
+                                  </span>
                                 )}
                               </div>
                               {r.note && (
@@ -12345,6 +13254,21 @@ export default function App() {
                               {bFmtSigned(r.deltaPrevKg, 2)}
                             </td>
                             {bodyRecCols.waist && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.waist !== null ? bFmt(r.waist, 1) : '—'}</td>}
+                            {bodyRecCols.hip && (
+                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
+                                {r.hip !== null && r.hip !== undefined ? bFmt(r.hip, 1) : '—'}
+                              </td>
+                            )}
+                            {bodyRecCols.shoulder && (
+                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
+                                {r.shoulder !== null && r.shoulder !== undefined ? bFmt(r.shoulder, 1) : '—'}
+                              </td>
+                            )}
+                            {bodyRecCols.calf && (
+                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
+                                {r.calf !== null && r.calf !== undefined ? bFmt(r.calf, 1) : '—'}
+                              </td>
+                            )}
                             {bodyRecCols.skinfold && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.skinfold !== null ? bFmt(r.skinfold, 0) : '—'}</td>}
                             {bodyRecCols.bf && (
                               <td className="whitespace-nowrap px-2 py-2 text-right font-medium text-indigo-700">
@@ -12371,21 +13295,6 @@ export default function App() {
                                 {r.deficit !== null ? bFmtSigned(r.deficit, 0) : '—'}
                               </td>
                             )}
-                            {bodyRecCols.del && (
-                              <td className="px-1 py-2 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    removeBodyRecord(r.date);
-                                  }}
-                                  className="rounded p-1 text-slate-300 transition hover:bg-slate-100 hover:text-rose-500"
-                                  aria-label={`删除 ${r.date}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </td>
-                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -12397,227 +13306,719 @@ export default function App() {
             </div>
           )}
 
-          {/* ---------------- 身体记录录入整页 ---------------- */}
-          {bodyRecDraft && (
-            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1.5  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
-                <button
-                  type="button"
-                  onClick={() => setBodyRecDraft(null)}
-                  className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
-                  aria-label="返回"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-[#0F172A]">身体数据录入</div>
-                  <p className="mt-0.5 text-[10px] text-[#64748B]">三点皮褶填全自动求和；自定义体脂会覆盖查表值</p>
+          {/* ---------------- 身体记录录入整页（版式参考「记录身体数据」） ---------------- */}
+          {bodyRecDraft && (() => {
+            const d = bodyRecDraft;
+            const photos = bodyPhotos[d.date] || [];
+            const hasRecord = bodyRecords.some((x) => x.date === d.date);
+            const three = [d.sfChest, d.sfAbdomen, d.sfThigh];
+            const threeFull = three.every((v) => String(v).trim() !== '');
+            const sfSum = threeFull ? Number(d.sfChest) + Number(d.sfAbdomen) + Number(d.sfThigh) : null;
+            const sfLook = bodyLookupSkinfold(sfSum);
+            const inputCls = 'w-[104px] rounded-lg bg-[#F2F3F5] px-3 py-2 text-right text-[13px] font-semibold tabular-nums text-[#0F172A] outline-none placeholder:font-normal placeholder:text-[#94A3B8]';
+            const secTitle = (t: string) => (
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-[3px] rounded-full bg-[#2563EB]" />
+                <span className="text-[13px] font-bold text-[#0F172A]">{t}</span>
+              </div>
+            );
+            const numRow = (label: string, unit: string, value: string, onValue: (v: string) => void, prev: string) => (
+              <div className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-[#0F172A]">{label}</div>
+                  <div className="mt-0.5 truncate text-[11px] tabular-nums text-[#64748B]">{prev}</div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <input
+                    type="number"
+                    step="0.1"
+                    inputMode="decimal"
+                    placeholder="输入"
+                    value={value}
+                    onChange={(e) => onValue(e.target.value)}
+                    className={inputCls}
+                  />
+                  <span className="w-5 text-[12px] font-medium text-[#64748B]">{unit}</span>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-6 pt-3">
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="mb-0.5 block text-[11px] font-medium text-slate-700">日期</span>
-                    <input
-                      type="date"
-                      value={bodyRecDraft.date}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, date: e.target.value })}
-                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-0.5 block text-[11px] font-medium text-slate-700">体重 (kg) *</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={bodyRecDraft.weight}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, weight: e.target.value })}
-                      placeholder="58.6"
-                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
-                    />
-                  </label>
-                  <div className="col-span-2 -mt-0.5 flex items-center gap-1">
-                    {[-0.1, -0.05, 0.05, 0.1].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => {
-                          const cur = Number(bodyRecDraft.weight);
-                          const base = isNaN(cur) || bodyRecDraft.weight === '' ? 0 : cur;
-                          setBodyRecDraft({ ...bodyRecDraft, weight: String(Math.round((base + d) * 100) / 100) });
-                        }}
-                        className="flex-1 rounded bg-slate-100 py-0.5 text-[10px] font-medium tabular-nums text-slate-700 transition hover:bg-slate-200"
-                      >
-                        {d > 0 ? `+${d}` : d}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="block">
-                    <span className="mb-0.5 block text-[11px] font-medium text-slate-700">热量摄入 (kcal)</span>
-                    <input
-                      type="number"
-                      step="1"
-                      value={bodyRecDraft.intake}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, intake: e.target.value })}
-                      placeholder="1350"
-                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-0.5 block text-[11px] font-medium text-slate-700">运动消耗 (kcal)</span>
-                    <input
-                      type="number"
-                      step="1"
-                      value={bodyRecDraft.exercise}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, exercise: e.target.value })}
-                      placeholder={bodyParams.includeDefaultExercise ? `默认 ${bodyParams.exerciseKcal}` : '默认 0'}
-                      className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
-                    />
-                  </label>
+            );
+            const thumb = (src: string, i: number) => (
+              <div key={`${d.date}-${i}`} className="relative aspect-square overflow-hidden rounded-xl bg-[#F2F3F5]">
+                <img
+                  src={src}
+                  alt={`${d.date} 第 ${i + 1} 张`}
+                  onClick={() => setBodyPhotoView({ date: d.date, idx: i })}
+                  className="h-full w-full cursor-pointer object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void removeBodyPhoto(d.date, i);
+                  }}
+                  className="absolute right-1.5 top-1.5 rounded-full bg-black/55 p-1 text-white active:scale-90"
+                  aria-label="删除这张照片"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+            return (
+              <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F2F3F5]">
+                <div className="relative flex shrink-0 items-center justify-center bg-white px-3 pb-2.5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setBodyRecDraft(null)}
+                    className="absolute left-1 inline-flex cursor-pointer items-center rounded-lg p-1.5 text-[#0F172A] transition-transform active:scale-95"
+                    aria-label="返回"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="text-[15px] font-bold text-[#0F172A]">记录身体数据</div>
                 </div>
 
-                <div className="mt-2 space-y-1 rounded-lg  bg-slate-50 p-2">
-                  <div className="text-[11px] font-medium text-slate-700">三点皮褶（mm，自动求和）</div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    <input
-                      type="number"
-                      step="0.5"
-                      placeholder="胸"
-                      value={bodyRecDraft.sfChest}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfChest: e.target.value })}
-                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      step="0.5"
-                      placeholder="腹"
-                      value={bodyRecDraft.sfAbdomen}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfAbdomen: e.target.value })}
-                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      step="0.5"
-                      placeholder="腿"
-                      value={bodyRecDraft.sfThigh}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, sfThigh: e.target.value })}
-                      className="rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-xs tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      step="1"
-                      placeholder="总和"
-                      value={bodyRecDraft.skinfold}
-                      onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, skinfold: e.target.value })}
-                      className="rounded-md  bg-indigo-50 px-1.5 py-1 text-xs font-semibold tabular-nums text-indigo-800"
-                    />
-                  </div>
-                  {(() => {
-                    const three = [bodyRecDraft.sfChest, bodyRecDraft.sfAbdomen, bodyRecDraft.sfThigh];
-                    const full = three.every((v) => String(v).trim() !== '');
-                    const sum = full ? Number(bodyRecDraft.sfChest) + Number(bodyRecDraft.sfAbdomen) + Number(bodyRecDraft.sfThigh) : null;
-                    const look = bodyLookupSkinfold(sum);
-                    return (
-                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 tabular-nums">
-                        <span>
-                          三项合计 <b className="text-slate-800">{sum !== null ? sum : '—'}</b> mm
-                        </span>
-                        <span>
-                          换算体脂 <b className="text-indigo-700">{look ? `${look.bf.toFixed(1)}%` : '—'}</b>
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-1.5 py-0.5">{look ? look.source : '超出 20–80 范围'}</span>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                <div className="mt-2 grid grid-cols-3 gap-1.5">
-                  {([
-                    { key: 'customBf', label: '自定义体脂%', ph: '覆盖皮褶' },
-                    { key: 'waist', label: '腰围 cm', ph: '选填' },
-                    { key: 'chest', label: '胸围 cm', ph: '选填' },
-                    { key: 'arm', label: '手臂 cm', ph: '选填' },
-                    { key: 'thigh', label: '大腿 cm', ph: '选填' },
-                    { key: 'skinfold', label: '皮褶总和 mm', ph: '手填' },
-                  ] as const).map((f) => (
-                    <label key={f.key} className="block">
-                      <span className="mb-0.5 block text-[10px] text-slate-600">{f.label}</span>
+                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
+                  {/* 记录日期 */}
+                  <div className="rounded-xl bg-white px-4 py-3.5">
+                    <div className="text-[11px] font-medium text-[#64748B]">记录日期</div>
+                    <label className="relative mt-2 flex items-center justify-between rounded-lg bg-[#F2F3F5] px-3 py-2.5">
+                      <span className="text-[13px] font-semibold tabular-nums text-[#0F172A]">{d.date.replace(/-/g, '/')}</span>
+                      <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
                       <input
-                        type="number"
-                        step="0.1"
-                        placeholder={f.ph}
-                        value={(bodyRecDraft as unknown as Record<string, string>)[f.key]}
-                        onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, [f.key]: e.target.value } as BodyDraft)}
-                        className="w-full rounded-lg  px-2 py-1.5 text-xs tabular-nums"
+                        type="date"
+                        value={d.date}
+                        onChange={(e) => setBodyRecDraft({ ...d, date: e.target.value })}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        aria-label="记录日期"
                       />
                     </label>
-                  ))}
-                </div>
+                  </div>
 
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] text-slate-600">阶段标记</span>
-                  {([
-                    { v: '' as const, label: '无' },
-                    { v: 'cut_start' as const, label: '减脂开始' },
-                    { v: 'bulk_start' as const, label: '增肌开始' },
-                    { v: 'cheat' as const, label: '放纵餐' },
-                  ]).map((o) => (
+                  {/* 照片：三个角度 */}
+                  <div className="rounded-xl bg-white px-4 py-3.5">
+                    {secTitle('照片')}
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      {[0, 1, 2].map((i) => {
+                        const src = photos[i];
+                        if (src) return thumb(src, i);
+                        return (
+                          <button
+                            key={`slot-${i}`}
+                            type="button"
+                            onClick={() => bodyPhotoInputRef.current?.click()}
+                            className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl bg-[#F2F3F5] text-[#94A3B8] active:bg-[#E7ECF3]"
+                          >
+                            <Plus className="h-5 w-5" />
+                            <span className="text-[11px] font-medium">{['角度一', '角度二', '角度三'][i]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {photos.length > 3 && (
+                      <div className="mt-2 grid grid-cols-3 gap-2">{photos.slice(3).map((src, k) => thumb(src, k + 3))}</div>
+                    )}
+                    <input
+                      ref={bodyPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        // 先把 FileList 拷成数组：清空 value 会让 FileList 变空
+                        const files = e.target.files ? Array.from(e.target.files) : [];
+                        e.target.value = '';
+                        if (files.length) void addBodyPhotos(d.date, files);
+                      }}
+                    />
+                  </div>
+
+                  {/* 体重 + 展开更多 */}
+                  <div className="rounded-xl bg-white px-4 py-3.5">
+                    {secTitle('体重与体脂率')}
+                    <div className="mt-1 divide-y divide-[#EEF1F5]">
+                      {numRow('体重', 'kg', d.weight, (v) => setBodyRecDraft({ ...d, weight: v }), bodyFieldPrev('weight', ' kg'))}
+                      {bodyMoreOpen &&
+                        numRow('体脂率', '%', d.customBf, (v) => setBodyRecDraft({ ...d, customBf: v }), bodyFieldPrev('customBf', ' %'))}
+                    </div>
+                    {bodyMoreOpen && (
+                      <div className="mt-1 border-t border-[#EEF1F5] pt-3">
+                        {secTitle('三点皮褶')}
+                        <div className="mt-3 grid grid-cols-4 gap-2">
+                          {([['胸', 'sfChest'], ['腹', 'sfAbdomen'], ['腿', 'sfThigh']] as const).map(([label, key]) => (
+                            <label key={key} className="block">
+                              <span className="block text-[11px] font-medium text-[#64748B]">{label}</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                inputMode="decimal"
+                                placeholder="mm"
+                                value={d[key]}
+                                onChange={(e) => setBodyRecDraft({ ...d, [key]: e.target.value } as BodyDraft)}
+                                className="mt-1 w-full rounded-lg bg-[#F2F3F5] px-2 py-2 text-center text-[13px] font-semibold tabular-nums text-[#0F172A] outline-none placeholder:font-normal placeholder:text-[#94A3B8]"
+                              />
+                            </label>
+                          ))}
+                          <div>
+                            <span className="block text-[11px] font-medium text-[#64748B]">合计</span>
+                            <div className="mt-1 flex h-[38px] items-center justify-center rounded-lg bg-[#EFF6FF] text-[13px] font-bold tabular-nums text-[#1D4ED8]">
+                              {sfSum !== null ? sfSum : '—'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="mt-2 text-[11px] tabular-nums text-[#64748B]">
+                          换算体脂 <b className="text-[#0F172A]">{sfLook ? `${sfLook.bf.toFixed(1)}%` : '—'}</b>
+                          {sfLook ? ` · ${sfLook.source}` : ''}
+                        </div>
+                      </div>
+                    )}
                     <button
-                      key={o.label}
                       type="button"
-                      onClick={() => setBodyRecDraft({ ...bodyRecDraft, phaseMarker: o.v })}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                        bodyRecDraft.phaseMarker === o.v
-                          ? o.v === 'cut_start'
-                            ? 'bg-blue-600 text-white'
-                            : o.v === 'bulk_start'
-                              ? 'bg-amber-500 text-white'
-                              : o.v === 'cheat'
-                                ? 'bg-rose-500 text-white'
-                                : 'bg-slate-800 text-white'
-                          : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
-                      }`}
+                      onClick={() => setBodyMoreOpen((v) => !v)}
+                      className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1 border-t border-[#EEF1F5] pt-2.5 text-[12px] font-semibold text-[#64748B]"
                     >
-                      {o.label}
+                      {bodyMoreOpen ? '收起身体数据' : '记录更多身体数据'}
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${bodyMoreOpen ? 'rotate-180' : ''}`} />
                     </button>
-                  ))}
+                  </div>
+
+                  {bodyMoreOpen && (
+                    <>
+                      <div className="rounded-xl bg-white px-4 py-3.5">
+                        {secTitle('身体围度')}
+                        <div className="mt-1 divide-y divide-[#EEF1F5]">
+                          {numRow('腰围', 'cm', d.waist, (v) => setBodyRecDraft({ ...d, waist: v }), bodyFieldPrev('waist', ' cm'))}
+                          {numRow('臀围', 'cm', d.hip, (v) => setBodyRecDraft({ ...d, hip: v }), bodyFieldPrev('hip', ' cm'))}
+                          {numRow('胸围', 'cm', d.chest, (v) => setBodyRecDraft({ ...d, chest: v }), bodyFieldPrev('chest', ' cm'))}
+                          {numRow('肩宽', 'cm', d.shoulder, (v) => setBodyRecDraft({ ...d, shoulder: v }), bodyFieldPrev('shoulder', ' cm'))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-white px-4 py-3.5">
+                        {secTitle('四肢围度')}
+                        <div className="mt-1 divide-y divide-[#EEF1F5]">
+                          {numRow('手臂围', 'cm', d.arm, (v) => setBodyRecDraft({ ...d, arm: v }), bodyFieldPrev('arm', ' cm'))}
+                          {numRow('大腿围', 'cm', d.thigh, (v) => setBodyRecDraft({ ...d, thigh: v }), bodyFieldPrev('thigh', ' cm'))}
+                          {numRow('小腿围', 'cm', d.calf, (v) => setBodyRecDraft({ ...d, calf: v }), bodyFieldPrev('calf', ' cm'))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-white px-4 py-3.5">
+                        {secTitle('热量与消耗')}
+                        <div className="mt-1 divide-y divide-[#EEF1F5]">
+                          {numRow('热量摄入', 'kcal', d.intake, (v) => setBodyRecDraft({ ...d, intake: v }), bodyFieldPrev('intake', ' kcal'))}
+                          {numRow('运动消耗', 'kcal', d.exercise, (v) => setBodyRecDraft({ ...d, exercise: v }), bodyFieldPrev('exercise', ' kcal'))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-white px-4 py-3.5">
+                        {secTitle('阶段标记')}
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          {([
+                            { v: '' as const, label: '无' },
+                            { v: 'cut_start' as const, label: '减脂开始' },
+                            { v: 'bulk_start' as const, label: '增肌开始' },
+                            { v: 'cheat' as const, label: '放纵餐' },
+                          ]).map((o) => (
+                            <button
+                              key={o.label}
+                              type="button"
+                              onClick={() => setBodyRecDraft({ ...d, phaseMarker: o.v })}
+                              className={`rounded-lg px-3 py-1.5 text-[12px] font-semibold transition ${
+                                d.phaseMarker === o.v
+                                  ? o.v === 'cut_start'
+                                    ? 'bg-blue-600 text-white'
+                                    : o.v === 'bulk_start'
+                                      ? 'bg-amber-500 text-white'
+                                      : o.v === 'cheat'
+                                        ? 'bg-rose-500 text-white'
+                                        : 'bg-slate-800 text-white'
+                                  : 'bg-[#F2F3F5] text-[#64748B]'
+                              }`}
+                            >
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-white px-4 py-3.5">
+                        {secTitle('备注')}
+                        <input
+                          type="text"
+                          value={d.note}
+                          onChange={(e) => setBodyRecDraft({ ...d, note: e.target.value })}
+                          placeholder="聚餐 / 有氧 40 分钟"
+                          className="mt-3 w-full rounded-lg bg-[#F2F3F5] px-3 py-2.5 text-[13px] text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                <label className="mt-2 block">
-                  <span className="mb-0.5 block text-[10px] text-slate-600">备注</span>
-                  <input
-                    type="text"
-                    value={bodyRecDraft.note}
-                    onChange={(e) => setBodyRecDraft({ ...bodyRecDraft, note: e.target.value })}
-                    placeholder="选填，例如 聚餐 / 有氧 40 分钟"
-                    className="w-full rounded-lg  px-2 py-1.5 text-xs"
-                  />
-                </label>
-
-                <div className="sticky bottom-0 -mx-4 mt-4 flex items-center gap-2 bg-white px-4 py-3 shadow-[0_-8px_16px_-14px_rgba(15,23,42,0.4)]">
-                  <button type="button" onClick={saveBodyRecord} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
+                <div className="shrink-0 border-t border-[#EEF1F5] bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3">
+                  <button
+                    type="button"
+                    onClick={saveBodyRecord}
+                    className="w-full rounded-xl bg-[#2563EB] py-3 text-[14px] font-semibold text-white transition active:scale-[0.99]"
+                  >
                     保存
                   </button>
-                  {bodyRecords.some((x) => x.date === bodyRecDraft.date) && (
+                  {hasRecord && (
                     <button
                       type="button"
                       onClick={() => {
-                        removeBodyRecord(bodyRecDraft.date);
+                        removeBodyRecord(d.date);
                         setBodyRecDraft(null);
                       }}
-                      className="rounded-lg bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"
+                      className="mt-1.5 w-full cursor-pointer rounded-xl py-2 text-[12px] font-semibold text-[#E11D48]"
                     >
-                      删除这条
+                      删除这条记录
                     </button>
                   )}
-                  <button type="button" onClick={() => setBodyRecDraft(null)} className="rounded-lg bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-200">
-                    取消
-                  </button>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
+          {/* ---------------- 身体照片浏览（按年月分组） ---------------- */}
+          {bodyPhotoWallOpen && (() => {
+            const groups: { ym: string; dates: string[] }[] = [];
+            for (let i = bodyPhotoDates.length - 1; i >= 0; i--) {
+              const d = bodyPhotoDates[i];
+              const ym = d.slice(0, 7);
+              const last = groups[groups.length - 1];
+              if (last && last.ym === ym) last.dates.push(d);
+              else groups.push({ ym, dates: [d] });
+            }
+            return (
+              <div className="fixed inset-0 z-[70] flex flex-col bg-[#F2F3F5]" data-body-photo-wall="1">
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setBodyPhotoWallOpen(false)}
+                    aria-label="返回"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="text-sm font-semibold text-slate-900">身体照片</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!bodyPhotoDates.length) return;
+                      setBodyPhotoCmpA(bodyPhotoDates[bodyPhotoDates.length - 1] || '');
+                      setBodyPhotoCmpB(bodyPhotoDates.length > 1 ? bodyPhotoDates[bodyPhotoDates.length - 2] : '');
+                      setBodyPhotoCmpAngle(0);
+                      setBodyPhotoCmpOpen(true);
+                    }}
+                    className="inline-flex h-9 items-center rounded-full px-2 text-xs font-semibold text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
+                  >
+                    对比
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2">
+                  {!groups.length && <div className="pt-20 text-center text-xs text-slate-400">还没有照片</div>}
+                  {groups.map((g) => (
+                    <div key={g.ym} className="mb-3">
+                      <div className="mb-1.5 px-1 text-sm font-bold text-slate-900 tabular-nums">{bodyPhotoYmLabel(g.ym)}</div>
+                      <div className="space-y-2">
+                        {g.dates.map((d) => {
+                          const list = bodyPhotos[d] || [];
+                          const w = bodyPhotoWeights[d];
+                          return (
+                            <div key={d} className="rounded-2xl bg-white p-3">
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-800 tabular-nums">{bodyPhotoMonthDay(d)}</span>
+                                {typeof w === 'number' && <span className="text-[11px] text-slate-500 tabular-nums">{bFmt(w, 1)} kg</span>}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {list.map((src, i) => (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    onClick={() => setBodyPhotoView({ date: d, idx: i })}
+                                    className="flex w-[108px] flex-col items-center gap-1 cursor-pointer"
+                                  >
+                                    <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#F2F3F5]">
+                                      <img src={src} alt={`${bodyPhotoMonthDay(d)} ${bodyPhotoAngleName(i)}`} className="h-full w-full object-cover" />
+                                    </div>
+                                    <span className="text-[10px] text-slate-500">{bodyPhotoAngleName(i)}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ---------------- 身体照片对比 ---------------- */}
+          {bodyPhotoCmpOpen && (() => {
+            const srcA = (bodyPhotoCmpA && bodyPhotos[bodyPhotoCmpA]?.[bodyPhotoCmpAngle]) || '';
+            const srcB = (bodyPhotoCmpB && bodyPhotos[bodyPhotoCmpB]?.[bodyPhotoCmpAngle]) || '';
+            const pick = (which: 'A' | 'B', date: string) => {
+              if (which === 'A') setBodyPhotoCmpA(date);
+              else setBodyPhotoCmpB(date);
+            };
+            return (
+              <div className="fixed inset-0 z-[74] flex flex-col bg-[#F2F3F5]" data-body-photo-cmp="1">
+                <div className="flex shrink-0 items-center justify-between gap-2 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setBodyPhotoCmpOpen(false)}
+                    aria-label="返回照片浏览"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="text-sm font-semibold text-slate-900">照片对比</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const a = bodyPhotoCmpA;
+                      setBodyPhotoCmpA(bodyPhotoCmpB);
+                      setBodyPhotoCmpB(a);
+                    }}
+                    aria-label="交换两个日期"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <ArrowLeftRight className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2">
+                  <div className="rounded-2xl bg-white p-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['A', 'B'] as const).map((k) => {
+                        const val = k === 'A' ? bodyPhotoCmpA : bodyPhotoCmpB;
+                        return (
+                          <div key={k}>
+                            <div className="mb-1 text-[11px] font-semibold text-slate-500">{`日期${k}`}</div>
+                            <div className="relative">
+                              <select
+                                value={val}
+                                onChange={(e) => pick(k, e.target.value)}
+                                className="h-9 w-full appearance-none rounded-lg bg-[#F2F3F5] pl-2.5 pr-6 text-xs text-slate-800 outline-none cursor-pointer"
+                              >
+                                <option value="">请选择</option>
+                                {bodyPhotoDates.map((d) => (
+                                  <option key={d} value={d}>
+                                    {`${d.slice(0, 4)}/${bodyPhotoMonthDay(d)}`}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="mt-2 rounded-2xl bg-white p-3">
+                    <div className="mb-2 flex items-center gap-1 rounded-xl bg-[#F2F3F5] p-1">
+                      {[0, 1, 2].map((i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setBodyPhotoCmpAngle(i)}
+                          className={`h-8 flex-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                            bodyPhotoCmpAngle === i ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                          }`}
+                        >
+                          {bodyPhotoAngleName(i)}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[srcA, srcB].map((src, i) => (
+                        <div key={i} className="aspect-square overflow-hidden rounded-xl bg-[#F2F3F5]">
+                          {src ? (
+                            <img src={src} alt={bodyPhotoAngleName(bodyPhotoCmpAngle)} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <Camera className="h-6 w-6 text-slate-300" />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ---------------- 小工具 · 复配代糖 配方与成本 ---------------- */}
+          {sweetBlendOpen && (() => {
+            const calc = sweetBlendCompute(sweetBlendCfg);
+            const cheaper = calc.costPerKgEq <= sweetBlendCfg.sugarBasePrice;
+            const deltaPct =
+              sweetBlendCfg.sugarBasePrice > 0 ? ((calc.costPerKgEq - sweetBlendCfg.sugarBasePrice) / sweetBlendCfg.sugarBasePrice) * 100 : 0;
+            const replG = calc.sweetMul > 0 ? sweetSugarGrams / calc.sweetMul : 0;
+            const numInput = (value: number, onChange: (n: number) => void, extra = '') => (
+              <input
+                type="number"
+                inputMode="decimal"
+                value={Number.isFinite(value) ? String(Math.round(value * 10000) / 10000) : ''}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange(Number.isFinite(n) ? n : 0);
+                }}
+                className={`h-8 w-full rounded-lg bg-[#F1F5F9] px-2 text-right text-xs font-semibold text-[#0F172A] tabular-nums outline-none ${extra}`}
+              />
+            );
+            const shortNum = (v: number) => String(Math.round(v * 100) / 100);
+            const fieldCell = (label: string, child: React.ReactNode) => (
+              <div>
+                <div className="mb-0.5 text-[10px] text-[#64748B]">{label}</div>
+                {child}
+              </div>
+            );
+            const resultRow = (label: string, value: string, tone = 'text-[#0F172A]') => (
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs text-[#475569]">{label}</span>
+                <span className={`text-xs font-bold tabular-nums ${tone}`}>{value}</span>
+              </div>
+            );
+            return (
+              <div className="fixed inset-0 z-[76] flex flex-col bg-[#F2F3F5]" data-sweet-blend="1">
+                <div className="flex shrink-0 items-center gap-2 bg-white px-2.5 pb-2 pt-[calc(13px+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setSweetBlendOpen(false)}
+                    aria-label="返回设置"
+                    className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0 flex-1 text-sm font-bold text-[#0F172A]">复配代糖 · 配方与成本</div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSweetBlendCfg({ ...SWEET_BLEND_DEFAULT, items: SWEET_BLEND_DEFAULT.items.map((i) => ({ ...i })) })
+                    }
+                    className="inline-flex h-8 items-center rounded-full bg-[#F1F5F9] px-2.5 text-[11px] font-semibold text-[#475569] active:scale-95 transition-transform cursor-pointer"
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2.5">
+                  {/* 计划用量 */}
+                  <div className="rounded-2xl bg-white p-3.5">
+                    <div className="mb-2.5 flex items-center gap-1.5">
+                      <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                      <h3 className="text-xs font-bold text-[#0F172A]">计划用量</h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 text-xs text-[#475569]">阿洛酮糖</span>
+                      {numInput(sweetBlendCfg.planG, (n) => setSweetBlendCfg((p) => ({ ...p, planG: n })), 'max-w-[120px]')}
+                      <span className="shrink-0 text-xs text-[#475569]">g</span>
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-[#E2E8F0] pt-1.5">
+                      <span className="text-xs text-[#475569]">实际用量</span>
+                      <span className="text-xs font-bold text-[#2563EB] tabular-nums">{`${bFmt(calc.totalG, 2)} g 复配粉`}</span>
+                    </div>
+                  </div>
+
+                  {/* 原料参数 */}
+                  <div className="rounded-2xl bg-white p-3.5">
+                    <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                        <h3 className="text-xs font-bold text-[#0F172A]">原料</h3>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-[#0F172A] tabular-nums">{`合计 ${bFmt(calc.totalG, 2)} g`}</span>
+                        <button
+                          type="button"
+                          onClick={() => setSweetLocked((v) => !v)}
+                          aria-label={sweetLocked ? '解锁甜度与单价' : '锁定甜度与单价'}
+                          className="inline-flex h-6 items-center gap-1 rounded-full bg-[#F1F5F9] px-2 text-[11px] font-semibold text-[#475569] active:scale-95 transition-transform cursor-pointer"
+                        >
+                          {sweetLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          {sweetLocked ? '解锁' : '锁定'}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-3">
+                      {calc.rows.map((it) => (
+                        <div key={it.id}>
+                          <div className="text-xs font-bold text-[#0F172A]">{it.name}</div>
+                          <div className="mt-1.5 flex items-end gap-1.5">
+                            <div className="w-[96px] shrink-0">
+                              <div className="text-[11px] font-semibold text-[#475569]">实际用量</div>
+                              <div className="text-[17px] font-bold leading-tight tabular-nums" style={{ color: SWEET_ACCENT[it.id] || '#0F172A' }}>{`${bFmt(it.g, 2)} g`}</div>
+                              <div className="text-[11px] font-semibold leading-tight tabular-nums" style={{ color: SWEET_ACCENT[it.id] || '#475569' }}>{`· ${bFmt(it.cost, 2)} 元`}</div>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              {fieldCell(
+                                '配比',
+                                numInput(it.parts, (n) =>
+                                  setSweetBlendCfg((p) => ({ ...p, items: p.items.map((x) => (x.id === it.id ? { ...x, parts: n } : x)) })),
+                                ),
+                              )}
+                            </div>
+                            <div className="w-[116px] shrink-0">
+                              {sweetLocked ? (
+                                <div className="flex items-center justify-end gap-1 pb-2">
+                                  <span className="whitespace-nowrap text-[11px] font-bold text-[#0F172A] tabular-nums">{`${shortNum(it.sweet)}×`}</span>
+                                  <span className="whitespace-nowrap text-[11px] font-semibold text-[#475569] tabular-nums">{`${shortNum(it.price)} 元/kg`}</span>
+                                </div>
+                              ) : (
+                                <div className="grid grid-cols-2 gap-1">
+                                  {fieldCell(
+                                    '甜度×',
+                                    numInput(it.sweet, (n) =>
+                                      setSweetBlendCfg((p) => ({ ...p, items: p.items.map((x) => (x.id === it.id ? { ...x, sweet: n } : x)) })),
+                                    '!px-1 !text-[11px]'),
+                                  )}
+                                  {fieldCell(
+                                    '元/kg',
+                                    numInput(it.price, (n) =>
+                                      setSweetBlendCfg((p) => ({ ...p, items: p.items.map((x) => (x.id === it.id ? { ...x, price: n } : x)) })),
+                                    '!px-1 !text-[11px]'),
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 核算结果 */}
+                  <div className="rounded-2xl bg-white p-3.5">
+                    <div className="mb-2.5 flex items-center gap-1.5">
+                      <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                      <h3 className="text-xs font-bold text-[#0F172A]">核算结果</h3>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs text-[#475569]">复配粉甜度倍数</span>
+                        <span className="text-[15px] font-bold tabular-nums text-[#2563EB]">{`${bFmt(calc.sweetMul, 3)} ×`}</span>
+                      </div>
+                      {resultRow('总甜度当量', `${bFmt(calc.totalEq, 1)} g 蔗糖`)}
+                      {resultRow('本批原料总成本', `${bFmt(calc.totalCost, 2)} 元`)}
+                      {resultRow('复配粉单价', `${bFmt(calc.unitPrice, 1)} 元/kg`)}
+                      {resultRow('等效 1kg 白糖甜度成本', `${bFmt(calc.costPerKgEq, 2)} 元`)}
+                      <div className="mt-1 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-1.5">
+                        <span className="text-xs text-[#475569]">{`对比白砂糖 ${bFmt(sweetBlendCfg.sugarBasePrice, 1)} 元/kg`}</span>
+                        <span className={`text-xs font-bold tabular-nums ${cheaper ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+                          {cheaper ? `便宜 ${bFmt(Math.abs(deltaPct), 1)}%` : `贵 ${bFmt(Math.abs(deltaPct), 1)}%`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 白糖替换 */}
+                  <div className="rounded-2xl bg-white p-3.5">
+                    <div className="mb-2.5 flex items-center gap-1.5">
+                      <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                      <h3 className="text-xs font-bold text-[#0F172A]">白糖替换</h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 text-xs text-[#475569]">白砂糖</span>
+                      {numInput(sweetSugarGrams, setSweetSugarGrams, 'max-w-[110px]')}
+                      <span className="shrink-0 text-xs text-[#475569]">g</span>
+                      <span className="text-xs text-[#94A3B8]">→</span>
+                      <span className="text-xs font-bold text-[#2563EB] tabular-nums">{`${bFmt(replG, 2)} g 复配粉`}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ---------------- 身体照片全屏查看（可切角度 / 直接对比） ---------------- */}
+          {bodyPhotoView && (() => {
+            const date = bodyPhotoView.date;
+            const list = bodyPhotos[date] || [];
+            if (!list.length) return null;
+            const idx = Math.min(Math.max(bodyPhotoView.idx, 0), list.length - 1);
+            const pWeight = bodyPhotoWeights[date];
+            const iDate = bodyPhotoDates.indexOf(date);
+            const prevDate = iDate > 0 ? bodyPhotoDates[iDate - 1] : '';
+            const slots = Math.max(3, list.length);
+            return (
+              <div className="fixed inset-0 z-[72] flex flex-col bg-black" data-body-photo-view="1">
+                <div className="flex shrink-0 items-center gap-2 px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setBodyPhotoView(null)}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:scale-95 transition-transform cursor-pointer"
+                    aria-label="关闭照片"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0 flex-1 text-center text-sm font-semibold text-white tabular-nums">{bodyPhotoFullDay(date)}</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBodyPhotoCmpA(date);
+                      setBodyPhotoCmpB(prevDate);
+                      setBodyPhotoCmpAngle(idx);
+                      setBodyPhotoCmpOpen(true);
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center rounded-full bg-white/10 px-3 text-xs font-semibold text-white active:scale-95 transition-transform cursor-pointer"
+                  >
+                    对比
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void removeBodyPhoto(date, idx);
+                      if (list.length <= 1) setBodyPhotoView(null);
+                      else setBodyPhotoView({ date, idx: Math.min(idx, list.length - 2) });
+                    }}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-rose-300 active:scale-95 transition-transform cursor-pointer"
+                    aria-label="删除这张照片"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="relative flex min-h-0 flex-1 items-center justify-center px-1">
+                  <img src={list[idx]} alt={`${bodyPhotoFullDay(date)} ${bodyPhotoAngleName(idx)}`} className="max-h-full max-w-full object-contain" />
+                  {typeof pWeight === 'number' && (
+                    <span className="absolute right-1 top-1 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{bFmt(pWeight, 1)} kg</span>
+                  )}
+                </div>
+                <div className="shrink-0 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2">
+                  <div className="mb-1.5 text-center text-[11px] text-white/70">{bodyPhotoAngleName(idx)}</div>
+                  <div className="flex items-start justify-center gap-2 px-3">
+                    {Array.from({ length: slots }).map((_, i) => {
+                      const src = list[i];
+                      const active = i === idx;
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          disabled={!src}
+                          onClick={() => {
+                            if (src) setBodyPhotoView({ date, idx: i });
+                          }}
+                          aria-label={bodyPhotoAngleName(i)}
+                          className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg ${src ? 'cursor-pointer' : ''} ${active ? 'ring-2 ring-white' : 'ring-1 ring-white/20'}`}
+                        >
+                          {src ? (
+                            <img src={src} alt={bodyPhotoAngleName(i)} className={`h-full w-full object-cover ${active ? '' : 'opacity-75'}`} />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-white/10">
+                              <Camera className="h-4 w-4 text-white/35" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
           {bodyParamDraft && bodyParamPage && (
@@ -12841,6 +14242,28 @@ export default function App() {
                   <p className="mt-0.5 truncate text-[10px] text-[#64748B]">备份与恢复 · 云端同步</p>
                 </div>
                 {renderModePill('border-[#E2E8F0] bg-white text-[#0F172A]')}
+              </div>
+
+              {/* 小工具：目前只放「复配代糖 · 配方与成本」 */}
+              <div className="rounded-2xl  bg-[#F8FAFC] p-3.5 space-y-2.5" data-settings-tools="1">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-1 rounded-full bg-[#1D4ED8]" />
+                  <h3 className="text-xs font-bold text-[#0F172A]">小工具</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSweetBlendOpen(true)}
+                  className="flex w-full items-center gap-2 py-1 text-left transition-opacity active:opacity-70 cursor-pointer"
+                >
+                  <Ruler className="h-4 w-4 shrink-0 text-[#2563EB]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-bold text-[#0F172A]">复配代糖 · 配方与成本</span>
+                    <span className="block text-[11px] text-[#475569] tabular-nums">
+                      {`甜度 ${bFmt(sweetBlendCompute(sweetBlendCfg).sweetMul, 2)}× · 单价 ${bFmt(sweetBlendCompute(sweetBlendCfg).unitPrice, 1)} 元/kg`}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+                </button>
               </div>
 
               {/* 启动默认页面：打开 App 先显示哪个页签（只存本机） */}
@@ -16770,11 +18193,13 @@ export default function App() {
 
         {/* ---------------- 摄入日历（整页）：日期条点开，按月看每天的碳水 / 蛋白 / 脂肪 ---------------- */}
         {intakeCalOpen && (() => {
-          const [cy, cm] = intakeCalMonth.split('-').map((s) => parseInt(s, 10));
+          // 月份落在 state 里；还没设过就跟随当前查看的日期
+          const calMonth = intakeCalMonth || intakeDate.slice(0, 7);
+          const [cy, cm] = calMonth.split('-').map((s) => parseInt(s, 10));
           const dim = new Date(cy, cm, 0).getDate();
           const firstDow = new Date(cy, cm - 1, 1).getDay();
           const todayKey = localDateKey();
-          const dayKey = (d: number) => `${intakeCalMonth}-${String(d).padStart(2, '0')}`;
+          const dayKey = (d: number) => `${calMonth}-${String(d).padStart(2, '0')}`;
           let sumC = 0;
           let sumP = 0;
           let sumF = 0;
@@ -16808,7 +18233,7 @@ export default function App() {
           // 当月摄入榜：同名单品合并次数与总克数，按总克数从高到低
           const monthAgg = new Map<string, { n: number; g: number }>();
           intakeLog.forEach((e) => {
-            if (!e.date.startsWith(intakeCalMonth)) return;
+            if (!e.date.startsWith(calMonth)) return;
             const cur = monthAgg.get(e.name) || { n: 0, g: 0 };
             cur.n += 1;
             cur.g += e.g || 0;
