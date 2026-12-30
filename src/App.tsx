@@ -11,6 +11,7 @@ import {
   Plus,
   BookmarkPlus,
   RotateCcw,
+  RotateCw,
   Smartphone,
   Save,
   Undo2,
@@ -41,6 +42,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Camera,
+  Crop,
   TrendingDown,
 } from 'lucide-react';
 import {
@@ -327,7 +329,8 @@ function useBackLayer(open: boolean, close: () => void) {
 
 // ---- 身体照片：按日期归档（date → dataURL[]） ----
 // 存 IndexedDB（Quota 大、不进 GitHub 同步载荷）；IndexedDB 不可用时退回 localStorage。
-type BodyPhotoMap = Record<string, string[]>;
+type BodyPhoto = { src: string; angle: number };
+type BodyPhotoMap = Record<string, BodyPhoto[]>;
 const BODY_PHOTO_DB = 'rm_body_photos';
 const BODY_PHOTO_STORE = 'byDate';
 const BODY_PHOTO_LS_KEY = 'rm_body_photos_v1';
@@ -353,16 +356,30 @@ async function bodyPhotosLoadAll(): Promise<BodyPhotoMap> {
   if (!bodyPhotoIdbBroken) {
     try {
       const db = await bodyPhotoOpenDb();
-      const rows = await new Promise<{ date: string; items: string[] }[]>((resolve, reject) => {
+      const rows = await new Promise<{ date: string; items: unknown[] }[]>((resolve, reject) => {
         const tx = db.transaction(BODY_PHOTO_STORE, 'readonly');
         const req = tx.objectStore(BODY_PHOTO_STORE).getAll();
-        req.onsuccess = () => resolve((req.result || []) as { date: string; items: string[] }[]);
+        req.onsuccess = () => resolve((req.result || []) as { date: string; items: unknown[] }[]);
         req.onerror = () => reject(req.error);
       });
       db.close();
       const map: BodyPhotoMap = {};
+      // 兼容两种老格式：items 是纯字符串数组（下标＝角度），或已是 {src, angle} 对象数组
       rows.forEach((row) => {
-        if (row && row.date && Array.isArray(row.items) && row.items.length) map[row.date] = row.items;
+        if (!row || !row.date || !Array.isArray(row.items) || !row.items.length) return;
+        const items: BodyPhoto[] = [];
+        row.items.forEach((it, i) => {
+          if (typeof it === 'string') {
+            if (it) items.push({ src: it, angle: i });
+            return;
+          }
+          const obj = it as { src?: unknown; angle?: unknown } | null;
+          if (obj && typeof obj.src === 'string' && obj.src) {
+            const a = Number(obj.angle);
+            items.push({ src: obj.src, angle: Number.isFinite(a) ? Math.min(2, Math.max(0, a)) : i });
+          }
+        });
+        if (items.length) map[row.date] = items;
       });
       return map;
     } catch {
@@ -377,7 +394,7 @@ async function bodyPhotosLoadAll(): Promise<BodyPhotoMap> {
   }
 }
 
-async function bodyPhotosWriteDate(date: string, items: string[]): Promise<void> {
+async function bodyPhotosWriteDate(date: string, items: BodyPhoto[]): Promise<void> {
   let saved = false;
   if (!bodyPhotoIdbBroken) {
     try {
@@ -413,7 +430,7 @@ async function bodyPhotosMergeRemote(remote: BodyPhotoMap, local: BodyPhotoMap):
   const map: BodyPhotoMap = { ...local };
   let added = 0;
   for (const date of Object.keys(remote || {})) {
-    const items = Array.isArray(remote[date]) ? remote[date].filter((s) => typeof s === 'string' && s.length > 0) : [];
+    const items = Array.isArray(remote[date]) ? remote[date].filter((p) => p && typeof p.src === 'string' && p.src.length > 0) : [];
     if (!items.length) continue;
     const cur = map[date] || [];
     if (cur.length >= items.length) continue;
@@ -460,10 +477,29 @@ function bodyPhotoCompress(file: File, maxSide = 900, quality = 0.72): Promise<s
   });
 }
 
-// 照片按上传顺序当「角度一 / 二 / 三」：索引 0/1/2
+// 照片挂在哪个「角度」由每张自己的 angle 字段决定，同一角度允许挂多张
 const BODY_PHOTO_ANGLES = ['角度一', '角度二', '角度三'];
 function bodyPhotoAngleName(i: number): string {
   return BODY_PHOTO_ANGLES[i] || `角度${i + 1}`;
+}
+// 该日期、该角度下的全部照片（按上传顺序）
+function bodyPhotoListOfAngle(list: BodyPhoto[] | undefined, angle: number): BodyPhoto[] {
+  return (list || []).filter((p) => p && p.src && p.angle === angle);
+}
+// 该角度第一张（缩略卡、对比默认用）
+function bodyPhotoOfAngle(list: BodyPhoto[] | undefined, angle: number): string {
+  const hit = bodyPhotoListOfAngle(list, angle)[0];
+  return hit ? hit.src : '';
+}
+// 新照片默认落哪个角度：先找没照片的角度，三个都占满就挂到角度三
+function bodyPhotoNextAngle(list: BodyPhoto[] | undefined): number {
+  const arr = list || [];
+  for (const a of [0, 1, 2]) if (!arr.some((p) => p && p.angle === a)) return a;
+  return 2;
+}
+// 按角度归拢（同角度内保持原先后顺序），墙面平铺才是一段一段的
+function bodyPhotoSortByAngle(list: BodyPhoto[]): BodyPhoto[] {
+  return [...list].sort((a, b) => a.angle - b.angle);
 }
 // 2026-08-14 → 8月14日；2026-08 → 2026年8月
 function bodyPhotoMonthDay(date: string): string {
@@ -478,6 +514,466 @@ function bodyPhotoFullDay(date: string): string {
 }
 // 照片墙缩略图默认高斯模糊（90% 隐藏强度：blur 18px + 放大 1.18 倍盖住边缘发虚）
 const BODY_PHOTO_WALL_BLUR = 'blur(18px)';
+
+// ---- 照片裁剪 ----
+// WebView 里没法唤起系统相册编辑器（安卓没有可复用的裁剪 Intent），所以自己做一个：
+// 比例切换（1:1 / 3:4 / 原始 / 3:2 / 16:9）+ 拖动 + 双指缩放 + 90° 旋转 + 重置
+const BODY_PHOTO_CROP_RATIOS: { key: string; w: number; h: number; label: string }[] = [
+  { key: '1:1', w: 1, h: 1, label: '1:1' },
+  { key: '3:4', w: 3, h: 4, label: '3:4' },
+  { key: 'orig', w: 0, h: 0, label: '原始比例' },
+  { key: '3:2', w: 3, h: 2, label: '3:2' },
+  { key: '16:9', w: 16, h: 9, label: '16:9' },
+];
+
+function BodyPhotoCropOverlay({
+  src: initSrc,
+  onCancel,
+  onApply,
+}: {
+  src: string;
+  onCancel: () => void;
+  onApply: (src: string) => void;
+}) {
+  const [work, setWork] = useState(initSrc);
+  // 比例锁：默认 free（框可任意拖大小），点比例条才锁
+  const [ratioKey, setRatioKey] = useState('free');
+  // 框初始形状：只在打开 / 点比例条 / 重置时用它重建框
+  const [boxKey, setBoxKey] = useState('orig');
+  const [nat, setNat] = useState({ w: 0, h: 0 });
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+  const [rect, setRect] = useState({ x: 0, y: 0, w: 0, h: 0 });
+  const [nonce, setNonce] = useState(0);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const tf = useRef({ zoom: 1, x: 0, y: 0, base: 1 });
+  const rectRef = useRef(rect);
+  rectRef.current = rect;
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const panRef = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const moveRef = useRef<{ px: number; py: number; r: { x: number; y: number; w: number; h: number } } | null>(null);
+  const resizeRef = useRef<{
+    dir: string;
+    px: number;
+    py: number;
+    r: { x: number; y: number; w: number; h: number };
+    ratio: number | null;
+  } | null>(null);
+  const pinchRef = useRef<{ d: number; z: number } | null>(null);
+
+  useBackLayer(true, onCancel);
+
+  const MIN = 60;
+  const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+  function applyImg() {
+    const el = imgRef.current;
+    if (!el || !nat.w) return;
+    const k = tf.current.base * tf.current.zoom;
+    el.style.width = `${nat.w * k}px`;
+    el.style.height = `${nat.h * k}px`;
+    el.style.transform = `translate(calc(-50% + ${tf.current.x}px), calc(-50% + ${tf.current.y}px))`;
+  }
+
+  function clampT() {
+    const k = tf.current.base * tf.current.zoom;
+    const mw = Math.max(0, (nat.w * k - stage.w) / 2);
+    const mh = Math.max(0, (nat.h * k - stage.h) / 2);
+    tf.current.x = Math.min(mw, Math.max(-mw, tf.current.x));
+    tf.current.y = Math.min(mh, Math.max(-mh, tf.current.y));
+  }
+
+  // 图片以「铺满整个舞台」为基准比例，保证任何裁剪框都落在图里
+  const layoutBase = useCallback(() => {
+    const el = stageRef.current;
+    if (!el || !nat.w || !nat.h) return;
+    const sw = el.clientWidth;
+    const sh = el.clientHeight;
+    if (sw < 8 || sh < 8) return;
+    tf.current = { zoom: 1, x: 0, y: 0, base: Math.max(sw / nat.w, sh / nat.h) };
+    setStage({ w: sw, h: sh });
+    applyImg();
+  }, [nat]);
+
+  useEffect(() => {
+    layoutBase();
+  }, [layoutBase, work]);
+
+  // 打开 / 切比例 / 重置时把裁剪框按该比例重新居中（拖动把手不再重建）
+  useEffect(() => {
+    if (!stage.w || !stage.h || !nat.w || !nat.h) return;
+    const r = BODY_PHOTO_CROP_RATIOS.find((x) => x.key === boxKey);
+    const ratio = r && r.w > 0 ? r.w / r.h : nat.w / nat.h;
+    const m = 12;
+    let w = Math.max(48, stage.w - m * 2);
+    let h = w / ratio;
+    if (h > stage.h - m * 2) {
+      h = Math.max(48, stage.h - m * 2);
+      w = h * ratio;
+    }
+    w = Math.round(w);
+    h = Math.round(h);
+    setRect({ x: Math.round((stage.w - w) / 2), y: Math.round((stage.h - h) / 2), w, h });
+  }, [stage, nat, boxKey, nonce]);
+
+  function resizeTo(
+    dir: string,
+    base: { x: number; y: number; w: number; h: number },
+    dx: number,
+    dy: number,
+    ratio: number | null
+  ) {
+    const sw = stage.w;
+    const sh = stage.h;
+    let x = base.x;
+    let y = base.y;
+    let w = base.w;
+    let h = base.h;
+    const right = base.x + base.w;
+    const bottom = base.y + base.h;
+    if (dir.indexOf('w') >= 0) {
+      x = clampNum(base.x + dx, 0, right - MIN);
+      w = right - x;
+    }
+    if (dir.indexOf('e') >= 0) {
+      w = clampNum(base.w + dx, MIN, sw - x);
+    }
+    if (dir.indexOf('n') >= 0) {
+      y = clampNum(base.y + dy, 0, bottom - MIN);
+      h = bottom - y;
+    }
+    if (dir.indexOf('s') >= 0) {
+      h = clampNum(base.h + dy, MIN, sh - y);
+    }
+    if (ratio) {
+      if (dir.indexOf('w') >= 0 || dir.indexOf('e') >= 0) h = w / ratio;
+      else w = h * ratio;
+      if (dir.indexOf('w') >= 0) x = right - w;
+      if (dir.indexOf('n') >= 0) y = bottom - h;
+      if (dir === 'n' || dir === 's') x = base.x + base.w / 2 - w / 2;
+      if (w > sw) {
+        w = sw;
+        h = w / ratio;
+        if (dir.indexOf('w') >= 0) x = right - w;
+      }
+      if (h > sh) {
+        h = sh;
+        w = h * ratio;
+        if (dir.indexOf('n') >= 0) y = bottom - h;
+      }
+    }
+    w = Math.max(MIN, Math.min(w, sw));
+    h = Math.max(MIN, Math.min(h, sh));
+    x = clampNum(x, 0, sw - w);
+    y = clampNum(y, 0, sh - h);
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  }
+
+  const trackDown = (e: React.PointerEvent<HTMLElement>) => {
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* 个别内核不给 capture，忽略 */
+    }
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 2) {
+      panRef.current = null;
+      moveRef.current = null;
+      resizeRef.current = null;
+      const [a, b] = Array.from(pts.current.values());
+      pinchRef.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: tf.current.zoom };
+    }
+  };
+
+  // 空白处（遮罩区）→ 拖图片
+  const onStageDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    trackDown(e);
+    if (pts.current.size === 1) {
+      pinchRef.current = null;
+      panRef.current = { px: e.clientX, py: e.clientY, x: tf.current.x, y: tf.current.y };
+    }
+  };
+
+  // 框内 → 整框平移
+  const onRectDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    trackDown(e);
+    if (pts.current.size === 1) {
+      pinchRef.current = null;
+      moveRef.current = { px: e.clientX, py: e.clientY, r: { ...rectRef.current } };
+    }
+  };
+
+  // 8 个把手 → 改框大小
+  const onHandleDown = (dir: string) => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    trackDown(e);
+    if (pts.current.size === 1) {
+      pinchRef.current = null;
+      const rr = BODY_PHOTO_CROP_RATIOS.find((x) => x.key === ratioKey);
+      const ratio = ratioKey === 'free' ? null : rr && rr.w > 0 ? rr.w / rr.h : nat.w / nat.h;
+      resizeRef.current = { dir, px: e.clientX, py: e.clientY, r: { ...rectRef.current }, ratio };
+    }
+  };
+
+  const onMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size >= 2 && pinchRef.current) {
+      const [a, b] = Array.from(pts.current.values());
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      tf.current.zoom = clampNum(pinchRef.current.z * (d / pinchRef.current.d), 1, 6);
+      clampT();
+      applyImg();
+      return;
+    }
+    const rs = resizeRef.current;
+    if (rs) {
+      const next = resizeTo(rs.dir, rs.r, e.clientX - rs.px, e.clientY - rs.py, rs.ratio);
+      rectRef.current = next;
+      setRect(next);
+      return;
+    }
+    const mv = moveRef.current;
+    if (mv) {
+      const next = {
+        x: clampNum(mv.r.x + (e.clientX - mv.px), 0, Math.max(0, stage.w - mv.r.w)),
+        y: clampNum(mv.r.y + (e.clientY - mv.py), 0, Math.max(0, stage.h - mv.r.h)),
+        w: mv.r.w,
+        h: mv.r.h,
+      };
+      rectRef.current = next;
+      setRect(next);
+      return;
+    }
+    const pn = panRef.current;
+    if (pn) {
+      tf.current.x = pn.x + (e.clientX - pn.px);
+      tf.current.y = pn.y + (e.clientY - pn.py);
+      clampT();
+      applyImg();
+    }
+  };
+
+  const onUp = (e: React.PointerEvent<HTMLElement>) => {
+    pts.current.delete(e.pointerId);
+    if (pts.current.size < 2) pinchRef.current = null;
+    if (pts.current.size === 0) {
+      panRef.current = null;
+      moveRef.current = null;
+      resizeRef.current = null;
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    tf.current.zoom = clampNum(tf.current.zoom * (e.deltaY > 0 ? 0.92 : 1.08), 1, 6);
+    clampT();
+    applyImg();
+  };
+
+  const rotate = () => {
+    const el = imgRef.current;
+    if (!el || !el.naturalWidth) return;
+    const cv = document.createElement('canvas');
+    cv.width = el.naturalHeight;
+    cv.height = el.naturalWidth;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.translate(cv.width / 2, cv.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(el, -el.naturalWidth / 2, -el.naturalHeight / 2);
+    setWork(cv.toDataURL('image/jpeg', 0.95));
+  };
+
+  const resetAll = () => {
+    tf.current = { zoom: 1, x: 0, y: 0, base: tf.current.base };
+    clampT();
+    applyImg();
+    setRatioKey('free');
+    setBoxKey('orig');
+    setNonce((n) => n + 1);
+  };
+
+  const confirm = () => {
+    const el = imgRef.current;
+    const ew = el ? el.naturalWidth : 0;
+    const eh = el ? el.naturalHeight : 0;
+    const r = rectRef.current;
+    if (!el || !ew || !eh || !r.w || !r.h) {
+      onCancel();
+      return;
+    }
+    const k = tf.current.base * tf.current.zoom;
+    const left = stage.w / 2 - (ew * k) / 2 + tf.current.x;
+    const top = stage.h / 2 - (eh * k) / 2 + tf.current.y;
+    const sx = Math.max(0, (r.x - left) / k);
+    const sy = Math.max(0, (r.y - top) / k);
+    const sw = Math.min(ew - sx, r.w / k);
+    const sh = Math.min(eh - sy, r.h / k);
+    if (sw <= 0 || sh <= 0) {
+      onCancel();
+      return;
+    }
+    const outW = Math.max(1, Math.min(1600, Math.round(sw)));
+    const outH = Math.max(1, Math.round((outW * sh) / sw));
+    const cv = document.createElement('canvas');
+    cv.width = outW;
+    cv.height = outH;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(el, sx, sy, sw, sh, 0, 0, outW, outH);
+    onApply(cv.toDataURL('image/jpeg', 0.9));
+  };
+
+  const handles = [
+    { dir: 'nw', cls: '-left-2.5 -top-2.5 cursor-nwse-resize' },
+    { dir: 'ne', cls: '-right-2.5 -top-2.5 cursor-nesw-resize' },
+    { dir: 'sw', cls: '-left-2.5 -bottom-2.5 cursor-nesw-resize' },
+    { dir: 'se', cls: '-right-2.5 -bottom-2.5 cursor-nwse-resize' },
+    { dir: 'n', cls: 'left-1/2 -top-2.5 -translate-x-1/2 cursor-ns-resize' },
+    { dir: 's', cls: 'left-1/2 -bottom-2.5 -translate-x-1/2 cursor-ns-resize' },
+    { dir: 'w', cls: '-left-2.5 top-1/2 -translate-y-1/2 cursor-ew-resize' },
+    { dir: 'e', cls: '-right-2.5 top-1/2 -translate-y-1/2 cursor-ew-resize' },
+  ];
+
+  return (
+    <div className="rm-full-overlay fixed inset-0 z-[78] flex flex-col bg-black" data-body-photo-crop="1">
+      <div className="flex shrink-0 items-center gap-1 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="取消裁剪"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 flex-1 text-center text-sm font-bold text-[#0F172A]">裁剪</div>
+        <button
+          type="button"
+          onClick={confirm}
+          aria-label="完成裁剪"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
+        >
+          <Check className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div
+        ref={stageRef}
+        data-no-swipe="1"
+        className="relative min-h-0 flex-1 touch-none overflow-hidden"
+        onPointerDown={onStageDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onWheel={onWheel}
+      >
+        <img
+          ref={imgRef}
+          src={work}
+          alt=""
+          draggable={false}
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            if (el.naturalWidth && el.naturalHeight) setNat({ w: el.naturalWidth, h: el.naturalHeight });
+          }}
+          className="pointer-events-none absolute left-1/2 top-1/2 max-w-none select-none"
+          style={{ transform: 'translate(-50%, -50%)' }}
+        />
+
+        <div className="pointer-events-none absolute inset-0">
+          <div className="absolute left-0 top-0 w-full bg-black/55" style={{ height: rect.y }} />
+          <div
+            className="absolute left-0 w-full bg-black/55"
+            style={{ top: rect.y + rect.h, height: Math.max(0, stage.h - rect.y - rect.h) }}
+          />
+          <div className="absolute bg-black/55" style={{ left: 0, top: rect.y, height: rect.h, width: rect.x }} />
+          <div
+            className="absolute bg-black/55"
+            style={{ left: rect.x + rect.w, top: rect.y, height: rect.h, width: Math.max(0, stage.w - rect.x - rect.w) }}
+          />
+        </div>
+
+        <div
+          data-no-swipe="1"
+          data-crop-rect="1"
+          className="absolute touch-none border border-white/90"
+          style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
+          onPointerDown={onRectDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        >
+          <div className="pointer-events-none absolute inset-0">
+            <div className="absolute inset-y-0 left-1/3 w-px bg-white/25" />
+            <div className="absolute inset-y-0 left-2/3 w-px bg-white/25" />
+            <div className="absolute inset-x-0 top-1/3 h-px bg-white/25" />
+            <div className="absolute inset-x-0 top-2/3 h-px bg-white/25" />
+          </div>
+          {handles.map((h) => (
+            <div
+              key={h.dir}
+              data-no-swipe="1"
+              data-crop-handle={h.dir}
+              onPointerDown={onHandleDown(h.dir)}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              className={`absolute flex h-7 w-7 items-center justify-center touch-none ${h.cls}`}
+            >
+              <div className="h-3.5 w-3.5 rounded-full border-2 border-white/90 bg-white/40 shadow-[0_1px_3px_rgba(0,0,0,0.45)]" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="shrink-0 bg-white px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-2">
+        <div className="flex items-center">
+          {BODY_PHOTO_CROP_RATIOS.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => {
+                if (ratioKey === r.key) {
+                  // 再点一次同一个比例 = 解锁，框留在原位可继续自由拖
+                  setRatioKey('free');
+                  return;
+                }
+                setRatioKey(r.key);
+                setBoxKey(r.key);
+                setNonce((n) => n + 1);
+              }}
+              className={`min-w-0 flex-1 rounded-lg py-2 text-center text-xs font-semibold transition cursor-pointer ${
+                ratioKey === r.key ? 'text-[#2563EB]' : 'text-[#475569]'
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-1 flex items-center justify-center gap-10">
+          <button
+            type="button"
+            onClick={rotate}
+            aria-label="旋转"
+            className="flex h-10 w-14 items-center justify-center rounded-xl text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          >
+            <RotateCw className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={resetAll}
+            aria-label="重置"
+            className="flex h-10 w-14 items-center justify-center rounded-xl text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          >
+            <RefreshCw className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---- 小工具 · 复配代糖（阿洛酮糖 + 甜菊糖苷 + 罗汉果糖 + 三氯蔗糖）配方与成本 ----
 // 口径照搬《阿洛酮糖复配代糖_1080g配方与换算表 · 配方与成本》：
 // 以阿洛酮糖份数为基准份，1 份克数 = 计划用量 ÷ 阿洛酮糖份数，其余原料按份数等比放大。
@@ -1185,6 +1681,13 @@ function fmtInt(v: number): string {
   return String(Math.trunc(v + (v >= 0 ? 1e-9 : -1e-9)));
 }
 
+// 超出目标的那一段：斜纹块压在实心深色底上，固定贴在条的最左端，宽度随超出量从左往右延伸（4% 起步、最多 40%）
+function overBandWidth(ratio: number, minPct = 4, maxPct = 40): number {
+  const r = Number.isFinite(ratio) && ratio > 0 ? ratio : 0;
+  if (r <= 1) return 0;
+  return Math.min(maxPct, Math.max(minPct, (1 - 1 / r) * 100));
+}
+
 // 克重编辑整页面板：自带数字键盘，不唤起系统输入法，顶部营养随克重实时联动
 const GRAM_KEYS = ['1', '2', '3', 'del', '4', '5', '6', '+', '7', '8', '9', '-', 'blank', '0', '.', 'ok'] as const;
 
@@ -1259,36 +1762,28 @@ function GramPad(props: {
     ? { kcal: Math.round((per100.kcal * calc) / 100), c: trunc01((per100.c * calc) / 100), p: trunc01((per100.p * calc) / 100), f: trunc01((per100.f * calc) / 100) }
     : null;
   // 额度条：实心段=今日已用，浅色段=这一份记入后新增的占用（分母为每日目标，封顶 100%）
-  // 额度条：实心段=今日已用，半透明段=这一份记入后新增（到目标为止），右端斜纹阴影段=超出每日目标的部分
+  // 超出每日目标的部分画成条最左端的斜纹块（实心深色底 + 白色斜纹），宽度随超出量从左往右延伸
   const quotaBar = (used: number, adding: number, max: number | undefined, color: string) => {
     const total = used + adding;
     const cap = max && max > 0 ? max : 0;
-    const scale = cap > 0 ? Math.max(cap, total) : 0;
-    const pctOf = (v: number) => (scale > 0 ? Math.min(100, Math.max(0, (v / scale) * 100)) : 0);
-    const overRaw = cap > 0 ? Math.max(0, total - cap) : 0;
-    let usedW = pctOf(Math.min(used, cap));
-    let eatenW = pctOf(Math.min(total, cap));
-    let addW = Math.max(0, eatenW - usedW);
-    // 超出目标时，阴影段至少占 10% 宽，否则按比例看不出来（默认把已吃满的部分等比压缩）
-    let overW = overRaw > 0 ? Math.max(pctOf(total) - eatenW, 10) : 0;
-    if (overW > 0 && eatenW > 0) {
-      const k = (100 - overW) / eatenW;
-      usedW = usedW * k;
-      addW = addW * k;
-      eatenW = eatenW * k;
-    }
-    const gapW = Math.max(0, 100 - eatenW - overW);
+    const pctOf = (v: number) => (cap > 0 ? Math.min(100, Math.max(0, (v / cap) * 100)) : 0);
+    const usedW = pctOf(Math.min(used, cap));
+    const addW = Math.max(0, pctOf(Math.min(total, cap)) - usedW);
+    const gapW = Math.max(0, 100 - usedW - addW);
+    const overW = cap > 0 ? overBandWidth(total / cap) : 0;
     return (
-      <div className="mt-1 flex h-1 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+      <div className="relative mt-1 flex h-1 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
         <div style={{ width: `${usedW}%`, flex: `0 0 auto`, backgroundColor: color }} />
         <div style={{ width: `${addW}%`, flex: `0 0 auto`, backgroundColor: color, opacity: 0.35 }} />
         <div style={{ width: `${gapW}%`, flex: `0 0 auto` }} />
         {overW > 0 && (
           <div
+            className="absolute inset-y-0 left-0"
             style={{
               width: `${overW}%`,
-              flex: `0 0 auto`,
-              backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 1.5px, ${color}33 1.5px 3px)`,
+              backgroundColor: color,
+              backgroundImage:
+                'linear-gradient(rgba(15,23,42,0.34), rgba(15,23,42,0.34)), repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
             }}
           />
         )}
@@ -1613,7 +2108,17 @@ function ChartPanZoom(props: {
               f0 = Math.max(0, mid - 0.03);
               f1 = Math.min(1, mid + 0.03);
             }
-            setXDomain([full[0] + f0 * (full[1] - full[0]), full[0] + f1 * (full[1] - full[0])]);
+            // 再兜一层天数下限：窗口不足 14 天时 Y 轴会缩到零点几，曲线在窄卡上就是一堆竖线
+            const fullSpan = full[1] - full[0];
+            const MIN_MS = 14 * 86400000;
+            let xa = full[0] + f0 * fullSpan;
+            let xb = full[0] + f1 * fullSpan;
+            if (fullSpan > MIN_MS && xb - xa < MIN_MS) {
+              const midMs = (xa + xb) / 2;
+              xa = midMs - MIN_MS / 2;
+              xb = midMs + MIN_MS / 2;
+            }
+            setXDomain([Math.max(full[0], xa), Math.min(full[1], xb)]);
           }
         }
         return;
@@ -1646,7 +2151,8 @@ function ChartPanZoom(props: {
 
   return (
     <div
-      className={`relative ${className}`}
+      className={`relative select-none ${className}`}
+      onContextMenu={(e) => e.preventDefault()}
       onClickCapture={(e) => {
         // 双指缩放 / 长按划区 / 双击复位后紧跟着的 click 不要再冒泡去开全屏大图
         if (Date.now() < suppressRef.current) {
@@ -4514,8 +5020,16 @@ export default function App() {
   const [bodyPhotoCmpA, setBodyPhotoCmpA] = useState('');
   const [bodyPhotoCmpB, setBodyPhotoCmpB] = useState('');
   const [bodyPhotoCmpAngle, setBodyPhotoCmpAngle] = useState(0);
+  // 同角度有多张时，对比时左右各自己切到第几张
+  const [bodyPhotoCmpIA, setBodyPhotoCmpIA] = useState(0);
+  const [bodyPhotoCmpIB, setBodyPhotoCmpIB] = useState(0);
   // 照片墙缩略图默认模糊隐藏（每次启动都回到模糊态，右上角眼睛临时切换）
   const [bodyPhotoWallBlur, setBodyPhotoWallBlur] = useState(true);
+  // 照片页里直接添加后先进编辑区（改日期 / 归角度 / 删掉不要的），保存才落库
+  const [bodyPhotoDraft, setBodyPhotoDraft] = useState<BodyPhoto[] | null>(null);
+  const [bodyPhotoDraftDate, setBodyPhotoDraftDate] = useState<string>(() => localDateKey());
+  // 正在裁剪的是编辑区里第几张（点缩略图进裁剪页）
+  const [bodyPhotoCropIdx, setBodyPhotoCropIdx] = useState<number | null>(null);
   // 照片签名：只要照片有增删就变，用它触发自动上传（避免每轮序列化整包 base64）
   const bodyPhotoSig = useMemo(() => {
     let n = 0;
@@ -4523,8 +5037,8 @@ export default function App() {
     Object.keys(bodyPhotos).forEach((d) => {
       const arr = bodyPhotos[d] || [];
       n += arr.length;
-      arr.forEach((s) => {
-        len += s.length;
+      arr.forEach((p) => {
+        len += String(p?.src || '').length;
       });
     });
     return `${n}:${len}`;
@@ -4568,6 +5082,10 @@ export default function App() {
     };
   }, [sweetBlendOpen]);
   const bodyPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  // 点某个角度那一排的「+」时记住要加到哪个角度
+  const bodyPhotoAngleTarget = useRef<number | null>(null);
+  const bodyPhotoWallInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyPhotoDraftInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     let alive = true;
     bodyPhotosLoadAll()
@@ -4739,7 +5257,7 @@ export default function App() {
   const [bodyChartSpan, setBodyChartSpan] = useState<number | null>(() => readBodyViewPrefs().chartSpan ?? null);
   const [bodyChartBrush, setBodyChartBrush] = useState<{ from: string; to: string } | null>(() => readBodyViewPrefs().chartBrush ?? null);
   const [brushRect, setBrushRect] = useState<null | { f0: number; f1: number }>(null);
-  const chartGestureRef = useRef<{ pointers: Record<number, number>; mode: 'none' | 'brush' | 'pinch'; timer: number | null; x0: number; f0: number; f1: number; pinchDist: number; pinchBase: number }>({
+  const chartGestureRef = useRef<{ pointers: Record<number, number>; mode: 'none' | 'brush' | 'pinch'; timer: number | null; x0: number; f0: number; f1: number; pinchDist: number; pinchBase: number; moved: boolean }>({
     pointers: {},
     mode: 'none',
     timer: null,
@@ -4748,6 +5266,7 @@ export default function App() {
     f1: 0,
     pinchDist: 0,
     pinchBase: 0,
+    moved: false,
   });
   // 全屏图表当前窗口的文字说明（供标题行复用，不依赖数据区）
   const chartRangeLabel = bodyChartBrush
@@ -4907,6 +5426,15 @@ export default function App() {
   }, [bodyChartRange, cheatCycle, bandMode, bodyChartSpan, bodyChartBrush]);
   const bodyData = useMemo(() => bodyCompute(bodyRecords, bodyParams), [bodyRecords, bodyParams]);
 
+  // 框选区间自检：起止颠倒、或区间里凑不满 2 条记录（切库/换数据后常见）就直接清掉，
+  // 不允许出现「标题写着几天窗口、图里却是全量数据」的错位渲染
+  useEffect(() => {
+    if (!bodyChartBrush) return;
+    const { from, to } = bodyChartBrush;
+    const n = bodyData.rows.filter((r) => r.date >= from && r.date <= to).length;
+    if (!(from < to) || n < 2) setBodyChartBrush(null);
+  }, [bodyChartBrush, bodyData.rows]);
+
 
   // 记录面板落到哪一天：跟随摄入页当前日期（周四的卡片就记周四），默认今天
   const [weightPadDate, setWeightPadDate] = useState<string>(() => localDateKey());
@@ -5051,7 +5579,7 @@ export default function App() {
   };
 
   // ---- 身体照片：上传 / 删除 / 查看 ----
-  const addBodyPhotos = async (date: string, files: FileList | File[]) => {
+  const addBodyPhotos = async (date: string, files: FileList | File[], angleAt?: number) => {
     const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
     if (!list.length) {
       showToast('只支持图片文件');
@@ -5069,10 +5597,73 @@ export default function App() {
       showToast('照片读取失败，换一张试试');
       return;
     }
-    const next = [...(bodyPhotos[date] || []), ...added];
-    setBodyPhotos({ ...bodyPhotos, [date]: next });
-    await bodyPhotosWriteDate(date, next);
+    const base = bodyPhotos[date] || [];
+    const next: BodyPhoto[] = [...base];
+    let cursor = typeof angleAt === 'number' ? angleAt : bodyPhotoNextAngle(base);
+    added.forEach((src) => {
+      next.push({ src, angle: Math.min(2, Math.max(0, cursor)) });
+      if (typeof angleAt === 'number' || cursor < 2) cursor = Math.min(2, cursor + 1);
+    });
+    const sorted = bodyPhotoSortByAngle(next);
+    setBodyPhotos({ ...bodyPhotos, [date]: sorted });
+    await bodyPhotosWriteDate(date, sorted);
     showToast(`已添加 ${added.length} 张照片`);
+  };
+
+  // 照片页「直接添加」：先把图压好，再进编辑区确认日期与角度，保存才落库
+  const openBodyPhotoEditor = async (files: FileList | File[], append = false) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (!list.length) {
+      showToast('只支持图片文件');
+      return;
+    }
+    const got: string[] = [];
+    for (const f of list) {
+      try {
+        got.push(await bodyPhotoCompress(f));
+      } catch {
+        /* 单张解码失败就跳过，不打断整批 */
+      }
+    }
+    if (!got.length) {
+      showToast('照片读取失败，换一张试试');
+      return;
+    }
+    if (append) {
+      setBodyPhotoDraft((cur) => {
+        const base = cur || [];
+        let cursor = bodyPhotoNextAngle(base);
+        return [...base, ...got.map((src) => {
+          const item = { src, angle: Math.min(2, cursor) };
+          if (cursor < 2) cursor += 1;
+          return item;
+        })];
+      });
+      return;
+    }
+    const date = localDateKey();
+    setBodyPhotoDraftDate(date);
+    let cursor = bodyPhotoNextAngle(bodyPhotos[date] || []);
+    setBodyPhotoDraft(got.map((src) => {
+      const item = { src, angle: Math.min(2, cursor) };
+      if (cursor < 2) cursor += 1;
+      return item;
+    }));
+  };
+
+  const saveBodyPhotoDraft = async () => {
+    const draft = bodyPhotoDraft || [];
+    if (!draft.length) {
+      setBodyPhotoDraft(null);
+      return;
+    }
+    const date = bodyPhotoDraftDate || localDateKey();
+    // 角度已经是每张照片自带的字段，直接把草稿接在当天已有照片后面，再按角度归拢
+    const arr: BodyPhoto[] = bodyPhotoSortByAngle([...(bodyPhotos[date] || []), ...draft.map((it) => ({ src: it.src, angle: it.angle }))]);
+    setBodyPhotos({ ...bodyPhotos, [date]: arr });
+    await bodyPhotosWriteDate(date, arr);
+    setBodyPhotoDraft(null);
+    showToast(`已添加 ${draft.length} 张照片`);
   };
 
   const removeBodyPhoto = async (date: string, idx: number) => {
@@ -5083,6 +5674,18 @@ export default function App() {
     else delete map[date];
     setBodyPhotos(map);
     await bodyPhotosWriteDate(date, next);
+  };
+
+  // 改这一张照片的角度：同角度可以有多张，所以只改它自己的 angle，不动别的照片
+  const setBodyPhotoAngle = async (date: string, at: number, to: number) => {
+    const cur = bodyPhotos[date] || [];
+    const item = cur[at];
+    if (!item || item.angle === to) return;
+    const target: BodyPhoto = { ...item, angle: Math.min(2, Math.max(0, to)) };
+    const next = bodyPhotoSortByAngle(cur.map((p, i) => (i === at ? target : p)));
+    setBodyPhotos({ ...bodyPhotos, [date]: next });
+    await bodyPhotosWriteDate(date, next);
+    setBodyPhotoView({ date, idx: Math.max(0, next.indexOf(target)) });
   };
 
   // 录入页每项的「上次」提示：取该日期之前最近一条有值的记录
@@ -5474,6 +6077,7 @@ export default function App() {
   useBackLayer(Boolean(showResetConfirm), () => setShowResetConfirm(false));
   useBackLayer(Boolean(bodyPhotoView), () => setBodyPhotoView(null));
   useBackLayer(Boolean(bodyPhotoWallOpen), () => setBodyPhotoWallOpen(false));
+  useBackLayer(Boolean(bodyPhotoDraft), () => setBodyPhotoDraft(null));
   useBackLayer(Boolean(bodyPhotoCmpOpen), () => setBodyPhotoCmpOpen(false));
   useBackLayer(Boolean(sweetBlendOpen), () => setSweetBlendOpen(false));
   // 身体记录录入整页也进返回栈：克重键盘之外的老整页同样吃系统返回
@@ -7733,19 +8337,53 @@ export default function App() {
   };
 
   const ghReadRemote = useCallback(async (cfg: SyncCfg): Promise<{ text: string; sha: string } | null> => {
-    const res = await fetch(`${ghContentsUrl(cfg)}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`, {
-      headers: {
-        Authorization: `Bearer ${cfg.token.trim()}`,
-        Accept: 'application/vnd.github+json',
-      },
-    });
-    if (res.status === 404) return null;
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`拉取失败 HTTP ${res.status}${body ? `：${body.slice(0, 160)}` : ''}`);
+    const url = `${ghContentsUrl(cfg)}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`;
+    const authHeaders = { Authorization: `Bearer ${cfg.token.trim()}` };
+    const once = async (): Promise<{ text: string; sha: string } | null> => {
+      const res = await fetch(url, { headers: { ...authHeaders, Accept: 'application/vnd.github+json' } });
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`拉取失败 HTTP ${res.status}${body ? `：${body.slice(0, 160)}` : ''}`);
+      }
+      // 先把响应读成文本再 parse：网络被掐断时会解析失败，带上 HTTP 状态和字节数才看得懂
+      const bodyText = await res.text();
+      let json: { content?: string; sha?: string; size?: number; encoding?: string };
+      try {
+        json = JSON.parse(bodyText) as typeof json;
+      } catch {
+        throw new Error(`云端响应不完整：HTTP ${res.status} 只收到 ${bodyText.length} 字节就断了，通常是网络中途被掐，重试一次即可`);
+      }
+      const sha = String(json?.sha || '');
+      let text = b64DecodeUtf8(String(json?.content || ''));
+      // GitHub 的 contents 接口只对 1MB 以内的文件返回 content（超过就回空串 + encoding:none），
+      // 这时改用 raw media type 再取一次原文，否则 JSON.parse('') 会抛 Unexpected end of JSON input
+      if (!text) {
+        const rawRes = await fetch(url, { headers: { ...authHeaders, Accept: 'application/vnd.github.raw' } });
+        if (rawRes.ok) text = await rawRes.text();
+        else if (rawRes.status !== 404)
+          throw new Error(`拉取失败 HTTP ${rawRes.status}（云端文件 ${json?.size ?? '?'} 字节，接口没返回内容，改用 raw 也没取到）`);
+      }
+      if (!text.trim()) {
+        throw new Error(
+          `云端文件读不到内容（${json?.size ?? 0} 字节，encoding=${json?.encoding || 'base64'}）：文件是空的，或大小超过接口能返回的上限`
+        );
+      }
+      return { text, sha };
+    };
+    // 手机上直连 api.github.com 常被中途掐断，偶发的“内容不完整”自动重试两次
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await once();
+      } catch (e) {
+        lastErr = e;
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!/不完整|读不到内容/.test(msg)) throw e;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+      }
     }
-    const json = (await res.json()) as { content?: string; sha?: string };
-    return { text: b64DecodeUtf8(String(json.content || '')), sha: String(json.sha || '') };
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }, []);
 
   const ghWriteRemote = useCallback(async (cfg: SyncCfg, text: string, sha: string | null): Promise<string> => {
@@ -10581,16 +11219,22 @@ export default function App() {
                       const anchorMs = bodyParseDate(latest.date).getTime();
                       // 时间窗口：框选区间（bodyChartBrush）覆盖一切；手势缩放天数（bodyChartSpan，锚点仍是最后一条记录）优先于预设
                       const presetDays = bodyChartRange === 'all' ? null : Number(bodyChartRange);
-                      const effDays = bodyChartBrush
-                        ? Math.max(1, Math.round((bodyParseDate(bodyChartBrush.to).getTime() - bodyParseDate(bodyChartBrush.from).getTime()) / 86400000) + 1)
+                      // 框选区间要自洽才生效：起止不能反、至少包住 2 条记录，否则一律按「没框选」处理，
+                      // 免得标题写着 5 天窗口、图里却画着全量数据，曲线被挤成一根根竖线
+                      const brushRows = bodyChartBrush && bodyChartBrush.from < bodyChartBrush.to
+                        ? rows.filter((r) => r.date >= bodyChartBrush.from && r.date <= bodyChartBrush.to)
+                        : [];
+                      const brushOn = brushRows.length >= 2;
+                      const effDays = brushOn
+                        ? Math.max(2, Math.round((bodyParseDate(bodyChartBrush!.to).getTime() - bodyParseDate(bodyChartBrush!.from).getTime()) / 86400000) + 1)
                         : (bodyChartSpan ?? presetDays);
                       const rangeDays = effDays;
-                      const chartRowsRaw = bodyChartBrush
-                        ? rows.filter((r) => r.date >= bodyChartBrush.from && r.date <= bodyChartBrush.to)
+                      const chartRowsRaw = brushOn
+                        ? brushRows
                         : rangeDays
                           ? rows.filter((r) => bodyParseDate(r.date).getTime() > anchorMs - rangeDays * 86400000)
                           : rows;
-                      // 框选后万一区间里一条记录都没有，就退回全部，别把图整成空白
+                      // 兜底：真的一条都没有就退回全部，别把图整成空白
                       const chartRows = chartRowsRaw.length ? chartRowsRaw : rows;
                       // 手势：双指外张 = 跨度变短（放大），内收 = 跨度变长（缩小）；长按 380ms 后在图上拖出黄框，松手放大到该区间
                       const totalSpanDays = Math.max(1, Math.round((anchorMs - bodyParseDate(rows[0].date).getTime()) / 86400000) + 1);
@@ -10622,8 +11266,11 @@ export default function App() {
                         gz.f0 = gz.x0;
                         gz.f1 = gz.x0;
                         gz.mode = 'none';
+                        gz.moved = false;
                         if (gz.timer !== null) window.clearTimeout(gz.timer);
                         gz.timer = window.setTimeout(() => {
+                          // 手指在 380ms 内挪过 10px 就是普通拖动，不许升级成划区
+                          if (gz.moved || Object.keys(gz.pointers).length !== 1) return;
                           gz.mode = 'brush';
                           gz.f1 = gz.f0;
                           setBrushRect({ f0: gz.f0, f1: gz.f0 });
@@ -10641,14 +11288,26 @@ export default function App() {
                           const xs = Object.values(gz.pointers);
                           if (xs.length < 2) return;
                           const dist = Math.max(1, Math.abs(xs[0] - xs[1]));
-                          const next = Math.max(4, Math.min(totalSpanDays, Math.round((gz.pinchBase * gz.pinchDist) / dist)));
+                          const next = Math.max(14, Math.min(totalSpanDays, Math.round((gz.pinchBase * gz.pinchDist) / dist)));
                           if (next !== (effDays ?? -1)) {
                             setBodyChartBrush(null);
                             setBodyChartSpan(next >= totalSpanDays ? null : next);
                           }
                           return;
                         }
-                        if (gz.mode !== 'brush') return;
+                        if (gz.mode !== 'brush') {
+                          // 还没进入划区：横向挪开 10px 就把长按待命取消，避免拖一下就被当成框选
+                          const bx = e.currentTarget.getBoundingClientRect();
+                          const fx = Math.min(1, Math.max(0, (e.clientX - bx.left) / Math.max(1, bx.width)));
+                          if (Math.abs(fx - gz.x0) * bx.width > 10) {
+                            gz.moved = true;
+                            if (gz.timer !== null) {
+                              window.clearTimeout(gz.timer);
+                              gz.timer = null;
+                            }
+                          }
+                          return;
+                        }
                         const box = e.currentTarget.getBoundingClientRect();
                         const f = Math.min(1, Math.max(0, (e.clientX - box.left) / Math.max(1, box.width)));
                         gz.f0 = Math.min(gz.x0, f);
@@ -10662,9 +11321,27 @@ export default function App() {
                           gz.timer = null;
                         }
                         if (gz.mode === 'brush' && gz.f1 - gz.f0 > 0.02) {
-                          const from = fracToDate(gz.f0);
-                          const to = fracToDate(gz.f1);
-                          if (rows.filter((r) => r.date >= from && r.date <= to).length >= 2) {
+                          // 框选区间最短 14 天：框太小会把窗口压到几天，Y 轴自动缩到零点几度，
+                          // 曲线在屏幕上就变成一根根竖线（看着像整张图被放大撕开），所以往两边补足
+                          const t0 = bodyParseDate(winStart).getTime();
+                          const t1 = bodyParseDate(winEnd).getTime();
+                          const MIN_DAYS = 14;
+                          let a = t0 + (t1 - t0) * gz.f0;
+                          let b = t0 + (t1 - t0) * gz.f1;
+                          if ((b - a) / 86400000 < MIN_DAYS) {
+                            const mid = (a + b) / 2;
+                            a = mid - (MIN_DAYS / 2) * 86400000;
+                            b = mid + (MIN_DAYS / 2) * 86400000;
+                          }
+                          a = Math.max(t0, a);
+                          b = Math.min(t1, b);
+                          const keyOf = (ms: number) => {
+                            const d = new Date(ms);
+                            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                          };
+                          const from = keyOf(a);
+                          const to = keyOf(b);
+                          if (from < to && rows.filter((r) => r.date >= from && r.date <= to).length >= 2) {
                             setBodyChartSpan(null);
                             setBodyChartBrush({ from, to });
                           }
@@ -12165,7 +12842,8 @@ export default function App() {
                                       </div>
                                       <div
                                         className="relative min-h-0 w-full flex-1"
-                                        style={{ touchAction: 'none' }}
+                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
+                                        onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
@@ -12281,7 +12959,8 @@ export default function App() {
                                       </div>
                                       <div
                                         className="relative min-h-0 w-full flex-1"
-                                        style={{ touchAction: 'none' }}
+                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
+                                        onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
@@ -12351,7 +13030,8 @@ export default function App() {
                                       </div>
                                       <div
                                         className="relative min-h-0 w-full flex-1"
-                                        style={{ touchAction: 'none' }}
+                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
+                                        onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
@@ -12546,7 +13226,7 @@ export default function App() {
                             </div>
                             <div className="grid grid-cols-3 gap-2">
                               {[0, 1, 2].map((i) => {
-                                const src = (bodyPhotoLatestDate && bodyPhotos[bodyPhotoLatestDate]?.[i]) || '';
+                                const src = bodyPhotoLatestDate ? bodyPhotoOfAngle(bodyPhotos[bodyPhotoLatestDate], i) : '';
                                 return (
                                   <button
                                     key={i}
@@ -13453,29 +14133,37 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* 照片：三个角度 */}
+                  {/* 照片：三个角度分别一排，同一角度可挂多张 */}
                   <div className="rounded-xl bg-white px-4 py-3.5">
                     {secTitle('照片')}
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      {[0, 1, 2].map((i) => {
-                        const src = photos[i];
-                        if (src) return thumb(src, i);
+                    <div className="mt-3 space-y-2">
+                      {[0, 1, 2].map((a) => {
+                        const ats = photos.map((p, i) => ({ p, i })).filter((x) => x.p.angle === a);
                         return (
-                          <button
-                            key={`slot-${i}`}
-                            type="button"
-                            onClick={() => bodyPhotoInputRef.current?.click()}
-                            className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl bg-[#F2F3F5] text-[#94A3B8] active:bg-[#E7ECF3]"
-                          >
-                            <Plus className="h-5 w-5" />
-                            <span className="text-[11px] font-medium">{['角度一', '角度二', '角度三'][i]}</span>
-                          </button>
+                          <div key={a} className="flex items-center gap-2">
+                            <span className="w-11 shrink-0 text-[11px] font-medium text-[#64748B]">{bodyPhotoAngleName(a)}</span>
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                              {ats.map(({ p, i }) => (
+                                <div key={`${a}-${i}`} className="w-[60px]">
+                                  {thumb(p.src, i)}
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  bodyPhotoAngleTarget.current = a;
+                                  bodyPhotoInputRef.current?.click();
+                                }}
+                                aria-label={`${bodyPhotoAngleName(a)} 添加照片`}
+                                className="flex h-[60px] w-[60px] shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#F2F3F5] text-[#94A3B8] active:bg-[#E7ECF3]"
+                              >
+                                <Plus className="h-5 w-5" />
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
-                    {photos.length > 3 && (
-                      <div className="mt-2 grid grid-cols-3 gap-2">{photos.slice(3).map((src, k) => thumb(src, k + 3))}</div>
-                    )}
                     <input
                       ref={bodyPhotoInputRef}
                       type="file"
@@ -13486,7 +14174,9 @@ export default function App() {
                         // 先把 FileList 拷成数组：清空 value 会让 FileList 变空
                         const files = e.target.files ? Array.from(e.target.files) : [];
                         e.target.value = '';
-                        if (files.length) void addBodyPhotos(d.date, files);
+                        const want = bodyPhotoAngleTarget.current;
+                        bodyPhotoAngleTarget.current = null;
+                        if (files.length) void addBodyPhotos(d.date, files, typeof want === 'number' ? want : undefined);
                       }}
                     />
                   </div>
@@ -13661,22 +14351,55 @@ export default function App() {
                     <ChevronLeft className="h-5 w-5" />
                   </button>
                   <div className="text-sm font-semibold text-slate-900">身体照片</div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!bodyPhotoDates.length) return;
-                      setBodyPhotoCmpA(bodyPhotoDates[bodyPhotoDates.length - 1] || '');
-                      setBodyPhotoCmpB(bodyPhotoDates.length > 1 ? bodyPhotoDates[bodyPhotoDates.length - 2] : '');
-                      setBodyPhotoCmpAngle(0);
-                      setBodyPhotoCmpOpen(true);
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => bodyPhotoWallInputRef.current?.click()}
+                      className="inline-flex h-9 items-center gap-0.5 rounded-full px-2 text-xs font-semibold text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      添加
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!bodyPhotoDates.length) return;
+                        setBodyPhotoCmpA(bodyPhotoDates[bodyPhotoDates.length - 1] || '');
+                        setBodyPhotoCmpB(bodyPhotoDates.length > 1 ? bodyPhotoDates[bodyPhotoDates.length - 2] : '');
+                        setBodyPhotoCmpAngle(0);
+                        setBodyPhotoCmpOpen(true);
+                      }}
+                      className="inline-flex h-9 items-center rounded-full px-2 text-xs font-semibold text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
+                    >
+                      对比
+                    </button>
+                  </div>
+                  <input
+                    ref={bodyPhotoWallInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = e.target.files ? Array.from(e.target.files) : [];
+                      e.target.value = '';
+                      if (files.length) void openBodyPhotoEditor(files);
                     }}
-                    className="inline-flex h-9 items-center rounded-full px-2 text-xs font-semibold text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
-                  >
-                    对比
-                  </button>
+                  />
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2">
-                  {!groups.length && <div className="pt-20 text-center text-xs text-slate-400">还没有照片</div>}
+                  {!groups.length && (
+                    <div className="pt-16">
+                      <button
+                        type="button"
+                        onClick={() => bodyPhotoWallInputRef.current?.click()}
+                        className="mx-auto flex h-24 w-40 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl bg-white text-[#2563EB] active:scale-[0.98] transition-transform"
+                      >
+                        <Plus className="h-6 w-6" />
+                        <span className="text-xs font-semibold">添加照片</span>
+                      </button>
+                    </div>
+                  )}
                   {groups.map((g) => (
                     <div key={g.ym} className="mb-3">
                       <div className="mb-1.5 px-1 text-sm font-bold text-slate-900 tabular-nums">{bodyPhotoYmLabel(g.ym)}</div>
@@ -13691,7 +14414,7 @@ export default function App() {
                                 {typeof w === 'number' && <span className="text-[11px] text-slate-500 tabular-nums">{bFmt(w, 1)} kg</span>}
                               </div>
                               <div className="flex flex-wrap gap-2">
-                                {list.map((src, i) => (
+                                {list.map((p, i) => (
                                   <button
                                     key={i}
                                     type="button"
@@ -13699,9 +14422,9 @@ export default function App() {
                                     className="flex w-[108px] flex-col items-center gap-1 cursor-pointer"
                                   >
                                     <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#F2F3F5]">
-                                      <img src={src} alt={`${bodyPhotoMonthDay(d)} ${bodyPhotoAngleName(i)}`} className="h-full w-full object-cover" />
+                                      <img src={p.src} alt={`${bodyPhotoMonthDay(d)} ${bodyPhotoAngleName(p.angle)}`} className="h-full w-full object-cover" />
                                     </div>
-                                    <span className="text-[10px] text-slate-500">{bodyPhotoAngleName(i)}</span>
+                                    <span className="text-[10px] text-slate-500">{bodyPhotoAngleName(p.angle)}</span>
                                   </button>
                                 ))}
                               </div>
@@ -13716,10 +14439,142 @@ export default function App() {
             );
           })()}
 
+          {/* ---------------- 身体照片编辑区（添加后落库前：改日期 / 归角度 / 删掉不要的） ---------------- */}
+          {bodyPhotoDraft && (() => {
+            const draft = bodyPhotoDraft;
+            return (
+              <div className="rm-full-overlay fixed inset-0 z-[76] flex flex-col bg-[#F8FAFC]" data-body-photo-edit="1">
+                <div className="flex shrink-0 items-center gap-1.5 bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <button
+                    type="button"
+                    onClick={() => setBodyPhotoDraft(null)}
+                    aria-label="取消"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0 flex-1 text-sm font-bold text-[#0F172A]">编辑照片</div>
+                  <button
+                    type="button"
+                    onClick={() => void saveBodyPhotoDraft()}
+                    className="inline-flex h-8 items-center rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-white active:scale-95 transition-transform cursor-pointer"
+                  >
+                    保存
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3">
+                  <div className="rounded-2xl bg-white px-4 py-3">
+                    <div className="text-[11px] font-medium text-[#64748B]">日期</div>
+                    <label className="relative mt-1.5 flex items-center justify-between rounded-lg bg-[#F2F3F5] px-3 py-2.5">
+                      <span className="text-[13px] font-semibold tabular-nums text-[#0F172A]">{bodyPhotoDraftDate.replace(/-/g, '/')}</span>
+                      <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
+                      <input
+                        type="date"
+                        value={bodyPhotoDraftDate}
+                        onChange={(e) => setBodyPhotoDraftDate(e.target.value || localDateKey())}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        aria-label="照片日期"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-2.5 rounded-2xl bg-white px-3">
+                    <div className="divide-y divide-[#EEF1F5]">
+                      {draft.map((it, i) => (
+                        <div key={`${it.src.slice(-24)}-${i}`} className="flex items-center gap-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setBodyPhotoCropIdx(i)}
+                            aria-label={`裁剪第 ${i + 1} 张`}
+                            className="shrink-0 active:scale-95 transition-transform cursor-pointer"
+                          >
+                            <img src={it.src} alt="" className="h-16 w-16 rounded-xl bg-[#F2F3F5] object-cover" />
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex gap-1.5">
+                              {[0, 1, 2].map((a) => (
+                                <button
+                                  key={a}
+                                  type="button"
+                                  onClick={() =>
+                                    setBodyPhotoDraft((cur) => (cur ? cur.map((x, k) => (k === i ? { ...x, angle: a } : x)) : cur))
+                                  }
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                    it.angle === a ? 'bg-[#2563EB] text-white' : 'bg-[#F2F3F5] text-[#475569]'
+                                  }`}
+                                >
+                                  {bodyPhotoAngleName(a)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setBodyPhotoCropIdx(i)}
+                            aria-label="裁剪这张照片"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#2563EB] active:scale-95 transition-transform cursor-pointer"
+                          >
+                            <Crop className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBodyPhotoDraft((cur) => (cur ? cur.filter((_, k) => k !== i) : cur))}
+                            aria-label="删除这张照片"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-rose-500 active:scale-95 transition-transform cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => bodyPhotoDraftInputRef.current?.click()}
+                      className="mb-3 mt-1 flex h-10 w-full items-center justify-center gap-1 rounded-xl bg-[#F2F3F5] text-xs font-semibold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      继续添加
+                    </button>
+                    <input
+                      ref={bodyPhotoDraftInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = e.target.files ? Array.from(e.target.files) : [];
+                        e.target.value = '';
+                        if (files.length) void openBodyPhotoEditor(files, true);
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ---------------- 照片裁剪页（从编辑区点缩略图进入） ---------------- */}
+          {bodyPhotoCropIdx !== null && bodyPhotoDraft && bodyPhotoDraft[bodyPhotoCropIdx] && (() => {
+            const at = bodyPhotoCropIdx;
+            const item = bodyPhotoDraft[at];
+            return (
+              <BodyPhotoCropOverlay
+                src={item.src}
+                onCancel={() => setBodyPhotoCropIdx(null)}
+                onApply={(next) => {
+                  setBodyPhotoDraft((cur) => (cur ? cur.map((x, k) => (k === at ? { ...x, src: next } : x)) : cur));
+                  setBodyPhotoCropIdx(null);
+                }}
+              />
+            );
+          })()}
+
           {/* ---------------- 身体照片对比 ---------------- */}
           {bodyPhotoCmpOpen && (() => {
-            const srcA = (bodyPhotoCmpA && bodyPhotos[bodyPhotoCmpA]?.[bodyPhotoCmpAngle]) || '';
-            const srcB = (bodyPhotoCmpB && bodyPhotos[bodyPhotoCmpB]?.[bodyPhotoCmpAngle]) || '';
+            const listA = bodyPhotoListOfAngle(bodyPhotoCmpA ? bodyPhotos[bodyPhotoCmpA] : undefined, bodyPhotoCmpAngle);
+            const listB = bodyPhotoListOfAngle(bodyPhotoCmpB ? bodyPhotos[bodyPhotoCmpB] : undefined, bodyPhotoCmpAngle);
+            const srcA = listA.length ? listA[bodyPhotoCmpIA % listA.length].src : '';
+            const srcB = listB.length ? listB[bodyPhotoCmpIB % listB.length].src : '';
             const pick = (which: 'A' | 'B', date: string) => {
               if (which === 'A') setBodyPhotoCmpA(date);
               else setBodyPhotoCmpB(date);
@@ -13793,16 +14648,31 @@ export default function App() {
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      {[srcA, srcB].map((src, i) => (
-                        <div key={i} className="aspect-square overflow-hidden rounded-xl bg-[#F2F3F5]">
-                          {src ? (
-                            <img src={src} alt={bodyPhotoAngleName(bodyPhotoCmpAngle)} className="h-full w-full object-cover" />
+                      {[
+                        { src: srcA, list: listA, set: setBodyPhotoCmpIA },
+                        { src: srcB, list: listB, set: setBodyPhotoCmpIB },
+                      ].map((side, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => {
+                            if (side.list.length > 1) side.set((v) => v + 1);
+                          }}
+                          className={`relative aspect-square overflow-hidden rounded-xl bg-[#F2F3F5] ${side.list.length > 1 ? 'cursor-pointer' : ''}`}
+                        >
+                          {side.src ? (
+                            <img src={side.src} alt={bodyPhotoAngleName(bodyPhotoCmpAngle)} className="h-full w-full object-cover" />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center">
                               <Camera className="h-6 w-6 text-slate-300" />
                             </div>
                           )}
-                        </div>
+                          {side.list.length > 1 && (
+                            <span className="absolute bottom-1.5 right-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+                              {`${(side.list.findIndex((p) => p.src === side.src) + 1) || 1}/${side.list.length}`}
+                            </span>
+                          )}
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -14020,7 +14890,9 @@ export default function App() {
                     onClick={() => {
                       setBodyPhotoCmpA(date);
                       setBodyPhotoCmpB(prevDate);
-                      setBodyPhotoCmpAngle(idx);
+                      setBodyPhotoCmpAngle(list[idx].angle);
+                      setBodyPhotoCmpIA(0);
+                      setBodyPhotoCmpIB(0);
                       setBodyPhotoCmpOpen(true);
                     }}
                     className="inline-flex h-8 shrink-0 items-center rounded-full bg-white/10 px-3 text-xs font-semibold text-white active:scale-95 transition-transform cursor-pointer"
@@ -14041,30 +14913,47 @@ export default function App() {
                   </button>
                 </div>
                 <div className="relative flex min-h-0 flex-1 items-center justify-center px-1">
-                  <img src={list[idx]} alt={`${bodyPhotoFullDay(date)} ${bodyPhotoAngleName(idx)}`} className="max-h-full max-w-full object-contain" />
+                  <img src={list[idx].src} alt={`${bodyPhotoFullDay(date)} ${bodyPhotoAngleName(list[idx].angle)}`} className="max-h-full max-w-full object-contain" />
                   {typeof pWeight === 'number' && (
                     <span className="absolute right-1 top-1 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{bFmt(pWeight, 1)} kg</span>
                   )}
                 </div>
                 <div className="shrink-0 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2">
-                  <div className="mb-1.5 text-center text-[11px] text-white/70">{bodyPhotoAngleName(idx)}</div>
+                  <div className="mb-2 flex items-center justify-center gap-1.5 px-3">
+                    {[0, 1, 2].map((i) => {
+                      const active = list[idx].angle === i;
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          data-photo-angle={i}
+                          onClick={() => void setBodyPhotoAngle(date, idx, i)}
+                          className={`min-w-0 flex-1 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                            active ? 'bg-white text-[#0F172A]' : 'bg-white/10 text-white/70'
+                          }`}
+                        >
+                          {bodyPhotoAngleName(i)}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="flex items-start justify-center gap-2 px-3">
                     {Array.from({ length: slots }).map((_, i) => {
-                      const src = list[i];
+                      const item = list[i];
                       const active = i === idx;
                       return (
                         <button
                           key={i}
                           type="button"
-                          disabled={!src}
+                          disabled={!item}
                           onClick={() => {
-                            if (src) setBodyPhotoView({ date, idx: i });
+                            if (item) setBodyPhotoView({ date, idx: i });
                           }}
-                          aria-label={bodyPhotoAngleName(i)}
-                          className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg ${src ? 'cursor-pointer' : ''} ${active ? 'ring-2 ring-white' : 'ring-1 ring-white/20'}`}
+                          aria-label={item ? bodyPhotoAngleName(item.angle) : '空位'}
+                          className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg ${item ? 'cursor-pointer' : ''} ${active ? 'ring-2 ring-white' : 'ring-1 ring-white/20'}`}
                         >
-                          {src ? (
-                            <img src={src} alt={bodyPhotoAngleName(i)} className={`h-full w-full object-cover ${active ? '' : 'opacity-75'}`} />
+                          {item ? (
+                            <img src={item.src} alt={bodyPhotoAngleName(item.angle)} className={`h-full w-full object-cover ${active ? '' : 'opacity-75'}`} />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center bg-white/10">
                               <Camera className="h-4 w-4 text-white/35" />
@@ -15503,7 +16392,7 @@ export default function App() {
                           const isOver = mr.max > 0 && mr.val > mr.max;
                           const tone = mr.label === '碳水' ? '#A855F7' : mr.label === '蛋白' ? '#F5D022' : '#FF9F0A';
                           const overDark = mr.label === '碳水' ? '#6B21A8' : mr.label === '蛋白' ? '#A16207' : '#C2410C'; // 本色系加深，与主图超出层同一套
-                          const overPct = isOver ? Math.min(0.35, raw - 1) : 0;
+                          const overW = overBandWidth(raw);
                           return (
                             <div key={mr.label} className="min-w-0">
                               <div className="flex items-baseline justify-between gap-1 text-[10px] font-semibold leading-tight tabular-nums">
@@ -15525,11 +16414,11 @@ export default function App() {
                                     backgroundColor: tone,
                                   }}
                                 />
-                                {isOver && overPct > 0 && (
+                                {overW > 0 && (
                                   <div
-                                  className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
+                                    className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
                                     style={{
-                                      width: `${Math.max(3, overPct * 100)}%`,
+                                      width: `${overW}%`,
                                       backgroundColor: overDark,
                                       backgroundImage:
                                         'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
@@ -15547,7 +16436,7 @@ export default function App() {
                           const raw = er.max > 0 ? er.val / er.max : 0;
                           const ratio = Math.min(1, raw);
                           const isOver = er.cap && er.max > 0 && er.val > er.max;
-                          const overPct = isOver ? Math.min(0.35, raw - 1) : 0;
+                          const overW = overBandWidth(raw);
                           return (
                             <div key={er.label} className="min-w-0">
                               <div className="flex items-baseline justify-between gap-1 text-[10px] font-semibold leading-tight tabular-nums">
@@ -15570,11 +16459,11 @@ export default function App() {
                                     backgroundColor: er.color,
                                   }}
                                 />
-                                {isOver && overPct > 0 && (
+                                {overW > 0 && (
                                   <div
                                     className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
                                     style={{
-                                      width: `${Math.max(3, overPct * 100)}%`,
+                                      width: `${overW}%`,
                                       backgroundColor: er.dark,
                                       backgroundImage:
                                         'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
@@ -15750,9 +16639,8 @@ export default function App() {
                   <div className="mt-3 space-y-2">
                     {macroRows.map((m) => {
                       const mRaw = m.max > 0 ? m.val / m.max : 0;
-                      const mp = Math.min(1, mRaw);
                       const mOver = m.max > 0 && m.val > m.max;
-                      const mOverPct = mOver ? Math.min(0.35, mRaw - 1) : 0;
+                      const mOverW = overBandWidth(mRaw);
                       return (
                         <div key={m.label}>
                           <div className="flex items-baseline justify-between text-[11px]">
@@ -15765,13 +16653,13 @@ export default function App() {
                           <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-white/15">
                             <div
                               className="absolute inset-y-0 left-0 rounded-full"
-                              style={{ width: `${mp * 100}%`, backgroundColor: m.color }}
+                              style={{ width: `${Math.min(1, mRaw) * 100}%`, backgroundColor: m.color }}
                             />
-                            {mOver && mOverPct > 0 && (
+                            {mOverW > 0 && (
                               <div
                                 className="absolute inset-y-0 left-0 rounded-full"
                                 style={{
-                                  width: `${Math.max(3, mOverPct * 100)}%`,
+                                  width: `${mOverW}%`,
                                   backgroundColor: m.dark,
                                   backgroundImage:
                                     'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
@@ -15883,7 +16771,6 @@ export default function App() {
                   {/* 展开态：白底三行（名称 + 数值 + 进度条） */}
                   {extraOpen &&
                     extraRows.map((r) => {
-                      const rp = r.max > 0 ? Math.min(1, r.val / r.max) : 0;
                       const isOver = r.cap && r.max > 0 && r.val > r.max;
                       return (
                         <div key={r.label}>
@@ -15899,14 +16786,14 @@ export default function App() {
                           </div>
                           <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]">
                             <div
-                              className="h-full rounded-full transition-all"
-                              style={{ width: `${rp * 100}%`, backgroundColor: r.color }}
+                              className="absolute inset-y-0 left-0 rounded-full transition-all"
+                              style={{ width: `${Math.min(1, r.max > 0 ? r.val / r.max : 0) * 100}%`, backgroundColor: r.color }}
                             />
-                            {isOver && r.max > 0 && (
+                            {overBandWidth(r.max > 0 ? r.val / r.max : 0) > 0 && (
                               <div
                                 className="absolute inset-y-0 left-0 rounded-full transition-all"
                                 style={{
-                                  width: `${Math.max(3, Math.min(1, r.val / r.max - 1) * 100)}%`,
+                                  width: `${overBandWidth(r.max > 0 ? r.val / r.max : 0)}%`,
                                   backgroundColor: r.dark,
                                   backgroundImage:
                                     'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
