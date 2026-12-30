@@ -4031,8 +4031,17 @@ export default function App() {
       const cap = (window as any).Capacitor;
       const nativeSO = cap?.Plugins?.ScreenOrientation;
       if (nativeSO && typeof nativeSO.lock === 'function') {
-        if (next) void nativeSO.lock({ orientation: 'landscape' });
-        else void nativeSO.unlock();
+        if (next) {
+          void nativeSO.lock({ orientation: 'landscape' });
+        } else {
+          // 退出时先强制回竖屏，再把方向控制交回系统偏好，避免设备还横握着就停在横屏
+          const back = nativeSO.lock({ orientation: 'portrait' });
+          if (back && typeof back.then === 'function') {
+            void back.then(() => setTimeout(() => { void nativeSO.unlock(); }, 400)).catch(() => { void nativeSO.unlock(); });
+          } else {
+            void nativeSO.unlock();
+          }
+        }
         return;
       }
     } catch {
