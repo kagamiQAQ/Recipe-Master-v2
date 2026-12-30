@@ -579,18 +579,18 @@ function BodyPhotoCropOverlay({
     const k = tf.current.base * tf.current.zoom;
     const mw = Math.max(0, (nat.w * k - stage.w) / 2);
     const mh = Math.max(0, (nat.h * k - stage.h) / 2);
-    tf.current.x = Math.min(mw, Math.max(-mw, tf.current.x));
-    tf.current.y = Math.min(mh, Math.max(-mh, tf.current.y));
+    tf.current.x = clampNum(tf.current.x, -mw, mw);
+    tf.current.y = clampNum(tf.current.y, -mh, mh);
   }
 
-  // 图片以「铺满整个舞台」为基准比例，保证任何裁剪框都落在图里
+  // 图片按「完整放进舞台」为基准比例（整张可见，四周留黑），要放大再自己捏合 / 滚轮
   const layoutBase = useCallback(() => {
     const el = stageRef.current;
     if (!el || !nat.w || !nat.h) return;
     const sw = el.clientWidth;
     const sh = el.clientHeight;
     if (sw < 8 || sh < 8) return;
-    tf.current = { zoom: 1, x: 0, y: 0, base: Math.max(sw / nat.w, sh / nat.h) };
+    tf.current = { zoom: 1, x: 0, y: 0, base: Math.min(sw / nat.w, sh / nat.h) };
     setStage({ w: sw, h: sh });
     applyImg();
   }, [nat]);
@@ -599,21 +599,63 @@ function BodyPhotoCropOverlay({
     layoutBase();
   }, [layoutBase, work]);
 
+  // 缩放后裁框可能被推出图片范围，按图片可见矩形收回
+  function clampRect() {
+    const ib = imgBox();
+    const r = rectRef.current;
+    const w = Math.min(r.w, ib.w);
+    const h = Math.min(r.h, ib.h);
+    const next = {
+      x: Math.round(clampNum(r.x, ib.x, Math.max(ib.x, ib.x + ib.w - w))),
+      y: Math.round(clampNum(r.y, ib.y, Math.max(ib.y, ib.y + ib.h - h))),
+      w: Math.round(w),
+      h: Math.round(h),
+    };
+    rectRef.current = next;
+    setRect(next);
+  }
+
+  // 图片在舞台上的可见矩形（含当前缩放与平移），裁剪框只允许落在这个矩形内
+  function imgBox() {
+    const k = tf.current.base * tf.current.zoom;
+    const w = nat.w * k;
+    const h = nat.h * k;
+    const x = stage.w / 2 - w / 2 + tf.current.x;
+    const y = stage.h / 2 - h / 2 + tf.current.y;
+    const bx = Math.max(0, x);
+    const by = Math.max(0, y);
+    return {
+      x: bx,
+      y: by,
+      w: Math.max(24, Math.min(stage.w, x + w) - bx),
+      h: Math.max(24, Math.min(stage.h, y + h) - by),
+    };
+  }
+
   // 打开 / 切比例 / 重置时把裁剪框按该比例重新居中（拖动把手不再重建）
   useEffect(() => {
     if (!stage.w || !stage.h || !nat.w || !nat.h) return;
     const r = BODY_PHOTO_CROP_RATIOS.find((x) => x.key === boxKey);
     const ratio = r && r.w > 0 ? r.w / r.h : nat.w / nat.h;
+    const ib = imgBox();
     const m = 12;
-    let w = Math.max(48, stage.w - m * 2);
+    let w = Math.max(48, ib.w - m * 2);
     let h = w / ratio;
-    if (h > stage.h - m * 2) {
-      h = Math.max(48, stage.h - m * 2);
+    if (h > ib.h - m * 2) {
+      h = Math.max(48, ib.h - m * 2);
+      w = h * ratio;
+    }
+    if (w > ib.w) {
+      w = ib.w;
+      h = w / ratio;
+    }
+    if (h > ib.h) {
+      h = ib.h;
       w = h * ratio;
     }
     w = Math.round(w);
     h = Math.round(h);
-    setRect({ x: Math.round((stage.w - w) / 2), y: Math.round((stage.h - h) / 2), w, h });
+    setRect({ x: Math.round(ib.x + (ib.w - w) / 2), y: Math.round(ib.y + (ib.h - h) / 2), w, h });
   }, [stage, nat, boxKey, nonce]);
 
   function resizeTo(
@@ -623,34 +665,35 @@ function BodyPhotoCropOverlay({
     dy: number,
     ratio: number | null
   ) {
-    const sw = stage.w;
-    const sh = stage.h;
-    let x = base.x;
-    let y = base.y;
+    const ib = imgBox();
+    const sw = ib.w;
+    const sh = ib.h;
+    let x = base.x - ib.x;
+    let y = base.y - ib.y;
     let w = base.w;
     let h = base.h;
-    const right = base.x + base.w;
-    const bottom = base.y + base.h;
+    const right = x + w;
+    const bottom = y + h;
     if (dir.indexOf('w') >= 0) {
-      x = clampNum(base.x + dx, 0, right - MIN);
+      x = clampNum(x + dx, 0, right - MIN);
       w = right - x;
     }
     if (dir.indexOf('e') >= 0) {
-      w = clampNum(base.w + dx, MIN, sw - x);
+      w = clampNum(w + dx, MIN, sw - x);
     }
     if (dir.indexOf('n') >= 0) {
-      y = clampNum(base.y + dy, 0, bottom - MIN);
+      y = clampNum(y + dy, 0, bottom - MIN);
       h = bottom - y;
     }
     if (dir.indexOf('s') >= 0) {
-      h = clampNum(base.h + dy, MIN, sh - y);
+      h = clampNum(h + dy, MIN, sh - y);
     }
     if (ratio) {
       if (dir.indexOf('w') >= 0 || dir.indexOf('e') >= 0) h = w / ratio;
       else w = h * ratio;
       if (dir.indexOf('w') >= 0) x = right - w;
       if (dir.indexOf('n') >= 0) y = bottom - h;
-      if (dir === 'n' || dir === 's') x = base.x + base.w / 2 - w / 2;
+      if (dir === 'n' || dir === 's') x = base.x - ib.x + base.w / 2 - w / 2;
       if (w > sw) {
         w = sw;
         h = w / ratio;
@@ -664,9 +707,9 @@ function BodyPhotoCropOverlay({
     }
     w = Math.max(MIN, Math.min(w, sw));
     h = Math.max(MIN, Math.min(h, sh));
-    x = clampNum(x, 0, sw - w);
-    y = clampNum(y, 0, sh - h);
-    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+    x = clampNum(x, 0, Math.max(0, sw - w));
+    y = clampNum(y, 0, Math.max(0, sh - h));
+    return { x: Math.round(ib.x + x), y: Math.round(ib.y + y), w: Math.round(w), h: Math.round(h) };
   }
 
   const trackDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -736,9 +779,10 @@ function BodyPhotoCropOverlay({
     }
     const mv = moveRef.current;
     if (mv) {
+      const ib = imgBox();
       const next = {
-        x: clampNum(mv.r.x + (e.clientX - mv.px), 0, Math.max(0, stage.w - mv.r.w)),
-        y: clampNum(mv.r.y + (e.clientY - mv.py), 0, Math.max(0, stage.h - mv.r.h)),
+        x: clampNum(mv.r.x + (e.clientX - mv.px), ib.x, Math.max(ib.x, ib.x + ib.w - mv.r.w)),
+        y: clampNum(mv.r.y + (e.clientY - mv.py), ib.y, Math.max(ib.y, ib.y + ib.h - mv.r.h)),
         w: mv.r.w,
         h: mv.r.h,
       };
@@ -837,7 +881,7 @@ function BodyPhotoCropOverlay({
   ];
 
   return (
-    <div className="rm-full-overlay fixed inset-0 z-[78] flex flex-col bg-black" data-body-photo-crop="1">
+    <div className="rm-full-overlay fixed inset-0 z-[78] flex flex-col bg-black" data-body-photo-crop="1" onContextMenu={(e) => e.preventDefault()}>
       <div className="flex shrink-0 items-center gap-1 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <button
           type="button"
@@ -2992,6 +3036,10 @@ const IOS_RANGE_CSS = `
 /* 记录表：表头（日期那一行）纵向滚动时钉住，日期列同时横向钉住 */
 .rm-sticky-table thead th{position:sticky;top:0;z-index:20;background-color:#F8FAFC;box-shadow:inset 0 -1px 0 0 #E2E8F0;}
 .rm-sticky-table thead th:first-child{z-index:30;}
+/* 整页浮层：父级带 space-y-* 会给它加 margin-top，导致顶部漏出主页一截；这里强制归零 */
+.rm-full-overlay{margin:0 !important;}
+/* 图片：禁止长按/拖拽唤起系统拖影与「存储图片」菜单 */
+img{-webkit-user-drag:none;user-drag:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 `;
 
 const rangeStyle = (v: number, min: number, max: number): React.CSSProperties => {
@@ -5028,6 +5076,8 @@ export default function App() {
   // 照片页里直接添加后先进编辑区（改日期 / 归角度 / 删掉不要的），保存才落库
   const [bodyPhotoDraft, setBodyPhotoDraft] = useState<BodyPhoto[] | null>(null);
   const [bodyPhotoDraftDate, setBodyPhotoDraftDate] = useState<string>(() => localDateKey());
+  // 二次编辑已有照片：记住它原来在哪天第几张，保存时原位替换，不新增一条
+  const [bodyPhotoEditAt, setBodyPhotoEditAt] = useState<{ date: string; idx: number } | null>(null);
   // 正在裁剪的是编辑区里第几张（点缩略图进裁剪页）
   const [bodyPhotoCropIdx, setBodyPhotoCropIdx] = useState<number | null>(null);
   // 照片签名：只要照片有增删就变，用它触发自动上传（避免每轮序列化整包 base64）
@@ -5579,39 +5629,12 @@ export default function App() {
   };
 
   // ---- 身体照片：上传 / 删除 / 查看 ----
-  const addBodyPhotos = async (date: string, files: FileList | File[], angleAt?: number) => {
-    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
-    if (!list.length) {
-      showToast('只支持图片文件');
-      return;
-    }
-    const added: string[] = [];
-    for (const f of list) {
-      try {
-        added.push(await bodyPhotoCompress(f));
-      } catch {
-        /* 单张解码失败就跳过，不打断整批 */
-      }
-    }
-    if (!added.length) {
-      showToast('照片读取失败，换一张试试');
-      return;
-    }
-    const base = bodyPhotos[date] || [];
-    const next: BodyPhoto[] = [...base];
-    let cursor = typeof angleAt === 'number' ? angleAt : bodyPhotoNextAngle(base);
-    added.forEach((src) => {
-      next.push({ src, angle: Math.min(2, Math.max(0, cursor)) });
-      if (typeof angleAt === 'number' || cursor < 2) cursor = Math.min(2, cursor + 1);
-    });
-    const sorted = bodyPhotoSortByAngle(next);
-    setBodyPhotos({ ...bodyPhotos, [date]: sorted });
-    await bodyPhotosWriteDate(date, sorted);
-    showToast(`已添加 ${added.length} 张照片`);
-  };
-
-  // 照片页「直接添加」：先把图压好，再进编辑区确认日期与角度，保存才落库
-  const openBodyPhotoEditor = async (files: FileList | File[], append = false) => {
+  // 照片页「直接添加」：选完图立刻进编辑区（裁剪 / 归角度 / 改日期），保存才落库
+  const openBodyPhotoEditor = async (
+    files: FileList | File[],
+    append = false,
+    preset?: { date?: string; angle?: number },
+  ) => {
     const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
     if (!list.length) {
       showToast('只支持图片文件');
@@ -5641,9 +5664,10 @@ export default function App() {
       });
       return;
     }
-    const date = localDateKey();
+    const date = preset?.date || localDateKey();
+    setBodyPhotoEditAt(null);
     setBodyPhotoDraftDate(date);
-    let cursor = bodyPhotoNextAngle(bodyPhotos[date] || []);
+    let cursor = typeof preset?.angle === 'number' ? Math.min(2, Math.max(0, preset.angle)) : bodyPhotoNextAngle(bodyPhotos[date] || []);
     setBodyPhotoDraft(got.map((src) => {
       const item = { src, angle: Math.min(2, cursor) };
       if (cursor < 2) cursor += 1;
@@ -5651,10 +5675,42 @@ export default function App() {
     }));
   };
 
+  // 已经入库的照片再编辑一次：同一张放回编辑区（可重新裁剪 / 改角度），保存时原位替换
+  const openBodyPhotoReEdit = (date: string, idx: number) => {
+    const item = (bodyPhotos[date] || [])[idx];
+    if (!item) return;
+    setBodyPhotoEditAt({ date, idx });
+    setBodyPhotoDraftDate(date);
+    setBodyPhotoDraft([{ src: item.src, angle: item.angle }]);
+  };
+
+  const closeBodyPhotoDraft = () => {
+    setBodyPhotoDraft(null);
+    setBodyPhotoEditAt(null);
+    setBodyPhotoCropIdx(null);
+  };
+
   const saveBodyPhotoDraft = async () => {
     const draft = bodyPhotoDraft || [];
     if (!draft.length) {
+      closeBodyPhotoDraft();
+      return;
+    }
+    // 二次编辑：把第一张原位替换回去（其余新加的照常追加）
+    const editAt = bodyPhotoEditAt;
+    if (editAt) {
+      const base: BodyPhoto[] = [...(bodyPhotos[editAt.date] || [])];
+      const head = draft[0];
+      if (head && editAt.idx >= 0 && editAt.idx < base.length) base[editAt.idx] = { src: head.src, angle: head.angle };
+      else if (head) base.push({ src: head.src, angle: head.angle });
+      const arr = bodyPhotoSortByAngle([...base, ...draft.slice(1).map((it) => ({ src: it.src, angle: it.angle }))]);
+      setBodyPhotos({ ...bodyPhotos, [editAt.date]: arr });
+      await bodyPhotosWriteDate(editAt.date, arr);
+      const saved = head ? arr.find((p) => p.src === head.src && p.angle === head.angle) : undefined;
       setBodyPhotoDraft(null);
+      setBodyPhotoEditAt(null);
+      if (bodyPhotoView) setBodyPhotoView(saved ? { date: editAt.date, idx: arr.indexOf(saved) } : null);
+      showToast('照片已更新');
       return;
     }
     const date = bodyPhotoDraftDate || localDateKey();
@@ -5663,6 +5719,7 @@ export default function App() {
     setBodyPhotos({ ...bodyPhotos, [date]: arr });
     await bodyPhotosWriteDate(date, arr);
     setBodyPhotoDraft(null);
+    setBodyPhotoEditAt(null);
     showToast(`已添加 ${draft.length} 张照片`);
   };
 
@@ -6077,7 +6134,7 @@ export default function App() {
   useBackLayer(Boolean(showResetConfirm), () => setShowResetConfirm(false));
   useBackLayer(Boolean(bodyPhotoView), () => setBodyPhotoView(null));
   useBackLayer(Boolean(bodyPhotoWallOpen), () => setBodyPhotoWallOpen(false));
-  useBackLayer(Boolean(bodyPhotoDraft), () => setBodyPhotoDraft(null));
+  useBackLayer(Boolean(bodyPhotoDraft), () => closeBodyPhotoDraft());
   useBackLayer(Boolean(bodyPhotoCmpOpen), () => setBodyPhotoCmpOpen(false));
   useBackLayer(Boolean(sweetBlendOpen), () => setSweetBlendOpen(false));
   // 身体记录录入整页也进返回栈：克重键盘之外的老整页同样吃系统返回
@@ -13239,6 +13296,8 @@ export default function App() {
                                         <img
                                           src={src}
                                           alt={bodyPhotoAngleName(i)}
+                                          draggable={false}
+                                          onContextMenu={(e) => e.preventDefault()}
                                           className="h-full w-full object-cover transition-[filter] duration-200"
                                           style={bodyPhotoWallBlur ? { filter: BODY_PHOTO_WALL_BLUR, transform: 'scale(1.18)' } : undefined}
                                         />
@@ -14086,6 +14145,7 @@ export default function App() {
                 <img
                   src={src}
                   alt={`${d.date} 第 ${i + 1} 张`}
+                  draggable={false}
                   onClick={() => setBodyPhotoView({ date: d.date, idx: i })}
                   className="h-full w-full cursor-pointer object-cover"
                 />
@@ -14176,7 +14236,11 @@ export default function App() {
                         e.target.value = '';
                         const want = bodyPhotoAngleTarget.current;
                         bodyPhotoAngleTarget.current = null;
-                        if (files.length) void addBodyPhotos(d.date, files, typeof want === 'number' ? want : undefined);
+                        if (files.length)
+                          void openBodyPhotoEditor(files, false, {
+                            date: d.date,
+                            angle: typeof want === 'number' ? want : undefined,
+                          });
                       }}
                     />
                   </div>
@@ -14340,7 +14404,7 @@ export default function App() {
               else groups.push({ ym, dates: [d] });
             }
             return (
-              <div className="fixed inset-0 z-[70] flex flex-col bg-[#F2F3F5]" data-body-photo-wall="1">
+              <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F2F3F5]" data-body-photo-wall="1" onContextMenu={(e) => e.preventDefault()}>
                 <div className="flex shrink-0 items-center justify-between gap-2 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
@@ -14387,7 +14451,7 @@ export default function App() {
                     }}
                   />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   {!groups.length && (
                     <div className="pt-16">
                       <button
@@ -14422,7 +14486,7 @@ export default function App() {
                                     className="flex w-[108px] flex-col items-center gap-1 cursor-pointer"
                                   >
                                     <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#F2F3F5]">
-                                      <img src={p.src} alt={`${bodyPhotoMonthDay(d)} ${bodyPhotoAngleName(p.angle)}`} className="h-full w-full object-cover" />
+                                      <img src={p.src} alt={`${bodyPhotoMonthDay(d)} ${bodyPhotoAngleName(p.angle)}`} draggable={false} className="h-full w-full object-cover" />
                                     </div>
                                     <span className="text-[10px] text-slate-500">{bodyPhotoAngleName(p.angle)}</span>
                                   </button>
@@ -14443,17 +14507,17 @@ export default function App() {
           {bodyPhotoDraft && (() => {
             const draft = bodyPhotoDraft;
             return (
-              <div className="rm-full-overlay fixed inset-0 z-[76] flex flex-col bg-[#F8FAFC]" data-body-photo-edit="1">
+              <div className="rm-full-overlay fixed inset-0 z-[76] flex flex-col bg-[#F8FAFC]" data-body-photo-edit="1" onContextMenu={(e) => e.preventDefault()}>
                 <div className="flex shrink-0 items-center gap-1.5 bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
-                    onClick={() => setBodyPhotoDraft(null)}
+                    onClick={() => closeBodyPhotoDraft()}
                     aria-label="取消"
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 active:scale-95 transition-transform cursor-pointer"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
-                  <div className="min-w-0 flex-1 text-sm font-bold text-[#0F172A]">编辑照片</div>
+                  <div className="min-w-0 flex-1 text-sm font-bold text-[#0F172A]">{bodyPhotoEditAt ? '编辑这张照片' : '编辑照片'}</div>
                   <button
                     type="button"
                     onClick={() => void saveBodyPhotoDraft()}
@@ -14465,17 +14529,23 @@ export default function App() {
                 <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3">
                   <div className="rounded-2xl bg-white px-4 py-3">
                     <div className="text-[11px] font-medium text-[#64748B]">日期</div>
-                    <label className="relative mt-1.5 flex items-center justify-between rounded-lg bg-[#F2F3F5] px-3 py-2.5">
-                      <span className="text-[13px] font-semibold tabular-nums text-[#0F172A]">{bodyPhotoDraftDate.replace(/-/g, '/')}</span>
-                      <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
-                      <input
-                        type="date"
-                        value={bodyPhotoDraftDate}
-                        onChange={(e) => setBodyPhotoDraftDate(e.target.value || localDateKey())}
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                        aria-label="照片日期"
-                      />
-                    </label>
+                    {bodyPhotoEditAt ? (
+                      <div className="relative mt-1.5 flex items-center justify-between rounded-lg bg-[#F2F3F5] px-3 py-2.5">
+                        <span className="text-[13px] font-semibold tabular-nums text-[#0F172A]">{bodyPhotoDraftDate.replace(/-/g, '/')}</span>
+                      </div>
+                    ) : (
+                      <label className="relative mt-1.5 flex items-center justify-between rounded-lg bg-[#F2F3F5] px-3 py-2.5">
+                        <span className="text-[13px] font-semibold tabular-nums text-[#0F172A]">{bodyPhotoDraftDate.replace(/-/g, '/')}</span>
+                        <ChevronDown className="h-4 w-4 text-[#94A3B8]" />
+                        <input
+                          type="date"
+                          value={bodyPhotoDraftDate}
+                          onChange={(e) => setBodyPhotoDraftDate(e.target.value || localDateKey())}
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                          aria-label="照片日期"
+                        />
+                      </label>
+                    )}
                   </div>
 
                   <div className="mt-2.5 rounded-2xl bg-white px-3">
@@ -14488,7 +14558,7 @@ export default function App() {
                             aria-label={`裁剪第 ${i + 1} 张`}
                             className="shrink-0 active:scale-95 transition-transform cursor-pointer"
                           >
-                            <img src={it.src} alt="" className="h-16 w-16 rounded-xl bg-[#F2F3F5] object-cover" />
+                            <img src={it.src} alt="" draggable={false} className="h-16 w-16 rounded-xl bg-[#F2F3F5] object-cover" />
                           </button>
                           <div className="min-w-0 flex-1">
                             <div className="flex gap-1.5">
@@ -14580,7 +14650,7 @@ export default function App() {
               else setBodyPhotoCmpB(date);
             };
             return (
-              <div className="fixed inset-0 z-[74] flex flex-col bg-[#F2F3F5]" data-body-photo-cmp="1">
+              <div className="rm-full-overlay fixed inset-0 z-[74] flex flex-col bg-[#F2F3F5]" data-body-photo-cmp="1" onContextMenu={(e) => e.preventDefault()}>
                 <div className="flex shrink-0 items-center justify-between gap-2 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
@@ -14604,7 +14674,7 @@ export default function App() {
                     <ArrowLeftRight className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   <div className="rounded-2xl bg-white p-3">
                     <div className="grid grid-cols-2 gap-2">
                       {(['A', 'B'] as const).map((k) => {
@@ -14661,7 +14731,7 @@ export default function App() {
                           className={`relative aspect-square overflow-hidden rounded-xl bg-[#F2F3F5] ${side.list.length > 1 ? 'cursor-pointer' : ''}`}
                         >
                           {side.src ? (
-                            <img src={side.src} alt={bodyPhotoAngleName(bodyPhotoCmpAngle)} className="h-full w-full object-cover" />
+                            <img src={side.src} alt={bodyPhotoAngleName(bodyPhotoCmpAngle)} draggable={false} className="h-full w-full object-cover" />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center">
                               <Camera className="h-6 w-6 text-slate-300" />
@@ -14874,7 +14944,7 @@ export default function App() {
             const prevDate = iDate > 0 ? bodyPhotoDates[iDate - 1] : '';
             const slots = Math.max(3, list.length);
             return (
-              <div className="fixed inset-0 z-[72] flex flex-col bg-black" data-body-photo-view="1">
+              <div className="rm-full-overlay fixed inset-0 z-[72] flex flex-col bg-black" data-body-photo-view="1" onContextMenu={(e) => e.preventDefault()}>
                 <div className="flex shrink-0 items-center gap-2 px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
@@ -14901,6 +14971,16 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openBodyPhotoReEdit(date, idx)}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-white/10 px-3 text-xs font-semibold text-white active:scale-95 transition-transform cursor-pointer"
+                    aria-label="编辑这张照片"
+                    data-body-photo-reedit="1"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    编辑
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       void removeBodyPhoto(date, idx);
                       if (list.length <= 1) setBodyPhotoView(null);
@@ -14913,7 +14993,7 @@ export default function App() {
                   </button>
                 </div>
                 <div className="relative flex min-h-0 flex-1 items-center justify-center px-1">
-                  <img src={list[idx].src} alt={`${bodyPhotoFullDay(date)} ${bodyPhotoAngleName(list[idx].angle)}`} className="max-h-full max-w-full object-contain" />
+                  <img src={list[idx].src} alt={`${bodyPhotoFullDay(date)} ${bodyPhotoAngleName(list[idx].angle)}`} draggable={false} className="max-h-full max-w-full object-contain" />
                   {typeof pWeight === 'number' && (
                     <span className="absolute right-1 top-1 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">{bFmt(pWeight, 1)} kg</span>
                   )}
@@ -14953,7 +15033,7 @@ export default function App() {
                           className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg ${item ? 'cursor-pointer' : ''} ${active ? 'ring-2 ring-white' : 'ring-1 ring-white/20'}`}
                         >
                           {item ? (
-                            <img src={item.src} alt={bodyPhotoAngleName(item.angle)} className={`h-full w-full object-cover ${active ? '' : 'opacity-75'}`} />
+                            <img src={item.src} alt={bodyPhotoAngleName(item.angle)} draggable={false} className={`h-full w-full object-cover ${active ? '' : 'opacity-75'}`} />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center bg-white/10">
                               <Camera className="h-4 w-4 text-white/35" />
