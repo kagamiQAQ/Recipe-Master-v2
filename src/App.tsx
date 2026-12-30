@@ -11,6 +11,7 @@ import {
   Plus,
   BookmarkPlus,
   RotateCcw,
+  Smartphone,
   Save,
   Undo2,
   ArrowLeftRight,
@@ -31,12 +32,15 @@ import {
   Activity,
   ChevronRight,
   ChevronLeft,
-  ChevronUp,
   ChevronDown,
   Ruler,
   AlertCircle,
   Columns3,
   RefreshCw,
+  Maximize2,
+  CheckCircle2,
+  AlertTriangle,
+  TrendingDown,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -1042,10 +1046,16 @@ function GramPad(props: {
   ];
   return (
     <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-      <div className="flex shrink-0 items-center gap-2 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
-        <button type="button" onClick={onCancel} className="inline-flex shrink-0 items-center rounded-lg bg-[#F1F5F9] px-2.5 py-1 text-xs font-semibold text-[#475569] active:scale-95 transition-transform cursor-pointer">返回</button>
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          aria-label="返回"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
         <div className="min-w-0 flex-1 truncate text-sm font-bold text-[#0F172A]">{title}</div>
-        <button type="button" onClick={finish} className="shrink-0 rounded-lg bg-[#2563EB] px-3.5 py-1 text-xs font-bold text-white active:scale-95 transition-transform cursor-pointer">完成</button>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-2.5 pt-2.5">
@@ -1169,7 +1179,428 @@ function GramPad(props: {
   );
 }
 
-// 摄入记录用本地日期键（YYYY-MM-DD），避免 toISOString 的时区偏移
+// 身体页概览底部四格围度（腰/胸/手臂/腿）默认折叠，只留一行「围度」标题，点了才展开
+function CircFold(props: { open: boolean; onToggle: () => void; label: string }) {
+  const { open, onToggle, label } = props;
+  if (open) {
+    return (
+      <div className="col-span-2 flex items-center justify-end border-t border-slate-100 px-3.5 pt-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label="收起围度"
+          className="rounded px-1 text-[10px] font-semibold text-slate-400 cursor-pointer active:text-slate-600"
+        >
+          收起
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="col-span-2 border-t border-slate-100 p-3.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label="展开围度"
+        className="flex w-full items-center justify-between gap-2 cursor-pointer"
+      >
+        <span className="text-xs text-slate-500">{label}</span>
+        <span className="flex items-center gap-0.5 text-[11px] font-semibold text-blue-600">
+          展开
+          <ChevronDown className="h-3.5 w-3.5" />
+        </span>
+      </button>
+    </div>
+  );
+}
+
+
+
+// 轻量记录面板：只记当天体重（每日目标全部挪到「其他营养素」卡的「编辑」里改）
+// 键盘排版与「修改克重」一致（右侧 + / - 列可做加减）
+function WeightPad(props: {
+  dateLabel: string;
+  value: string;
+  onChange: (v: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+  lastWeight: number | null;
+  lastDate: string | null;
+}) {
+  const { dateLabel, value, onChange, onCancel, onConfirm, lastWeight, lastDate } = props;
+  // 临时算式：点「+ / -」后键盘输入的是第二笔，第一次「完成」只结算成新数值，第二次才提交
+  const [expr, setExpr] = useState<{ op: '+' | '-'; rhs: string } | null>(null);
+  const num = parseFloat(value);
+  const okW = Number.isFinite(num) && num > 0;
+  const cur = value;
+  const write = onChange;
+  const curNum = parseFloat(cur);
+  const baseNum = Number.isFinite(curNum) ? curNum : 0;
+  const rhsNum = expr ? parseFloat(expr.rhs) : NaN;
+  const hasRhs = !!expr && expr.rhs !== '' && Number.isFinite(rhsNum);
+  const roundFor = (n: number) => Math.round(n * 100) / 100;
+  const calc = expr && hasRhs ? Math.max(0, roundFor(expr.op === '+' ? baseNum + rhsNum : baseNum - rhsNum)) : baseNum;
+  const canFinish = !!expr || okW;
+  const press = (k: string) => {
+    if (k === 'del') {
+      if (expr) {
+        if (expr.rhs.length > 0) setExpr({ ...expr, rhs: expr.rhs.slice(0, -1) });
+        else setExpr(null);
+        return;
+      }
+      write(cur.slice(0, -1));
+      return;
+    }
+    if (k === '+' || k === '-') {
+      if (expr && hasRhs) write(String(roundFor(calc)));
+      setExpr({ op: k, rhs: '' });
+      return;
+    }
+    if (k === '.') {
+      if (expr) {
+        if (expr.rhs.includes('.')) return;
+        setExpr({ ...expr, rhs: expr.rhs === '' ? '0.' : `${expr.rhs}.` });
+        return;
+      }
+      if (cur.includes('.')) return;
+      write(cur === '' ? '0.' : `${cur}.`);
+      return;
+    }
+    if (expr) {
+      if (expr.rhs.length >= 4) return;
+      setExpr({ ...expr, rhs: expr.rhs === '0' ? k : expr.rhs + k });
+      return;
+    }
+    if (cur.includes('.') && cur.split('.')[1].length >= 2) return;
+    if (cur.length >= 6) return;
+    if (cur === '0') {
+      write(k);
+      return;
+    }
+    write(cur + k);
+  };
+  // 「完成」两段式：有临时算式先结算成新数值，再点一次才走 onConfirm 保存
+  const finish = () => {
+    if (expr) {
+      if (hasRhs) write(String(roundFor(calc)));
+      setExpr(null);
+      return;
+    }
+    onConfirm();
+  };
+  return (
+    <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          aria-label="返回"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 flex-1 truncate text-sm font-bold text-[#0F172A]">记录体重</div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-2.5 pt-2.5">
+        <div className="shrink-0 rounded-2xl bg-white p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-[#64748B]">体重</span>
+            <span className="text-[11px] font-semibold text-[#94A3B8]">{dateLabel}</span>
+          </div>
+          <div className="mt-1 flex items-end justify-center gap-1.5">
+            <span className="text-4xl font-bold leading-none tabular-nums text-[#0F172A]">{value === '' ? '0' : value}</span>
+            <span className="pb-0.5 text-sm font-semibold text-[#94A3B8]">kg</span>
+            {expr && (
+              <span className="pb-0.5 pl-0.5 text-xl font-bold leading-none tabular-nums text-[#2563EB]">
+                {expr.op} {expr.rhs}
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 text-center text-[10px] font-semibold text-[#94A3B8]">
+            {expr
+              ? hasRhs
+                ? `= ${calc} kg · 再点一次「完成」提交`
+                : '输入要加减的公斤数 · ⌫ 可退出加减'
+              : lastWeight !== null
+                ? `上次 ${lastWeight.toFixed(2)} kg${lastDate ? ` · ${lastDate.slice(5)}` : ''}`
+                : '还没有历史体重记录'}
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1" />
+      </div>
+
+      <div className="shrink-0 bg-white pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="grid grid-cols-4 border-t border-[#E2E8F0] bg-white">
+          {GRAM_KEYS.map((k, i) => {
+            const bcls = `${i % 4 === 3 ? '' : 'border-r'} ${i >= 12 ? '' : 'border-b'} border-[#E2E8F0]`;
+            const base = `flex h-14 items-center justify-center ${bcls}`;
+            if (k === 'ok') {
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  disabled={!canFinish}
+                  onClick={finish}
+                  className={`${base} text-base font-bold text-white active:brightness-95 ${canFinish ? 'bg-[#2563EB] cursor-pointer' : 'bg-[#94A3B8] cursor-not-allowed'}`}
+                >
+                  完成
+                </button>
+              );
+            }
+            if (k === 'blank') return <div key={i} className={`${base}`} />;
+            if (k === 'del' || k === '+' || k === '-') {
+              const on = expr && (k === '+' || k === '-') && expr.op === k;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => press(k)}
+                  className={`${base} text-xl font-bold text-[#475569] active:bg-[#F1F5F9] cursor-pointer ${on ? 'bg-[#E2E8F0]' : ''}`}
+                >
+                  {k === 'del' ? '⌫' : k}
+                </button>
+              );
+            }
+            return (
+              <button key={i} type="button" onClick={() => press(k)} className={`${base} text-xl font-bold text-[#0F172A] active:bg-[#F1F5F9] cursor-pointer`}>
+                {k}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 营养素目标整页编辑：和「记录 · 体重与目标」共用同一套内置数字键盘（GRAM_KEYS），不唤系统输入法
+// 点哪一格键盘就改哪一格；「完成」保存，‹ 返回放弃；点 + / - 仍是两段式算式
+function ExtraGoalPad(props: {
+  goal: IntakeGoalDraft;
+  onChange: (k: keyof IntakeGoal, v: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { goal, onChange, onCancel, onConfirm } = props;
+  type GFocus = 'c' | 'p' | 'f' | 'fb' | 'sg' | 'na' | MicroKey;
+  const [focus, setFocus] = useState<GFocus>('c');
+  const [expr, setExpr] = useState<{ op: '+' | '-'; rhs: string } | null>(null);
+  const cur = goal[focus];
+  const write = (v: string) => onChange(focus, v);
+  // 钠按整数 mg，其余都到 0.1
+  const decMax = focus === 'na' ? 0 : 1;
+  const roundFor = (n: number) => (focus === 'na' ? Math.round(n) : Math.round(n * 10) / 10);
+  const curNum = parseFloat(cur);
+  const baseNum = Number.isFinite(curNum) ? curNum : 0;
+  const rhsNum = expr ? parseFloat(expr.rhs) : NaN;
+  const hasRhs = !!expr && expr.rhs !== '' && Number.isFinite(rhsNum);
+  const calc = expr && hasRhs ? Math.max(0, roundFor(expr.op === '+' ? baseNum + rhsNum : baseNum - rhsNum)) : baseNum;
+  const canFinish = !!expr || Number.isFinite(curNum);
+  const pick = (k: GFocus) => {
+    if (focus === k) return;
+    setExpr(null);
+    setFocus(k);
+  };
+  const press = (k: string) => {
+    if (k === 'del') {
+      if (expr) {
+        if (expr.rhs.length > 0) setExpr({ ...expr, rhs: expr.rhs.slice(0, -1) });
+        else setExpr(null);
+        return;
+      }
+      write(cur.slice(0, -1));
+      return;
+    }
+    if (k === '+' || k === '-') {
+      if (expr && hasRhs) write(String(roundFor(calc)));
+      setExpr({ op: k, rhs: '' });
+      return;
+    }
+    if (k === '.') {
+      if (decMax === 0) return;
+      if (expr) {
+        if (expr.rhs.includes('.')) return;
+        setExpr({ ...expr, rhs: expr.rhs === '' ? '0.' : `${expr.rhs}.` });
+        return;
+      }
+      if (cur.includes('.')) return;
+      write(cur === '' ? '0.' : `${cur}.`);
+      return;
+    }
+    if (expr) {
+      if (expr.rhs.length >= 4) return;
+      setExpr({ ...expr, rhs: expr.rhs === '0' ? k : expr.rhs + k });
+      return;
+    }
+    if (cur.includes('.') && cur.split('.')[1].length >= decMax) return;
+    if (cur.length >= 6) return;
+    if (cur === '0') {
+      write(k);
+      return;
+    }
+    write(cur + k);
+  };
+  // 两段式「完成」：有算式先结算成新数值，再点一次才真正保存
+  const finish = () => {
+    if (expr) {
+      if (hasRhs) write(String(roundFor(calc)));
+      setExpr(null);
+      return;
+    }
+    onConfirm();
+  };
+  const macroKcalOf = (k: 'c' | 'p' | 'f') => {
+    const grams = parseFloat(goal[k]) || 0;
+    return Math.round(grams * (k === 'f' ? 9 : 4));
+  };
+  const sumKcal = macroKcalOf('c') + macroKcalOf('p') + macroKcalOf('f');
+  const unitOf = (k: GFocus) => (k === 'na' || k === 'ca' || k === 'fe' || k === 'zn' || k === 'k' || k === 'mgo' || k === 'vc' ? 'mg' : 'g');
+  const labelOf = (k: GFocus) => {
+    if (k === 'c') return '碳水';
+    if (k === 'p') return '蛋白';
+    if (k === 'f') return '脂肪';
+    if (k === 'fb') return '膳食纤维';
+    if (k === 'sg') return '添加糖上限';
+    if (k === 'na') return '钠上限';
+    return MICROS.find((m) => m.key === k)?.label ?? '';
+  };
+  // 一个可点的小格（纤维 / 糖 / 钠 / 微量元素）
+  const cell = (k: GFocus) => {
+    const active = focus === k;
+    return (
+      <button
+        key={k}
+        type="button"
+        onClick={() => pick(k)}
+        className={`rounded-xl px-2 py-1.5 text-left transition-colors cursor-pointer ${
+          active ? 'bg-[#EFF6FF] ring-1 ring-inset ring-[#2563EB]' : 'bg-[#F1F5F9]'
+        }`}
+      >
+        <span className={`text-[10px] font-semibold ${active ? 'text-[#1D4ED8]' : 'text-[#94A3B8]'}`}>{labelOf(k)}</span>
+        <span className={`mt-0.5 flex items-baseline justify-between gap-1 ${active ? 'text-[#1D4ED8]' : 'text-[#0F172A]'}`}>
+          <span className="text-base font-bold leading-tight tabular-nums">
+            {goal[k] === '' ? '—' : goal[k]}
+            {active && expr && <span className="ml-1 text-[11px] text-[#2563EB]">{expr.op} {expr.rhs}</span>}
+          </span>
+          <span className="shrink-0 text-[9px] font-normal text-[#94A3B8]">{unitOf(k)}</span>
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          aria-label="返回"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 flex-1 truncate text-sm font-bold text-[#0F172A]">营养素目标</div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pb-2.5 pt-2.5">
+        {/* 碳蛋脂：数值放大，每格下面直接标出对应热量 */}
+        <div className="shrink-0 rounded-2xl bg-white p-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[#64748B]">碳蛋脂</span>
+            <span className="text-[10px] font-bold tabular-nums text-[#1D4ED8]">
+              合计 <b className="text-sm">{fmtInt(sumKcal)}</b> kcal
+            </span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {(['c', 'p', 'f'] as const).map((k) => {
+              const active = focus === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => pick(k)}
+                  className={`rounded-xl px-2 py-1.5 text-left transition-colors cursor-pointer ${
+                    active ? 'bg-[#EFF6FF] ring-1 ring-inset ring-[#2563EB]' : 'bg-[#F1F5F9]'
+                  }`}
+                >
+                  <span className={`text-[10px] font-semibold ${active ? 'text-[#1D4ED8]' : 'text-[#94A3B8]'}`}>{labelOf(k)}</span>
+                  <span className={`mt-0.5 flex items-baseline gap-0.5 ${active ? 'text-[#1D4ED8]' : 'text-[#0F172A]'}`}>
+                    <span className="text-2xl font-bold leading-none tabular-nums">{goal[k] === '' ? '—' : goal[k]}</span>
+                    <span className="text-[9px] font-normal text-[#94A3B8]">g</span>
+                    {active && expr && <span className="ml-0.5 text-[11px] font-bold text-[#2563EB]">{expr.op} {expr.rhs}</span>}
+                  </span>
+                  <span className="mt-1 block text-[10px] font-bold tabular-nums text-[#1D4ED8]">{fmtInt(macroKcalOf(k))} kcal</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 纤维 / 添加糖 / 钠 */}
+        <div className="shrink-0 rounded-2xl bg-white p-3">
+          <div className="text-[11px] font-semibold text-[#64748B]">纤维 · 糖 · 钠</div>
+          <div className="mt-2 grid grid-cols-3 gap-2">{cell('fb')}{cell('sg')}{cell('na')}</div>
+        </div>
+
+        {/* 微量元素 */}
+        <div className="shrink-0 rounded-2xl bg-white p-3">
+          <div className="text-[11px] font-semibold text-[#64748B]">微量元素（mg）</div>
+          <div className="mt-2 grid grid-cols-3 gap-2">{MICROS.map((m) => cell(m.key))}</div>
+        </div>
+
+      </div>
+
+      {expr && (
+        <div className="shrink-0 border-t border-[#E2E8F0] bg-white px-3 py-1 text-center text-[10px] font-semibold tabular-nums text-[#2563EB]">
+          {hasRhs ? `= ${roundFor(calc)} ${unitOf(focus)} · 再点一次「完成」提交` : '输入要加减的数 · ⌫ 可退出加减'}
+        </div>
+      )}
+
+      <div className="shrink-0 bg-white pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="grid grid-cols-4 border-t border-[#E2E8F0] bg-white">
+          {GRAM_KEYS.map((k, i) => {
+            const bcls = `${i % 4 === 3 ? '' : 'border-r'} ${i >= 12 ? '' : 'border-b'} border-[#E2E8F0]`;
+            const base = `flex h-14 items-center justify-center ${bcls}`;
+            if (k === 'ok') {
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  disabled={!canFinish}
+                  onClick={finish}
+                  className={`${base} text-base font-bold text-white active:brightness-95 ${canFinish ? 'bg-[#2563EB] cursor-pointer' : 'bg-[#94A3B8] cursor-not-allowed'}`}
+                >
+                  完成
+                </button>
+              );
+            }
+            if (k === 'blank') return <div key={i} className={`${base}`} />;
+            if (k === 'del' || k === '+' || k === '-') {
+              const on = expr && (k === '+' || k === '-') && expr.op === k;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => press(k)}
+                  className={`${base} text-xl font-bold text-[#475569] active:bg-[#F1F5F9] cursor-pointer ${on ? 'bg-[#E2E8F0]' : ''}`}
+                >
+                  {k === 'del' ? '⌫' : k}
+                </button>
+              );
+            }
+            return (
+              <button key={i} type="button" onClick={() => press(k)} className={`${base} text-xl font-bold text-[#0F172A] active:bg-[#F1F5F9] cursor-pointer`}>
+                {k}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // 全屏二级页（记进某餐 / 选料）打开时锁住背后页面滚动：
 // 否则手机上会同时存在「外层页面」和「页内列表」两层可滑，拖动外层会把整页连顶栏一起推走，看着就像状态栏/时间被藏了
 function useOverlayScrollLock() {
@@ -2700,6 +3131,92 @@ function PantryTile({ name, kcal, c, p, f, defaultG, isEdited, onAdd, onLongEdit
   );
 }
 
+// ======================== DISH ROW (LONG-PRESS TO EDIT) ========================
+// 成品熟重一行：点按填克重记入摄入，长按改营养；删除放到编辑页左下角（卡片上不再挂图标）
+
+interface DishRowProps {
+  name: string;
+  kcal: number;
+  c: number;
+  p: number;
+  f: number;
+  cookedW: number;
+  onSelect: () => void;
+  onEdit: () => void;
+}
+
+function DishRow({ name, kcal, c, p, f, cookedW, onSelect, onEdit }: DishRowProps) {
+  const timerRef = useRef<number | null>(null);
+  const longFiredRef = useRef(false);
+  const startXRef = useRef(0);
+  const startYRef = useRef(0);
+  const [pressing, setPressing] = useState(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPressing(false);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    startXRef.current = e.clientX;
+    startYRef.current = e.clientY;
+    longFiredRef.current = false;
+    setPressing(true);
+    timerRef.current = window.setTimeout(() => {
+      longFiredRef.current = true;
+      setPressing(false);
+      timerRef.current = null;
+      onEdit();
+    }, 420);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (Math.abs(e.clientX - startXRef.current) > 8 || Math.abs(e.clientY - startYRef.current) > 8) {
+      clearTimer();
+    }
+  };
+
+  const handleClick = () => {
+    if (longFiredRef.current) {
+      longFiredRef.current = false;
+      return;
+    }
+    onSelect();
+  };
+
+  return (
+    <div className="flex items-center gap-2 rounded-md px-1 py-1">
+      <button
+        type="button"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={clearTimer}
+        onPointerCancel={clearTimer}
+        onPointerLeave={clearTimer}
+        onClick={handleClick}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          backgroundColor: pressing ? '#DBEAFE' : 'transparent',
+          WebkitTouchCallout: 'none',
+          WebkitUserSelect: 'none',
+          userSelect: 'none',
+        }}
+        className="min-w-0 flex-1 select-none rounded-md text-left cursor-pointer transition-colors"
+        title="点按填吃了多少克记入摄入 · 长按编辑营养"
+      >
+        <div className="truncate text-[13px] font-semibold leading-tight text-[#0F172A]">{name}</div>
+        <div className="mt-px text-[8.5px] leading-tight tabular-nums text-[#475569]">
+          <span className="font-semibold text-[#2563EB]">{fmtInt(kcal)} kcal</span>/100g · 碳 {fmt01(c)} · 蛋 {fmt01(p)} · 脂 {fmt01(f)}
+          {cookedW > 0 && <span className="ml-1 text-[#94A3B8]">（熟重 {fmtInt(cookedW)}g）</span>}
+        </div>
+      </button>
+    </div>
+  );
+}
+
 // ======================== CATALOG CARD (LONG-PRESS TO EDIT) ========================
 
 interface CatalogCardProps {
@@ -2807,17 +3324,6 @@ function CatalogCard({
           >
             {fmtInt(kcalPer100)}<span className="ml-0.5 text-[9px] font-medium opacity-85">kcal</span>
           </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit();
-            }}
-            className="rounded-lg p-1 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#1D4ED8] cursor-pointer"
-            title="编辑配方与材料"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
           {onDelete && (
             <button
               type="button"
@@ -3497,6 +4003,94 @@ export default function App() {
   // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
   // 时间区间胶囊点一下就落盘，重进沿用上次选的（默认 30 天）
   const [bodyChartRange, setBodyChartRange] = useState<BodyChartRange>(() => readBodyViewPrefs().chartRange ?? '30');
+  // 概览底部四格围度（腰/胸/手臂/腿）默认折叠，点了才展开
+  const [bodyCircOpen, setBodyCircOpen] = useState(false);
+  // 图表全屏大视图：null = 关闭；weight/bf/circ = 当前看的页签（点哪张卡进来就默认哪一页）
+  const [chartFull, setChartFull] = useState<null | 'weight' | 'bf' | 'circ'>(null);
+  // 图上全屏页的横竖屏：优先真正让系统转屏（Capacitor 原生插件 → Screen Orientation API），
+  // 只有系统给不了方向锁时，才退化成整页 CSS 旋转 90° 的横版长图
+  const [chartLandscape, setChartLandscape] = useState(false);
+  const [viewportWide, setViewportWide] = useState(() => typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+  useEffect(() => {
+    const syncWide = () => setViewportWide(window.innerWidth > window.innerHeight);
+    window.addEventListener('resize', syncWide);
+    window.addEventListener('orientationchange', syncWide);
+    return () => {
+      window.removeEventListener('resize', syncWide);
+      window.removeEventListener('orientationchange', syncWide);
+    };
+  }, []);
+  // 系统真转成横屏了就不再 CSS 旋转；系统没转成才用 CSS 兜底
+  const cssLandscape = chartLandscape && !viewportWide;
+  // 横屏时图表高度：CSS 兜底下外框局部高度 = 100vw，真转屏时外框高度 = 100vh
+  const fullChartH = cssLandscape ? 'calc(100vw - 212px)' : chartLandscape ? 'calc(100vh - 212px)' : '72vh';
+  // 真正让系统转屏：Capacitor 原生屏幕方向插件优先，退回浏览器 Screen Orientation API（须先进全屏）
+  const applyChartOrientation = (next: boolean) => {
+    setChartLandscape(next);
+    try {
+      const cap = (window as any).Capacitor;
+      const nativeSO = cap?.Plugins?.ScreenOrientation;
+      if (nativeSO && typeof nativeSO.lock === 'function') {
+        if (next) void nativeSO.lock({ orientation: 'landscape' });
+        else void nativeSO.unlock();
+        return;
+      }
+    } catch {
+      /* 没有原生插件，继续试浏览器 API */
+    }
+    try {
+      const so = (screen as any).orientation;
+      if (so && typeof so.lock === 'function') {
+        if (next) {
+          const el = document.documentElement as any;
+          const req = el.requestFullscreen || el.webkitRequestFullscreen;
+          const d0 = document as any;
+          const enteredFullscreen = !d0.fullscreenElement;
+          Promise.resolve(req ? req.call(el) : null)
+            .then(() => so.lock('landscape'))
+            .catch(() => {
+              /* 锁不住方向就交给 cssLandscape 兜底；进过全屏的要退出来，别留下黑屏全屏态 */
+              if (enteredFullscreen && d0.fullscreenElement && typeof d0.exitFullscreen === 'function') {
+                try {
+                  void Promise.resolve(d0.exitFullscreen()).catch(() => undefined);
+                } catch {
+                  /* ignore */
+                }
+              }
+            });
+        } else {
+          try {
+            so.unlock();
+          } catch {
+            /* ignore */
+          }
+          const d = document as any;
+          if (d.fullscreenElement && typeof d.exitFullscreen === 'function') {
+            try {
+              void Promise.resolve(d.exitFullscreen()).catch(() => undefined);
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      }
+    } catch {
+      /* 环境不支持方向锁，直接用 CSS 兜底 */
+    }
+  };
+  // 体脂（体脂率/去脂体重）与围度（腰/胸/大腿/手臂）各自曲线的显示开关：同一张图里逐条开/关
+  const [bfShow, setBfShow] = useState<{ bodyFat: boolean; leanMass: boolean }>({ bodyFat: true, leanMass: true });
+  // 体脂图主线选择（像体重卡一样）：实际体脂 / 体脂 14 日均；去脂体重：实际 / 30 日均
+  const [bfMain, setBfMain] = useState<'actual' | 'avg'>('avg');
+  const [leanMain, setLeanMain] = useState<'actual' | 'avg'>('avg');
+  const [circShow, setCircShow] = useState<{ waist: boolean; chest: boolean; thigh: boolean; arm: boolean }>({ waist: true, chest: true, thigh: true, arm: true });
+  // 围度四条曲线各自的主线选择：avg = 14 日均为主（默认），actual = 实测为主
+  const [circMain, setCircMain] = useState<{ waist: 'avg' | 'actual'; chest: 'avg' | 'actual'; thigh: 'avg' | 'actual'; arm: 'avg' | 'actual' }>({
+    waist: 'avg',
+    chest: 'avg',
+    thigh: 'avg',
+    arm: 'avg',
+  });
   const [bodyEnergyMode, setBodyEnergyMode] = useState<'deficit' | 'intake'>('deficit');
   // 体重趋势图主线：ma7 = 7 日均为主（默认），actual = 实际体重为主；副线一律灰虚线
   const [bodyWeightMain, setBodyWeightMain] = useState<'ma7' | 'actual'>('ma7');
@@ -3506,13 +4100,11 @@ export default function App() {
   const [simTargetBf, setSimTargetBf] = useState<number>(() =>
     clampSim(readSimPrefs().targetBf, 7, 22, 10, 0.5),
   );
-  const [simWeeklyRate, setSimWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().weeklyRate, 0.4, 1.9, 0.9, 0.5));
+  const [simWeeklyRate, setSimWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().weeklyRate, 0.4, 1.9, 0.9, 0.01));
   const [simBulkGainKg, setSimBulkGainKg] = useState<number>(() => clampSim(readSimPrefs().bulkGainKg, 1, 8, 3));
   const [simBulkWeeklyRate, setSimBulkWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().bulkWeeklyRate, 0.1, 1, 0.3));
   // 目标模拟器默认折叠（只留标题行，点标题展开），不进存储、每次进页面都是收起
   const [simOpen, setSimOpen] = useState(false);
-  // 每周统计汇总：固定 4 行，用上下箭头翻更早的周（避免嵌套滚动在手机上被手势吃掉）
-  const [weekWin, setWeekWin] = useState(0);
   // 模拟器滑块值随拖随存：任何一次改动立刻落盘（隐私模式写失败则静默忽略）
   useEffect(() => {
     try {
@@ -3541,6 +4133,63 @@ export default function App() {
     }
   }, [bodyChartRange, cheatCycle, bandMode]);
   const bodyData = useMemo(() => bodyCompute(bodyRecords, bodyParams), [bodyRecords, bodyParams]);
+
+
+  // 记录面板落到哪一天：跟随摄入页当前日期（周四的卡片就记周四），默认今天
+  const [weightPadDate, setWeightPadDate] = useState<string>(() => localDateKey());
+  // 打开记录面板：落在摄入页当前这一天，体重默认取该日已有值 → 该日之前最近一次 → 当前体重
+  const openWeightPad = (dateKey?: string) => {
+    const key = (dateKey || localDateKey()).slice(0, 10);
+    setWeightPadDate(key);
+    const ownRec = bodyRecords.find((r) => r.date === key && r.weight !== null && Number(r.weight) > 0);
+    const beforeRec = bodyRecords
+      .filter((r) => r.date < key && r.weight !== null && Number(r.weight) > 0)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    const w = ownRec?.weight ?? beforeRec?.weight ?? bodyData.summary?.curWeight ?? null;
+    setWeightPad(w !== null && Number.isFinite(Number(w)) && Number(w) > 0 ? String(Math.round(Number(w) * 100) / 100) : '');
+  };
+
+  // 保存当天体重：写进身体数据表（同一天已有记录就只改 weight，不动围度/摄入；目标一概不碰）
+  const saveWeightPad = () => {
+    const v = parseFloat(weightPad ?? '');
+    if (!Number.isFinite(v) || v <= 0) return;
+    const kg = Math.round(v * 100) / 100;
+    const targetDate = weightPadDate || localDateKey();
+    setBodyRecords((prev) => {
+      const map = new Map(prev.map((r) => [r.date, r] as const));
+      const cur = map.get(targetDate);
+      if (cur) {
+        map.set(targetDate, { ...cur, weight: kg, updatedAt: Date.now() });
+      } else {
+        map.set(targetDate, {
+          date: targetDate,
+          weight: kg,
+          waist: null,
+          chest: null,
+          arm: null,
+          thigh: null,
+          skinfold: null,
+          customBf: null,
+          intake: null,
+          updatedAt: Date.now(),
+        } as BodyRecord);
+      }
+      return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
+    });
+    setWeightPad(null);
+    showToast(
+      targetDate === localDateKey()
+        ? `已记录今日体重 ${kg.toFixed(2)} kg`
+        : `已记录 ${dateLabel(targetDate)} 体重 ${kg.toFixed(2)} kg`,
+    );
+  };
+  // 「上次」提示：面板打开的那一天之前、最近一次有体重的记录
+  const weightPadPrev = useMemo(() => {
+    const rows = bodyRecords
+      .filter((r) => r.date < weightPadDate && r.weight !== null && Number(r.weight) > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return rows.length ? rows[rows.length - 1] : null;
+  }, [bodyRecords, weightPadDate]);
   const bodyWeekNums = useMemo(() => {
     const set = new Set<number>();
     bodyData.rows.forEach((r) => set.add(r.weekNum));
@@ -3650,6 +4299,45 @@ export default function App() {
 
   // 摄入页长按进入多选：复制到某天某餐 / 合成一份新菜谱进目录
   const [selIntake, setSelIntake] = useState<string[]>([]);
+  // 摄入页「其他营养素」卡默认折叠（只显示纤维/添加糖/钠各一行，展开才看进度条与微量元素）
+  const extraLongTimer = useRef<number | null>(null);
+  const extraLongFired = useRef(false);
+  const [extraOpen, setExtraOpen] = useState(false);
+  // 「其他营养素」卡右上角「编辑」的草稿：碳蛋脂 + 纤维 / 糖 / 钠 / 微量元素（热量按碳蛋脂 4-4-9 反算，不单独改）
+  const [extraGoalDraft, setExtraGoalDraft] = useState<IntakeGoalDraft | null>(null);
+  const openExtraGoal = () => setExtraGoalDraft(goalDraftFromGoal(intakeGoal));
+  const saveExtraGoal = () => {
+    if (!extraGoalDraft) return;
+    const g = extraGoalDraft;
+    const num = (s: string, dflt: number) => {
+      const x = parseFloat(s);
+      return Number.isFinite(x) && x > 0 ? x : dflt;
+    };
+    setIntakeGoal((prev) => {
+      const next = {
+        ...prev,
+        c: num(g.c, prev.c),
+        p: num(g.p, prev.p),
+        f: num(g.f, prev.f),
+        fb: num(g.fb, prev.fb),
+        sg: num(g.sg, prev.sg),
+        na: num(g.na, prev.na),
+        ca: num(g.ca, prev.ca),
+        fe: num(g.fe, prev.fe),
+        zn: num(g.zn, prev.zn),
+        k: num(g.k, prev.k),
+        mgo: num(g.mgo, prev.mgo),
+        vc: num(g.vc, prev.vc),
+      };
+      // 每日热量目标＝碳水×4 + 蛋白×4 + 脂肪×9，保存时一律按新宏量重算（热量没有单独的编辑入口了）
+      const k2 = parseFloat(kcalFromMacros(String(next.c), String(next.p), String(next.f)) || '');
+      return Number.isFinite(k2) && k2 > 0 ? { ...next, kcal: Math.round(k2) } : next;
+    });
+    showToast('营养素目标已更新');
+    setExtraGoalDraft(null);
+  };
+  // 摄入页顶部「已摄入 / 目标」卡点开 = 轻量记当前所在日期那天的体重（自带数字键盘）；null 表示未打开
+  const [weightPad, setWeightPad] = useState<string | null>(null);
   const [copyPanelOpen, setCopyPanelOpen] = useState(false);
   const [copyDate, setCopyDate] = useState<string>(() => localDateKey());
   const [copyMealSel, setCopyMealSel] = useState<MealId>('lunch');
@@ -3899,7 +4587,6 @@ export default function App() {
   const [coverRenameInput, setCoverRenameInput] = useState('');
   // 摄入页「只改克重」小弹窗：base 是这一笔原来的克重，用来等比缩放营养
   const [intakeGEdit, setIntakeGEdit] = useState<{ id: string; name: string; g: string; base: number } | null>(null);
-  const [intakeGoalDraft, setIntakeGoalDraft] = useState<IntakeGoalDraft | null>(null);
 
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams });
@@ -3931,6 +4618,44 @@ export default function App() {
     return acc;
   }, [intakeDayEntries]);
   const intakeRemain = intakeGoal.kcal - intakeDayTotals.kcal;
+
+  // ---- 摄入量自动同步进身体数据表 ----
+  // 任何一天的摄入条目发生变化，就把该天热量总和写回 bodyRecords 对应日期的 intake（已一致则不动，避免死循环）
+  useEffect(() => {
+    const byDate = new Map<string, number>();
+    intakeLog.forEach((e) => {
+      byDate.set(e.date, (byDate.get(e.date) || 0) + (e.kcal || 0));
+    });
+    if (byDate.size === 0) return;
+    setBodyRecords((prev) => {
+      const map = new Map(prev.map((r) => [r.date, r] as const));
+      let changed = false;
+      byDate.forEach((kcal, date) => {
+        const k = Math.round(kcal);
+        const cur = map.get(date);
+        if (!cur) {
+          map.set(date, {
+            date,
+            weight: null,
+            waist: null,
+            chest: null,
+            arm: null,
+            thigh: null,
+            skinfold: null,
+            customBf: null,
+            intake: k,
+            updatedAt: Date.now(),
+          } as BodyRecord);
+          changed = true;
+        } else if (cur.intake !== k) {
+          map.set(date, { ...cur, intake: k, updatedAt: Date.now() });
+          changed = true;
+        }
+      });
+      if (!changed) return prev;
+      return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
+    });
+  }, [intakeLog]);
 
   // ---- 近 7 / 30 天趋势（按天汇总，锚点=今天） ----
   const [intakeRange] = useState<7 | 30>(7);
@@ -8903,7 +9628,6 @@ export default function App() {
                       const s = bodyData.summary!;
                       const isBulk = bodyParams.mode === 'bulk';
                       const latest = rows[rows.length - 1];
-                      const latestBfRow = [...rows].reverse().find((r) => r.bodyFat !== null) ?? null;
                       const latestWaistRow = [...rows].reverse().find((r) => r.waist !== null) ?? null;
                       const latestChestRow = [...rows].reverse().find((r) => r.chest !== null) ?? null;
                       const latestArmRow = [...rows].reverse().find((r) => r.arm !== null) ?? null;
@@ -8950,6 +9674,164 @@ export default function App() {
                         isSunday: r.isSunday,
                         };
                       });
+
+                      // ── 曲线用数据（按天铺满）：连续 ≥14 天没有数据就不连线，缺的日期按天等比留空
+                      // 缺 13 天以内按线性补点连上（等价于原来 connectNulls 的连线效果），连续缺失 ≥14 天才断开
+                      const GAP_BREAK_DAYS = 14;
+                      const LINE_KEYS = ['weight', 'weightMA7', 'bodyFat', 'leanMass', 'waist', 'chest', 'thigh', 'arm'] as const;
+                      const lineData = (() => {
+                        const emptyRow = (key: string, tsMs: number) => ({
+                          date: key,
+                          label: key.slice(5),
+                          ts: tsMs,
+                          weight: null as number | null,
+                          wChanged: false,
+                          chg: {} as Record<string, boolean>,
+                          weightMA7: null as number | null,
+                          bodyFat: null as number | null,
+                          leanMass: null as number | null,
+                          waist: null as number | null,
+                          chest: null as number | null,
+                          arm: null as number | null,
+                          thigh: null as number | null,
+                          intake: null as number | null,
+                          tdee: null as number | null,
+                          deficit: null as number | null,
+                          isSunday: false,
+                          _synKeys: [] as string[],
+                        });
+                        if (chartData.length === 0) return [] as any[];
+                        const byDate: Record<string, any> = {};
+                        chartData.forEach((d) => {
+                          byDate[d.date] = { ...d, _synKeys: [] as string[] };
+                        });
+                        const startTs = chartData[0].ts;
+                        const endTs = chartData[chartData.length - 1].ts;
+                        const spanDays = Math.max(0, Math.round((endTs - startTs) / 86400000));
+                        const grid: any[] = [];
+                        for (let i = 0; i <= spanDays; i++) {
+                          const tsMs = startTs + i * 86400000;
+                          const dt = new Date(tsMs);
+                          const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                          grid.push(byDate[key] ?? emptyRow(key, tsMs));
+                        }
+                        // 逐条曲线判断缺口：中间连续缺失 <14 天 → 线性补点；连续缺失 ≥14 天则留 null 让线断开
+                        LINE_KEYS.forEach((k) => {
+                          let prev = -1;
+                          for (let i = 0; i < grid.length; i++) {
+                            const v = (grid[i] as any)[k];
+                            if (v === null || v === undefined) continue;
+                            if (prev >= 0) {
+                              const step = i - prev;
+                              if (step > 1 && step - 1 < GAP_BREAK_DAYS) {
+                                const v0 = Number((grid[prev] as any)[k]);
+                                const v1 = Number((grid[i] as any)[k]);
+                                for (let j = prev + 1; j < i; j++) {
+                                  (grid[j] as any)[k] = v0 + ((v1 - v0) * (j - prev)) / step;
+                                  (grid[j] as any)._synKeys.push(k);
+                                }
+                              }
+                            }
+                            prev = i;
+                          }
+                        });
+                        // 体脂 14 日均 / 去脂体重 30 日均：在「按天铺好的曲线值」上做尾部窗口均值（含线性补点，窗口才连续不跳）
+                        // 窗口内至少 2 个有效日才出值；连续缺失 ≥14 天的长空档没有值（补点没做），曲线自然断开
+                        const rollAvg = (key: string, i: number, days: number) => {
+                          let sum = 0;
+                          let n = 0;
+                          for (let j = Math.max(0, i - days + 1); j <= i; j++) {
+                            const v = (grid[j] as any)[key];
+                            if (v === null || v === undefined) continue;
+                            sum += Number(v);
+                            n++;
+                          }
+                          return n >= 2 ? sum / n : null;
+                        };
+                        for (let i = 0; i < grid.length; i++) {
+                          (grid[i] as any).bfTrend14 = rollAvg('bodyFat', i, 14);
+                          (grid[i] as any).leanAvg30 = rollAvg('leanMass', i, 30);
+                          (grid[i] as any).waistAvg14 = rollAvg('waist', i, 14);
+                          (grid[i] as any).chestAvg14 = rollAvg('chest', i, 14);
+                          (grid[i] as any).thighAvg14 = rollAvg('thigh', i, 14);
+                          (grid[i] as any).armAvg14 = rollAvg('arm', i, 14);
+                        }
+                        return grid;
+                      })();
+
+                      // 体成分 / 围度：同一张图里每条曲线一个显示开关（图例胶囊），点一下只看/隐藏该曲线
+                      const BF_SERIES = [
+                        { key: 'bodyFat', name: '体脂率', color: '#6366F1' },
+                        { key: 'leanMass', name: '去脂体重', color: '#10B981' },
+                      ];
+                      const CIRC_SERIES = [
+                        { key: 'waist', avgKey: 'waistAvg14', name: '腰围', short: '腰', color: '#F59E0B' },
+                        { key: 'chest', avgKey: 'chestAvg14', name: '胸围', short: '胸', color: '#3B82F6' },
+                        { key: 'thigh', avgKey: 'thighAvg14', name: '大腿', short: '腿', color: '#8B5CF6' },
+                        { key: 'arm', avgKey: 'armAvg14', name: '手臂', short: '臂', color: '#10B981' },
+                      ];
+                      // 围度单条曲线的主/副两线：主线满色加粗（实测为主时才点实测点），副线同色淡虚线
+                      const renderCircLines = (cfg: any, main: 'avg' | 'actual', wMain: number) => {
+                        const mainKey = main === 'actual' ? cfg.key : cfg.avgKey;
+                        const subKey = main === 'actual' ? cfg.avgKey : cfg.key;
+                        return (
+                          <>
+                            <Line type="monotone" dataKey={subKey} name={`${cfg.name} 副线`} stroke={cfg.color} strokeOpacity={0.35} strokeWidth={Math.max(1.2, wMain - 1.2)} strokeDasharray="4 2" dot={false} isAnimationActive={false} />
+                            <Line
+                              type="monotone"
+                              dataKey={mainKey}
+                              name={cfg.name}
+                              stroke={cfg.color}
+                              strokeWidth={wMain}
+                              dot={(p: any) => (main === 'actual' && p.payload?.chg?.[cfg.key] ? <circle key={p.key} cx={p.cx} cy={p.cy} r={wMain > 2.4 ? 3.2 : 2.5} fill={cfg.color} /> : <g key={p.key} />)}
+                              isAnimationActive={false}
+                            />
+                          </>
+                        );
+                      };
+                      // 至少保留一条曲线，避免把图点成全空
+                      const toggleSeriesShow = (show: any, setShow: any, key: string) => {
+                        const next: any = { ...show, [key]: show[key] === false };
+                        if (Object.keys(next).every((k) => next[k] === false)) return;
+                        setShow(next);
+                      };
+                      // 单条曲线的显示开关胶囊（带色点 + 名字，关掉的变灰底删除线）
+                      const renderSeriesChip = (s: any, on: boolean, onToggle: () => void, fs: number, label?: string, tight = false) => (
+                        <button
+                          key={s.key}
+                          type="button"
+                          onClick={onToggle}
+                          className={`flex shrink-0 items-center rounded-md font-semibold transition cursor-pointer ${
+                            tight ? 'gap-0.5 px-0.5 py-0.5' : 'gap-1 border px-1.5 py-0.5'
+                          } ${tight ? '' : on ? 'border-slate-200 bg-white text-slate-600' : 'border-transparent bg-[#F1F5F9] text-slate-400'} ${
+                            tight ? (on ? 'text-slate-600' : 'text-slate-400') : ''
+                          }`}
+                          style={{ fontSize: fs }}
+                        >
+                          <i className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: on ? s.color : '#CBD5E1' }} />
+                          <span className={on ? '' : 'line-through'}>{label ?? s.name}</span>
+                        </button>
+                      );
+                      // 主线选择胶囊（同体重卡那排「7 日均 / 实际体重」）：点按时阻止冒泡，避免误触整卡进全屏
+                      // color = 该指标自身的曲线色，选中态底色跟着走
+                      const renderSegToggle = (opts: { id: string; label: string; title?: string }[], value: string, setValue: (v: any) => void, fs: number, color = '#0F172A', tight = false) => (
+                        <div className="inline-flex shrink-0 rounded-md bg-[#F1F5F9] p-0.5" onClick={(e) => e.stopPropagation()} style={{ fontSize: fs }}>
+                          {opts.map((o) => (
+                            <button
+                              key={o.id}
+                              type="button"
+                              title={o.title}
+                              onClick={() => setValue(o.id)}
+                              className={`rounded font-semibold transition cursor-pointer ${tight ? 'px-0.5 py-0.5' : 'px-1.5 py-0.5'} ${
+                                value === o.id ? 'text-white' : 'text-slate-500 hover:bg-slate-100'
+                              }`}
+                              style={value === o.id ? { background: color } : undefined}
+                            >
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                      );
 
                       // 时间轴刻度格式化（MM-DD）；跨年长区间改用 年/月/日，避免两个「04-xx」分不清年份
                       const xSpanDays = chartData.length ? (chartData[chartData.length - 1].ts - chartData[0].ts) / 86400000 : 0;
@@ -9048,6 +9930,17 @@ export default function App() {
                       const baseLabel = baseDateKey ? '较基准' : '较首条';
                       const diffText = (d: number | null, unit: string, digits = 1) => (d === null ? undefined : `${baseLabel} ${bFmtSigned(d, digits)} ${unit}`);
 
+                      // 皮褶总和（体脂率格内展示）：最新一次 + 相对基准的变化
+                      const skLast = rows.reduce<number | null>(
+                        (acc, r) => (r.skinfold !== null && r.skinfold !== undefined ? Number(r.skinfold) : acc),
+                        null
+                      );
+                      const skFirst = (() => {
+                        const hit = baseRows.find((r) => r.skinfold !== null && r.skinfold !== undefined && !isNaN(Number(r.skinfold)));
+                        return hit ? Number(hit.skinfold) : skLast;
+                      })();
+                      const skDiff = skLast !== null && skFirst !== null ? skLast - skFirst : null;
+
                       const kicker = (k: string, v: string, s2?: string, cls = 'text-slate-900') => (
                         <div className="flex items-center justify-between gap-2 py-2">
                           <div className="min-w-0">
@@ -9057,6 +9950,12 @@ export default function App() {
                           <div className={`shrink-0 text-right text-xs font-semibold tabular-nums ${cls}`}>{v}</div>
                         </div>
                       );
+
+                      // 今日摄入（概览第一屏用）：直接按今天的 intakeLog 汇总热量
+                      const todayKeyStr = localDateKey(new Date());
+                      const todayIntakeKcal = intakeLog
+                        .filter((e) => e.date === todayKeyStr)
+                        .reduce((a, e) => a + (e.kcal || 0), 0);
 
                       return (
                         <>
@@ -9139,9 +10038,6 @@ export default function App() {
                               <div className=" p-3.5">
                                 <div className="mb-1 flex items-center justify-between">
                                   <span className="text-xs text-slate-500">当前体脂率</span>
-                                  {latestBfRow && (
-                                    <span className="text-[11px] text-slate-400">{latestBfRow.date.slice(5)}{latestBfRow.bfIsManual ? ' 实测' : ' 皮褶'}</span>
-                                  )}
                                 </div>
                                 <div className="flex items-baseline gap-1.5">
                                   <span className="text-xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
@@ -9149,6 +10045,36 @@ export default function App() {
                                 </div>
                                 <div className="mt-2 text-[11px] tabular-nums text-slate-500">
                                   去脂体重 <span className="font-semibold text-slate-800">{bFmt(s.curLean, 2)} kg</span>
+                                </div>
+                                <div className="mt-1 text-[11px] tabular-nums text-slate-500">
+                                  皮褶总和{' '}
+                                  <span className="font-semibold text-slate-800">
+                                    {skLast === null ? '—' : `${bFmt(skLast, 0)} mm`}
+                                  </span>
+                                  {skDiff !== null && (
+                                    <span className={`ml-1 font-medium ${skDiff < 0 ? 'text-emerald-600' : skDiff > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
+                                      {bFmtSigned(skDiff, 0)} mm
+                                    </span>
+                                  )}
+                                  {skFirst !== null && (
+                                    <span className="font-normal text-slate-400">
+                                      （{baseDateKey ? '基准' : '首条'} {bFmt(skFirst, 0)}）
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className=" p-3.5">
+                                <div className="mb-1 flex items-center justify-between">
+                                  <span className="text-xs text-slate-500">今日摄入</span>
+                                  <span className="text-[11px] text-slate-400">{localDateKey(new Date()).slice(5)}</span>
+                                </div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-xl font-bold tabular-nums text-slate-900">{bFmt(todayIntakeKcal, 0)}</span>
+                                  <span className="text-xs text-slate-400">kcal</span>
+                                </div>
+                                <div className="mt-2 text-[11px] tabular-nums text-slate-500">
+                                  目标 <span className="font-semibold text-slate-800">{bFmt(intakeGoal.kcal, 0)} kcal</span>
                                 </div>
                               </div>
 
@@ -9176,28 +10102,70 @@ export default function App() {
                               </div>
 
                               <div className=" border-slate-100 p-3.5">
-                                <div className="mb-1 flex items-center justify-between">
-                                  <span className="text-xs text-slate-500">累计周均速度</span>
-                                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isBulk ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
-                                    {isBulk ? '增肌期' : '减脂期'}
-                                  </span>
-                                </div>
-                                <div className="flex items-baseline gap-1.5">
-                                  <span className="text-xl font-bold tabular-nums text-slate-900">{bFmt(Math.abs(s.avgWeeklyLossKg ?? 0), 2)}</span>
-                                  <span className="text-xs text-slate-400">kg/周</span>
-                                </div>
-                                <div className="mt-2 text-[11px] tabular-nums text-slate-500">
-                                  共 {s.count} 条 · {s.trackDays} 天
-                                </div>
+                                {(() => {
+                                  // 正常速度区间：当前体重 ×（减脂 0.7~1.3 %/周 / 增肌 0.25~0.5 %/周）
+                                  const spd = Math.abs(s.avgWeeklyLossKg ?? 0);
+                                  const baseW = s.curWeight ?? 0;
+                                  const pMin = isBulk ? bodyParams.weeklyGainMinPct : bodyParams.weeklyLossMinPct;
+                                  const pMax = isBulk ? bodyParams.weeklyGainMaxPct : bodyParams.weeklyLossMaxPct;
+                                  const lo = (baseW * pMin) / 100;
+                                  const hi = (baseW * pMax) / 100;
+                                  const fast = spd > hi + 0.02;
+                                  const slow = spd < lo - 0.02;
+                                  const tone = fast ? 'text-amber-600' : slow ? 'text-sky-600' : 'text-emerald-600';
+                                  const tip = fast
+                                    ? isBulk
+                                      ? '偏快 · 增重过快，多长脂肪'
+                                      : '偏快 · 当心掉肌肉'
+                                    : slow
+                                      ? isBulk
+                                        ? '偏慢 · 可适当加餐'
+                                        : '偏慢 · 可再收紧一点'
+                                      : isBulk
+                                        ? '正常 · 匀速增肌'
+                                        : '正常 · 匀速掉秤';
+                                  return (
+                                    <>
+                                      <div className="mb-1 flex items-center justify-between">
+                                        <span className="text-xs text-slate-500">累计周均速度</span>
+                                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isBulk ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}`}>
+                                          {isBulk ? '增肌期' : '减脂期'}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-baseline gap-1.5">
+                                        <span className="text-xl font-bold tabular-nums text-slate-900">{bFmt(spd, 2)}</span>
+                                        <span className="text-xs text-slate-400">kg/周</span>
+                                      </div>
+                                      <div className={`mt-2 flex items-center gap-1 text-[11px] font-medium ${tone}`}>
+                                        {fast ? (
+                                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                        ) : slow ? (
+                                          <TrendingDown className="h-3.5 w-3.5 shrink-0" />
+                                        ) : (
+                                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                        )}
+                                        <span className="tabular-nums">{tip}</span>
+                                      </div>
+                                      <div className="mt-1 text-[11px] tabular-nums text-slate-500">
+                                        正常 {bFmt(lo, 2)}~{bFmt(hi, 2)} kg/周
+                                        <span className="text-slate-400">
+                                          （{pMin}~{pMax}% × {bFmt(baseW, 1)}kg）
+                                        </span>
+                                      </div>
+                                      <div className="mt-1 text-[11px] tabular-nums text-slate-400">
+                                        共 {s.count} 条 · {s.trackDays} 天
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                               </div>
 
-                            {/* 围度五项：接在同一网格里，避免奇数项留下半行空白 */}
-                              {[
-                                { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
+                            {/* 围度四项：默认折叠成一行，点「展开」才显示（皮褶总和已并入上方「当前体脂率」格） */}
+                            {bodyCircOpen && [
+                              { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
                                 { key: 'chest' as const, label: '胸围', unit: 'cm', d: 1 },
                                 { key: 'arm' as const, label: '手臂围', unit: 'cm', d: 1 },
                                 { key: 'thigh' as const, label: '大腿围', unit: 'cm', d: 1 },
-                                { key: 'skinfold' as const, label: '皮褶总和', unit: 'mm', d: 0 },
                               ].map((mf) => {
                                 const vals = rows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined);
                                 if (vals.length === 0) {
@@ -9227,6 +10195,7 @@ export default function App() {
                                   </div>
                                 );
                               })}
+                            <CircFold open={bodyCircOpen} onToggle={() => setBodyCircOpen((v) => !v)} label="围度（腰围 / 胸围 / 手臂围 / 大腿围）" />
                             </div>
                           </div>
 
@@ -9359,6 +10328,16 @@ export default function App() {
                             const anchorEff = cheatIsReal ? cheatAnchor : null;
                             // 额度 = 周期预算 −（周期 − 1）天 × 滚动日均
                             const cheatCap = keepV === null ? null : cycleBudget - (cycleN - 1) * keepV;
+                            // 当前起算公式下的日均热量缺口：同一窗口（近 cheatCycle 天）日均 TDEE − 日均摄入，负数为缺口
+                            const tdeeV = (() => {
+                              const arr = dayPts.filter((p) => p.tdee !== null);
+                              return arr.length ? arr.reduce((a, b) => a + (b.tdee as number), 0) / arr.length : null;
+                            })();
+                            const dayDeficit = keepV === null || tdeeV === null ? null : keepV - tdeeV;
+                            // 目标口径：把模拟器的每日上限（capDaily）当「按目标该吃的量」，换算成同一符号的应有缺口/盈余
+                            // 负=缺口，与上面的 dayDeficit 同号，可直接相减看偏差
+                            const targetDef = tdeeV === null ? null : capDaily - tdeeV;
+                            const defDiff = dayDeficit === null || targetDef === null ? null : dayDeficit - targetDef;
                             return (
                               <div className="rounded-2xl  bg-white p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -9583,6 +10562,36 @@ export default function App() {
                                       <span>还没标放纵餐，先按{rangeLabel}日均 {bFmt(keepV ?? 0, 0)} 估：{cycleN} 天预算 {bFmt(cycleBudget, 0)} − {cycleN - 1} 天 {bFmt((cycleN - 1) * (keepV ?? 0), 0)}</span>
                                     )}
                                   </div>
+                                  {/* 缺口口径：实际（历史记录算出来）vs 目标（模拟器速率隐含），同号可直接比 */}
+                                  {dayDeficit !== null && (
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] leading-relaxed tabular-nums text-slate-400">
+                                      <span>
+                                        实际{isBulk ? '盈余' : '缺口'}{' '}
+                                        <b className={`font-semibold ${dayDeficit <= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                          {bFmtSigned(dayDeficit, 0)}
+                                        </b>
+                                      </span>
+                                      {targetDef !== null && (
+                                        <span>
+                                          目标{isBulk ? '盈余' : '缺口'}{' '}
+                                          <b className={`font-semibold ${targetDef <= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                            {bFmtSigned(targetDef, 0)}
+                                          </b>
+                                        </span>
+                                      )}
+                                      {defDiff !== null && Math.abs(defDiff) >= 1 && (
+                                        <span className="text-slate-500">
+                                          {isBulk
+                                            ? defDiff > 0
+                                              ? `比目标多盈余 ${bFmt(defDiff, 0)}`
+                                              : `比目标少盈余 ${bFmt(Math.abs(defDiff), 0)}`
+                                            : defDiff < 0
+                                              ? `比目标多缺 ${bFmt(Math.abs(defDiff), 0)}`
+                                              : `比目标少缺 ${bFmt(defDiff, 0)}`}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -9754,14 +10763,20 @@ export default function App() {
                           </div>
 
                           {/* 体重趋势 + 能量 */}
-                          <div className="rounded-2xl  bg-white p-4">
+                          <div
+                            className="rounded-2xl  bg-white p-4 cursor-pointer"
+                            title="点按看全屏大图"
+                            onClick={() => setChartFull('weight')}
+                          >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
                                 <h3 className="text-sm font-semibold text-slate-900">体重趋势 (kg)</h3>
                                 <p className="text-[11px] text-slate-500">
-                                  蓝线 = {bodyWeightMain === 'ma7' ? '7 日均' : '实际体重'} · 灰虚线 = {bodyWeightMain === 'ma7' ? '实际体重' : '7 日均'} · 绿虚线 = 目标 · 蓝点 = 周日基准日
+                                  蓝线 = {bodyWeightMain === 'ma7' ? '7 日均' : '实际体重'} · 灰虚线 = {bodyWeightMain === 'ma7' ? '实际体重' : '7 日均'} · 绿虚线 = 目标
                                 </p>
                               </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <Maximize2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                               <div className="shrink-0 inline-flex rounded-lg  bg-[#F1F5F9] p-0.5">
                                 {([
                                   { id: 'ma7', label: '7 日均' },
@@ -9770,14 +10785,19 @@ export default function App() {
                                   <button
                                     key={m.id}
                                     type="button"
-                                    onClick={() => setBodyWeightMain(m.id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setBodyWeightMain(m.id);
+                                    }}
                                     className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                                      bodyWeightMain === m.id ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
+                                      bodyWeightMain === m.id ? 'text-white' : 'text-slate-500 hover:bg-slate-100'
                                     }`}
+                                    style={bodyWeightMain === m.id ? { background: '#2563EB' } : undefined}
                                   >
                                     {m.label}
                                   </button>
                                 ))}
+                              </div>
                               </div>
                             </div>
                             {chartData.filter((d) => d.weight !== null).length < 2 ? (
@@ -9785,7 +10805,7 @@ export default function App() {
                             ) : (
                               <div className="mt-2 h-56 w-full">
                                 <ResponsiveContainer width="100%" height="100%">
-                                  <ComposedChart data={chartData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
+                                  <ComposedChart data={lineData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
                                     <defs>
                                       <linearGradient id="rmWeightFill" x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="0%" stopColor="#2563EB" stopOpacity={0.16} />
@@ -9813,17 +10833,19 @@ export default function App() {
                                         const row: any = payload[0]?.payload || {};
                                         const w = row.weight;
                                         const ma = row.weightMA7;
-                                        const fmt2 = (v: any) => (v === null || v === undefined || Number.isNaN(Number(v)) ? '—' : `${Number(v).toFixed(2)} kg`);
+                                        // 补点连线的日期没有真实记录，hover 时显示「—」，不把插值当实测
+                                        const syn = (k: string) => Array.isArray(row._synKeys) && row._synKeys.includes(k);
+                                        const fmt2 = (v: any, k: string) => (syn(k) || v === null || v === undefined || Number.isNaN(Number(v)) ? '—' : `${Number(v).toFixed(2)} kg`);
                                         return (
                                           <div className="rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 shadow-lg">
                                             <div className="mb-1 text-[10px] font-semibold text-slate-500">{row.date ? row.date.replace(/-/g, '/') : ''}</div>
                                             <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
                                               <span className="text-slate-500">实际体重</span>
-                                              <span className="font-semibold text-slate-900">{fmt2(w)}</span>
+                                              <span className="font-semibold text-slate-900">{fmt2(w, 'weight')}</span>
                                             </div>
                                             <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
                                               <span className="text-slate-500">7 日均</span>
-                                              <span className="font-semibold text-[#2563EB]">{fmt2(ma)}</span>
+                                              <span className="font-semibold text-[#2563EB]">{fmt2(ma, 'weightMA7')}</span>
                                             </div>
                                           </div>
                                         );
@@ -9838,7 +10860,6 @@ export default function App() {
                                       strokeWidth={1.2}
                                       strokeDasharray="4 3"
                                       dot={false}
-                                      connectNulls
                                       isAnimationActive={false}
                                     />
                                     <Line
@@ -9847,14 +10868,7 @@ export default function App() {
                                       name={bodyWeightMain === 'ma7' ? '7 日均' : '实际体重'}
                                       stroke="#2563EB"
                                       strokeWidth={2.4}
-                                      dot={(props: any) => {
-                                        const { cx, cy, payload } = props;
-                                        if (!payload?.isSunday || !payload?.wChanged) return <g key={props.key} />;
-                                        const v = payload?.[bodyWeightMain === 'ma7' ? 'weightMA7' : 'weight'];
-                                        if (v === null || v === undefined) return <g key={props.key} />;
-                                        return <circle key={props.key} cx={cx} cy={cy} r={3.4} fill="#2563EB" stroke="#FFFFFF" strokeWidth={1.6} />;
-                                      }}
-                                      connectNulls
+                                      dot={false}
                                       isAnimationActive={false}
                                     />
                                     {s.targetWeight !== null && (
@@ -9868,12 +10882,29 @@ export default function App() {
 
                           {/* 体成分 + 围度 */}
                           <div className="grid grid-cols-2 gap-3">
-                            <div className="min-w-0 rounded-2xl  bg-white p-3 sm:p-4">
-                              <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">体脂率 (%) 与 去脂体重 (kg)</h3>
+                            <div
+                              className="min-w-0 rounded-2xl  bg-white p-3 sm:p-4 cursor-pointer"
+                              title="点按看全屏大图"
+                              onClick={() => setChartFull('bf')}
+                            >
+                              <div className="flex items-start justify-between gap-1">
+                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">体脂率 (%) 与 去脂体重 (kg)</h3>
+                                <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              </div>
                               <p className="mb-1 text-[10px] text-slate-500 sm:mb-2 sm:text-[11px]">皮褶或实测体脂日期</p>
+                              <div className="mb-1 flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto sm:gap-1.5" style={{ scrollbarWidth: 'none' }}>
+                                <div className="inline-flex shrink-0 items-center">
+                                  {renderSeriesChip(BF_SERIES[0], bfShow.bodyFat, () => toggleSeriesShow(bfShow, setBfShow, 'bodyFat'), 10, '体脂', true)}
+                                  {renderSegToggle([{ id: 'avg', label: '均', title: '14 日均线' }, { id: 'actual', label: '实', title: '实际体脂' }], bfMain, setBfMain, 9, '#6366F1', true)}
+                                </div>
+                                <div className="inline-flex shrink-0 items-center">
+                                  {renderSeriesChip(BF_SERIES[1], bfShow.leanMass, () => toggleSeriesShow(bfShow, setBfShow, 'leanMass'), 10, '去脂', true)}
+                                  {renderSegToggle([{ id: 'avg', label: '均', title: '30 日均线' }, { id: 'actual', label: '实', title: '实际去脂体重' }], leanMain, setLeanMain, 9, '#10B981', true)}
+                                </div>
+                              </div>
                               <div className="h-44 w-full sm:h-56">
                                 <ResponsiveContainer width="100%" height="100%">
-                                  <ComposedChart data={chartData} margin={{ top: 8, right: 2, left: 0, bottom: 0 }}>
+                                  <ComposedChart data={lineData} margin={{ top: 8, right: 2, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
@@ -9886,29 +10917,47 @@ export default function App() {
                                       tickCount={4}
                                       minTickGap={26}
                                     />
-                                    <YAxis yAxisId="l" tick={{ fontSize: 9, fill: '#6366f1' }} tickLine={false} axisLine={false} width={26} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(1)} />
-                                    <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 9, fill: '#10b981' }} tickLine={false} axisLine={false} width={32} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(2)} />
+                                    {bfShow.bodyFat && <YAxis yAxisId="l" tick={{ fontSize: 9, fill: '#6366f1' }} tickLine={false} axisLine={false} width={26} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(1)} />}
+                                    {bfShow.leanMass && <YAxis yAxisId="r" orientation={bfShow.bodyFat ? 'right' : 'left'} tick={{ fontSize: 9, fill: '#10b981' }} tickLine={false} axisLine={false} width={32} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(2)} />}
                                     <Tooltip
                                       contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }}
                                       labelFormatter={(v: any) => tsFull(v)}
-                                      formatter={(v: any, n: any) => {
-                                        if (v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
-                                        return n === '体脂率 %' ? [`${Number(v).toFixed(1)} %`, n] : [`${Number(v).toFixed(2)} kg`, n];
+                                      formatter={(v: any, n: any, item: any) => {
+                                        const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
+                                        if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
+                                        return String(n).includes('去脂体重') ? [`${Number(v).toFixed(2)} kg`, n] : [`${Number(v).toFixed(1)} %`, n];
                                       }}
                                     />
-                                    <Line yAxisId="l" type="monotone" dataKey="bodyFat" name="体脂率 %" stroke="#6366F1" strokeWidth={2.2} dot={(p: any) => (p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#6366F1" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
-                                    <Line yAxisId="r" type="monotone" dataKey="leanMass" name="去脂体重 kg" stroke="#10B981" strokeWidth={2.2} dot={(p: any) => (p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
+                                    {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均' : '体脂实测'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                    {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.4} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                    {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均' : '去脂体重 实测'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                    {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.4} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
                                   </ComposedChart>
                                 </ResponsiveContainer>
                               </div>
                             </div>
 
-                            <div className="min-w-0 rounded-2xl  bg-white p-3 sm:p-4">
-                              <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">围度变化 (cm)</h3>
+                            <div
+                              className="min-w-0 rounded-2xl  bg-white p-3 sm:p-4 cursor-pointer"
+                              title="点按看全屏大图"
+                              onClick={() => setChartFull('circ')}
+                            >
+                              <div className="flex items-start justify-between gap-1">
+                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">围度变化 (cm)</h3>
+                                <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              </div>
                               <p className="mb-1 text-[10px] text-slate-500 sm:mb-2 sm:text-[11px]">腰围、胸围、大腿围、手臂围</p>
+                              <div className="mb-1 flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto sm:gap-1" style={{ scrollbarWidth: 'none' }}>
+                                {CIRC_SERIES.map((s) => (
+                                  <div key={s.key} className="inline-flex shrink-0 items-center">
+                                    {renderSeriesChip(s, circShow[s.key as keyof typeof circShow], () => toggleSeriesShow(circShow, setCircShow, s.key), 10, s.short, true)}
+                                    {renderSegToggle([{ id: 'avg', label: '均' }, { id: 'actual', label: '实' }], circMain[s.key as keyof typeof circMain], (v: any) => setCircMain((m) => ({ ...m, [s.key]: v })), 9, s.color, true)}
+                                  </div>
+                                ))}
+                              </div>
                               <div className="h-44 w-full sm:h-56">
                                 <ResponsiveContainer width="100%" height="100%">
-                                  <ComposedChart data={chartData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
+                                  <ComposedChart data={lineData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
@@ -9922,16 +10971,330 @@ export default function App() {
                                       minTickGap={26}
                                     />
                                     <YAxis tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} axisLine={false} width={26} domain={['dataMin - 2', 'dataMax + 2']} />
-                                    <Tooltip contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }} labelFormatter={(v: any) => tsFull(v)} />
-                                    <Line type="monotone" dataKey="waist" name="腰围" stroke="#F59E0B" strokeWidth={2} dot={(p: any) => (p.payload?.chg?.waist ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#F59E0B" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
-                                    <Line type="monotone" dataKey="chest" name="胸围" stroke="#3B82F6" strokeWidth={2} dot={(p: any) => (p.payload?.chg?.chest ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#3B82F6" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
-                                    <Line type="monotone" dataKey="thigh" name="大腿" stroke="#8B5CF6" strokeWidth={2} dot={(p: any) => (p.payload?.chg?.thigh ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#8B5CF6" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
-                                    <Line type="monotone" dataKey="arm" name="手臂" stroke="#10B981" strokeWidth={2} dot={(p: any) => (p.payload?.chg?.arm ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} connectNulls isAnimationActive={false} />
+                                    <Tooltip
+                                      contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }}
+                                      labelFormatter={(v: any) => tsFull(v)}
+                                      formatter={(v: any, n: any, item: any) => {
+                                        const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
+                                        if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
+                                        return [`${Number(v).toFixed(1)} cm`, n];
+                                      }}
+                                    />
+                                    {CIRC_SERIES.map((s) => circShow[s.key as keyof typeof circShow] && <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2)}</React.Fragment>)}
                                   </ComposedChart>
                                 </ResponsiveContainer>
                               </div>
                             </div>
                           </div>
+
+                          {/* 图表全屏大视图：点体重 / 体脂 / 围度任一卡进来，左侧三个小页签切换（点哪张卡进来就默认哪一页） */}
+                          {chartFull !== null && (
+                            <div
+                              className="rm-full-overlay fixed flex flex-col bg-white"
+                              style={
+                                cssLandscape
+                                  ? {
+                                      top: 0,
+                                      left: 0,
+                                      width: '100vh',
+                                      height: '100vw',
+                                      transform: 'rotate(90deg) translateY(-100%)',
+                                      transformOrigin: 'top left',
+                                      zIndex: 68,
+                                      marginTop: 0,
+                                    }
+                                  : { top: 0, left: 0, right: 0, bottom: 0, zIndex: 68, marginTop: 0 }
+                              }
+                            >
+                              <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setChartFull(null);
+                                    applyChartOrientation(false);
+                                  }}
+                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F5F9] text-slate-600 transition active:scale-95"
+                                  title="返回概览"
+                                >
+                                  <ChevronLeft className="h-4 w-4" />
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-sm font-semibold text-slate-900">
+                                    {chartFull === 'weight' ? '体重趋势' : chartFull === 'bf' ? '体脂率 / 去脂体重' : '围度变化'}
+                                  </div>
+                                  <div className="truncate text-[10px] tabular-nums text-slate-500">
+                                    {chartFull === 'weight'
+                                      ? `当前 ${bFmt(s.curWeight, 2)} kg${s.targetWeight !== null ? ` · 目标 ${bFmt(s.targetWeight, 1)} kg` : ''}`
+                                      : chartFull === 'bf'
+                                        ? `体脂率 % · 去脂体重 kg · 近 ${bodyChartRange === 'all' ? '全部' : `${bodyChartRange} 天`}`
+                                        : `腰围 · 胸围 · 大腿 · 手臂（cm）`}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => applyChartOrientation(!chartLandscape)}
+                                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${
+                                    chartLandscape ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#F1F5F9] text-slate-600'
+                                  }`}
+                                  title={chartLandscape ? '切回竖屏（系统转回竖屏）' : '切换横屏（让系统转成横屏）'}
+                                >
+                                  <Smartphone className={`h-4 w-4 transition-transform ${chartLandscape ? 'rotate-90' : ''}`} />
+                                </button>
+                              </div>
+                              {/* 时间区间：全屏页里直接切 7/14/30/90/全部，三个页签共用 */}
+                              <div className="flex items-center gap-2 border-b border-slate-100 px-3 pb-2">
+                                <span className="text-[10px] text-slate-400">时间区间</span>
+                                <div className="ml-auto inline-flex rounded-lg bg-[#F1F5F9] p-0.5">
+                                  {([
+                                    { id: '7', label: '7 天' },
+                                    { id: '14', label: '14 天' },
+                                    { id: '30', label: '30 天' },
+                                    { id: '90', label: '90 天' },
+                                    { id: 'all', label: '全部' },
+                                  ] as const).map((r) => (
+                                    <button
+                                      key={r.id}
+                                      type="button"
+                                      onClick={() => setBodyChartRange(r.id)}
+                                      className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                                        bodyChartRange === r.id ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {r.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="flex min-h-0 flex-1">
+                                <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5">
+                                  {chartFull === 'weight' && (
+                                    <>
+                                      <div className="mb-2 flex items-center justify-between gap-2">
+                                        <div className="truncate text-[11px] text-slate-500">
+                                          蓝实线 = {bodyWeightMain === 'ma7' ? '7 日均' : '实际体重'} · 灰虚线 = {bodyWeightMain === 'ma7' ? '实际体重' : '7 日均'} · 绿虚线 = 目标
+                                        </div>
+                                        <div className="shrink-0 inline-flex rounded-lg bg-[#F1F5F9] p-0.5">
+                                          {([
+                                            { id: 'ma7', label: '7 日均' },
+                                            { id: 'actual', label: '实际体重' },
+                                          ] as const).map((m) => (
+                                            <button
+                                              key={m.id}
+                                              type="button"
+                                              onClick={() => setBodyWeightMain(m.id)}
+                                              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                                                bodyWeightMain === m.id ? 'text-white' : 'text-slate-500 hover:bg-slate-100'
+                                              }`}
+                                              style={bodyWeightMain === m.id ? { background: '#2563EB' } : undefined}
+                                            >
+                                              {m.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                      <div className="w-full" style={{ height: fullChartH }}>
+                                        <ResponsiveContainer width="100%" height="100%">
+                                          <ComposedChart data={lineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                            <defs>
+                                              <linearGradient id="rmWeightFillBig" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0%" stopColor="#2563EB" stopOpacity={0.16} />
+                                                <stop offset="100%" stopColor="#2563EB" stopOpacity={0.01} />
+                                              </linearGradient>
+                                            </defs>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                                            <XAxis
+                                              dataKey="ts"
+                                              type="number"
+                                              domain={['dataMin', 'dataMax']}
+                                              tickFormatter={tsTick}
+                                              tick={{ fontSize: 11, fill: '#64748b' }}
+                                              tickLine={false}
+                                              axisLine={false}
+                                              tickCount={8}
+                                              minTickGap={22}
+                                            />
+                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} domain={['auto', 'auto']} width={46} tickFormatter={(v: any) => Number(v).toFixed(1)} />
+                                            <Tooltip
+                                              cursor={{ stroke: '#CBD5E1', strokeDasharray: '3 3' }}
+                                              content={(props: any) => {
+                                                const { active, payload } = props;
+                                                if (!active || !payload || !payload.length) return null;
+                                                const row: any = payload[0]?.payload || {};
+                                                const syn = (k: string) => Array.isArray(row._synKeys) && row._synKeys.includes(k);
+                                                const fmt2 = (v: any, k: string) =>
+                                                  syn(k) || v === null || v === undefined || Number.isNaN(Number(v)) ? '—' : `${Number(v).toFixed(2)} kg`;
+                                                return (
+                                                  <div className="rounded-xl  bg-[#F1F5F9] px-2.5 py-1.5 shadow-lg">
+                                                    <div className="mb-1 text-[10px] font-semibold text-slate-500">{row.date ? row.date.replace(/-/g, '/') : ''}</div>
+                                                    <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
+                                                      <span className="text-slate-500">实际体重</span>
+                                                      <span className="font-semibold text-slate-900">{fmt2(row.weight, 'weight')}</span>
+                                                    </div>
+                                                    <div className="flex items-center justify-between gap-4 text-[11px] leading-relaxed">
+                                                      <span className="text-slate-500">7 日均</span>
+                                                      <span className="font-semibold text-[#2563EB]">{fmt2(row.weightMA7, 'weightMA7')}</span>
+                                                    </div>
+                                                  </div>
+                                                );
+                                              }}
+                                            />
+                                            <Area type="monotone" dataKey={bodyWeightMain === 'ma7' ? 'weightMA7' : 'weight'} stroke="none" fill="url(#rmWeightFillBig)" isAnimationActive={false} tooltipType="none" />
+                                            <Line
+                                              type="monotone"
+                                              dataKey={bodyWeightMain === 'ma7' ? 'weight' : 'weightMA7'}
+                                              stroke="#94A3B8"
+                                              strokeWidth={1.4}
+                                              strokeDasharray="4 3"
+                                              dot={false}
+                                              isAnimationActive={false}
+                                            />
+                                            <Line
+                                              type="monotone"
+                                              dataKey={bodyWeightMain === 'ma7' ? 'weightMA7' : 'weight'}
+                                              stroke="#2563EB"
+                                              strokeWidth={2.8}
+                                              dot={false}
+                                              isAnimationActive={false}
+                                            />
+                                            {s.targetWeight !== null && (
+                                              <ReferenceLine
+                                                y={s.targetWeight}
+                                                stroke="#10B981"
+                                                strokeDasharray="5 4"
+                                                label={{ value: `目标 ${bFmt(s.targetWeight, 1)}`, position: 'insideTopRight', fontSize: 11, fill: '#10B981' }}
+                                              />
+                                            )}
+                                          </ComposedChart>
+                                        </ResponsiveContainer>
+                                      </div>
+                                    </>
+                                  )}
+                                  {chartFull === 'bf' && (
+                                    <>
+                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0 truncate text-[11px] text-slate-500">
+                                          实线 = 主线（体脂率 % 左轴 / 去脂体重 kg 右轴）· 淡色虚线 = 同指标另一口径
+                                        </div>
+                                        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                          <div className="inline-flex items-center gap-1">
+                                            {renderSeriesChip(BF_SERIES[0], bfShow.bodyFat, () => toggleSeriesShow(bfShow, setBfShow, 'bodyFat'), 11)}
+                                            {renderSegToggle([{ id: 'avg', label: '14 日均' }, { id: 'actual', label: '实际' }], bfMain, setBfMain, 11, '#6366F1')}
+                                          </div>
+                                          <div className="inline-flex items-center gap-1">
+                                            {renderSeriesChip(BF_SERIES[1], bfShow.leanMass, () => toggleSeriesShow(bfShow, setBfShow, 'leanMass'), 11)}
+                                            {renderSegToggle([{ id: 'avg', label: '30 日均' }, { id: 'actual', label: '实际' }], leanMain, setLeanMain, 11, '#10B981')}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="w-full" style={{ height: fullChartH }}>
+                                        <ResponsiveContainer width="100%" height="100%">
+                                          <ComposedChart data={lineData} margin={{ top: 10, right: 6, left: 0, bottom: 0 }}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                                            <XAxis
+                                              dataKey="ts"
+                                              type="number"
+                                              domain={['dataMin', 'dataMax']}
+                                              tickFormatter={tsTick}
+                                              tick={{ fontSize: 11, fill: '#64748b' }}
+                                              tickLine={false}
+                                              axisLine={false}
+                                              tickCount={8}
+                                              minTickGap={22}
+                                            />
+                                            {bfShow.bodyFat && <YAxis yAxisId="l" tick={{ fontSize: 11, fill: '#6366f1' }} tickLine={false} axisLine={false} width={40} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(1)} />}
+                                            {bfShow.leanMass && <YAxis yAxisId="r" orientation={bfShow.bodyFat ? 'right' : 'left'} tick={{ fontSize: 11, fill: '#10b981' }} tickLine={false} axisLine={false} width={48} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(2)} />}
+                                            <Tooltip
+                                              contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
+                                              labelFormatter={(v: any) => tsFull(v)}
+                                              formatter={(v: any, n: any, item: any) => {
+                                                const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
+                                                if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
+                                                return String(n).includes('去脂体重') ? [`${Number(v).toFixed(2)} kg`, n] : [`${Number(v).toFixed(1)} %`, n];
+                                              }}
+                                            />
+                                            {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均' : '体脂实测'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                            {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.8} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                            {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均' : '去脂体重 实测'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                            {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.8} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                          </ComposedChart>
+                                        </ResponsiveContainer>
+                                      </div>
+                                    </>
+                                  )}
+                                  {chartFull === 'circ' && (
+                                    <>
+                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                        <div className="min-w-0 truncate text-[11px] text-slate-500">实线 = 主线（各自曲线的 14 日均或实测）· 淡色虚线 = 同指标另一口径</div>
+                                        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                          {CIRC_SERIES.map((s) => (
+                                            <div key={s.key} className="inline-flex items-center gap-1">
+                                              {renderSeriesChip(s, circShow[s.key as keyof typeof circShow], () => toggleSeriesShow(circShow, setCircShow, s.key), 11)}
+                                              {renderSegToggle([{ id: 'avg', label: '14 日均' }, { id: 'actual', label: '实际' }], circMain[s.key as keyof typeof circMain], (v: any) => setCircMain((m) => ({ ...m, [s.key]: v })), 10, s.color)}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                      <div className="w-full" style={{ height: fullChartH }}>
+                                        <ResponsiveContainer width="100%" height="100%">
+                                          <ComposedChart data={lineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                                            <XAxis
+                                              dataKey="ts"
+                                              type="number"
+                                              domain={['dataMin', 'dataMax']}
+                                              tickFormatter={tsTick}
+                                              tick={{ fontSize: 11, fill: '#64748b' }}
+                                              tickLine={false}
+                                              axisLine={false}
+                                              tickCount={8}
+                                              minTickGap={22}
+                                            />
+                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={40} domain={['dataMin - 2', 'dataMax + 2']} />
+                                            <Tooltip
+                                              contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
+                                              labelFormatter={(v: any) => tsFull(v)}
+                                              formatter={(v: any, n: any, item: any) => {
+                                                const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
+                                                if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
+                                                return [`${Number(v).toFixed(1)} cm`, n];
+                                              }}
+                                            />
+                                            {CIRC_SERIES.map((s) => circShow[s.key as keyof typeof circShow] && <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2.6)}</React.Fragment>)}
+                                          </ComposedChart>
+                                        </ResponsiveContainer>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                              {/* 图上三页签：从左侧竖排移到下方，样式对齐页面主 tab（图标浅蓝底 + 文字） */}
+                              <div
+                                className="grid shrink-0 grid-cols-3 border-t border-slate-100 bg-white"
+                                style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+                              >
+                                {([
+                                  { id: 'weight' as const, label: '体重', Icon: Activity },
+                                  { id: 'bf' as const, label: '体脂', Icon: Eye },
+                                  { id: 'circ' as const, label: '围度', Icon: Ruler },
+                                ]).map(({ id, label, Icon }) => {
+                                  const active = chartFull === id;
+                                  return (
+                                    <button
+                                      key={id}
+                                      type="button"
+                                      onClick={() => setChartFull(id)}
+                                      className="flex cursor-pointer flex-col items-center justify-center gap-1 py-1.5 select-none"
+                                    >
+                                      <span className={`rounded-xl px-3.5 py-0.5 transition-colors ${active ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'text-[#475569]'}`}>
+                                        <Icon className="h-5 w-5" />
+                                      </span>
+                                      <span className={`text-[11px] leading-none ${active ? 'font-bold text-[#1D4ED8]' : 'font-semibold text-[#475569]'}`}>{label}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
 
                           <div className="rounded-2xl  bg-white p-4">
                             <div className="flex items-center justify-between gap-2">
@@ -10020,34 +11383,14 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* 每周统计汇总：固定 4 行 + 上下箭头翻更早的周；点卡不再跳记录页（记录页从「当前体重」进） */}
+                          {/* 每周统计汇总：卡内上下滑动看全部周（表头吸顶）；点卡不再跳记录页（记录页从「当前体重」进） */}
                           <div className="rounded-2xl  bg-white p-4">
                             <div className="mb-2 flex items-center justify-between gap-2">
                               <h3 className="text-sm font-semibold text-slate-900">每周统计汇总</h3>
-                              <div className="flex items-center gap-1">
-                                <span className="mr-1 text-[10px] text-slate-500">共 {bodyData.weekly.length} 周</span>
-                                <button
-                                  type="button"
-                                  aria-label="看更新的周"
-                                  onClick={() => setWeekWin((v) => Math.max(0, v - 4))}
-                                  disabled={weekWin === 0}
-                                  className={`flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 text-slate-600 active:bg-slate-200 ${weekWin === 0 ? 'opacity-35' : ''}`}
-                                >
-                                  <ChevronUp className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="看更早的周"
-                                  onClick={() => setWeekWin((v) => Math.min(Math.max(0, bodyData.weekly.length - 4), v + 4))}
-                                  disabled={weekWin >= Math.max(0, bodyData.weekly.length - 4)}
-                                  className={`flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 text-slate-600 active:bg-slate-200 ${weekWin >= Math.max(0, bodyData.weekly.length - 4) ? 'opacity-35' : ''}`}
-                                >
-                                  <ChevronDown className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
+                              <span className="text-[10px] text-slate-500">共 {bodyData.weekly.length} 周</span>
                             </div>
                             <div className="mb-1 text-[10px] text-slate-400">不满 7 天按实际录入天数算均值</div>
-                            <div className="overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                            <div className="max-h-[200px] overflow-y-auto overflow-x-auto overscroll-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                               <table className="w-full border-collapse text-left text-[11px] tabular-nums">
                                 <thead>
                                   <tr className=" bg-slate-50 font-semibold text-slate-600">
@@ -10061,7 +11404,7 @@ export default function App() {
                                   </tr>
                                 </thead>
                                 <tbody className="">
-                                  {[...bodyData.weekly].reverse().slice(weekWin, weekWin + 4).map((w) => {
+                                  {[...bodyData.weekly].reverse().map((w) => {
                                     const wkRows = rows.filter((r) => r.weekNum === w.weekNum);
                                     const missing = wkRows.filter((r) => r.intake === null).length;
                                     return (
@@ -10323,7 +11666,7 @@ export default function App() {
                                   type="range"
                                   min="0.1"
                                   max="1"
-                                  step="0.05"
+                                  step="0.01"
                                   value={simBulkWeeklyRate}
                                   onChange={(e) => setSimBulkWeeklyRate(Number(e.target.value))}
                                   style={rangeStyle(simBulkWeeklyRate, 0.1, 1)}
@@ -10360,13 +11703,13 @@ export default function App() {
                               <label className="rounded-xl  bg-slate-50 p-3">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] text-slate-500">每周减重速率</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simWeeklyRate, 1)} %/周</span>
+                                  <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simWeeklyRate, 2)} %/周</span>
                                 </div>
                                 <input
                                   type="range"
                                   min="0.4"
                                   max="1.9"
-                                  step="0.5"
+                                  step="0.01"
                                   value={simWeeklyRate}
                                   onChange={(e) => setSimWeeklyRate(Number(e.target.value))}
                                   style={rangeStyle(simWeeklyRate, 0.4, 1.9)}
@@ -11814,9 +13157,6 @@ export default function App() {
                     <Plus className="h-4 w-4" />
                     手动添加成品
                   </button>
-                  <div className="px-1 text-[11px] text-[#475569]">
-                    提示：配方页点「存成品」按实测熟重存入，也可在这里手填；点按卡片填吃了多少克记入摄入 · 铅笔改营养 · 垃圾桶删除
-                  </div>
                   {(() => {
                     const q = pantrySearch.trim().toLowerCase();
                     const groups = ([
@@ -11848,36 +13188,17 @@ export default function App() {
                           </div>
                           <div className="space-y-1.5">
                             {g.list.map((d) => (
-                              <div key={d.id} className="flex items-center gap-2 rounded-md px-1 py-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: pickMeal ?? undefined })}
-                                  className="min-w-0 flex-1 text-left cursor-pointer"
-                                  title="选这个成品，填实际吃了多少克"
-                                >
-                                  <div className="truncate text-[13px] font-semibold leading-tight text-[#0F172A]">{d.name}</div>
-                                  <div className="mt-px text-[8.5px] leading-tight tabular-nums text-[#475569]">
-                                    <span className="font-semibold text-[#2563EB]">{fmtInt(d.kcal)} kcal</span>/100g · 碳 {fmt01(d.c)} · 蛋 {fmt01(d.p)} · 脂 {fmt01(d.f)}
-                                    {d.cookedW > 0 && <span className="ml-1 text-[#94A3B8]">（熟重 {fmtInt(d.cookedW)}g）</span>}
-                                  </div>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDishDraft(dishDraftFrom(d))}
-                                  className="shrink-0 rounded-md p-1 text-[#475569] cursor-pointer active:scale-95 transition-transform"
-                                  title="编辑这个成品的每 100g 碳蛋脂与备选营养"
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteDish(d)}
-                                  className="shrink-0 rounded-md p-1 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
-                                  title={d.fromIng ? `删除该成品，并把「${d.name}」放回食材库` : '删除该成品'}
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </div>
+                              <DishRow
+                                key={d.id}
+                                name={d.name}
+                                kcal={d.kcal}
+                                c={d.c}
+                                p={d.p}
+                                f={d.f}
+                                cookedW={d.cookedW || 0}
+                                onSelect={() => setDishGramsTarget({ dishId: d.id, g: lastIntakeG(`dish:${d.id}`), meal: pickMeal ?? undefined })}
+                                onEdit={() => setDishDraft(dishDraftFrom(d))}
+                              />
                             ))}
                           </div>
                         </div>
@@ -11895,10 +13216,6 @@ export default function App() {
                     <Plus className="h-4 w-4" />
                     {pantrySub === 'cn' ? '创建食材' : '创建原料'}
                   </button>
-
-                  <div className="px-1 text-[11px] text-[#475569]">
-                    提示：点按卡片先填克重再加入配方 · 长按卡片修改碳蛋脂、添加糖、钠与默认克重（数字为 kcal · 碳/蛋/脂）
-                  </div>
 
                   {(pantrySub === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
                     .map((cat) => {
@@ -12565,22 +13882,24 @@ export default function App() {
                   className="space-y-3"
                   data-intake-dim={isToday ? 'today' : 'other'}
                 >
-                {/* 总热量 + 环形进度 */}
-                <div className="rounded-2xl p-4" style={{ backgroundColor: theme.heroBg, color: theme.heroText }}>
+                {/* 总热量 + 环形进度；整卡可点：直接进轻量体重录入（自带键盘），改目标按钮单独拦一下 */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openWeightPad(intakeDate)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openWeightPad(intakeDate);
+                    }
+                  }}
+                  className="cursor-pointer rounded-2xl p-4 active:scale-[0.998] transition-transform"
+                  style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
+                >
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] opacity-75">已摄入 / 目标</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIntakeGoalDraft(goalDraftFromGoal(goal));
-                          }}
-                          className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#F1F5F9] active:scale-95 transition-transform cursor-pointer"
-                          title="修改每日目标"
-                        >
-                          改目标
-                        </button>
+                        <span className="text-[11px] opacity-75">已摄入 / 目标 · 点按记体重</span>
                       </div>
                       <div className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="text-3xl font-bold tracking-tight tabular-nums">{Math.round(intakeDayTotals.kcal)}</span>
@@ -12693,79 +14012,168 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* 其余营养素（纤维 / 添加糖 / 钠 / 微量元素） */}
+                {/* 其余营养素：折叠态只有一行（纤维 / 添加糖 / 钠），点按展开看明细与微量元素，长按直接进编辑 */}
                 <div
-                  className="space-y-2.5 rounded-2xl  p-3.5"
+                  role="button"
+                  tabIndex={0}
+                  title="点按展开 / 收起其他营养素 · 长按编辑目标"
+                  onClick={() => {
+                    if (extraLongFired.current) {
+                      extraLongFired.current = false;
+                      return;
+                    }
+                    setExtraOpen((v) => !v);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setExtraOpen((v) => !v);
+                    }
+                  }}
+                  onPointerDown={() => {
+                    extraLongFired.current = false;
+                    if (extraLongTimer.current) window.clearTimeout(extraLongTimer.current);
+                    extraLongTimer.current = window.setTimeout(() => {
+                      extraLongFired.current = true;
+                      openExtraGoal();
+                    }, 480);
+                  }}
+                  onPointerUp={() => {
+                    if (extraLongTimer.current) {
+                      window.clearTimeout(extraLongTimer.current);
+                      extraLongTimer.current = null;
+                    }
+                    window.setTimeout(() => {
+                      extraLongFired.current = false;
+                    }, 350);
+                  }}
+                  onPointerLeave={() => {
+                    if (extraLongTimer.current) {
+                      window.clearTimeout(extraLongTimer.current);
+                      extraLongTimer.current = null;
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (extraLongTimer.current) {
+                      window.clearTimeout(extraLongTimer.current);
+                      extraLongTimer.current = null;
+                    }
+                  }}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="space-y-2.5 rounded-2xl px-3 py-2.5 select-none"
                   style={{ backgroundColor: theme.cardBg }}
                 >
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-[#0F172A]">其他营养素</h2>
-                  </div>
-                  {extraRows.map((r) => {
-                    const rp = r.max > 0 ? Math.min(1, r.val / r.max) : 0;
-                    const isOver = r.cap && r.max > 0 && r.val > r.max;
-                    return (
-                      <div key={r.label}>
-                        <div className="flex items-baseline justify-between text-[11px]">
-                          <span className="font-semibold text-[#475569]">
-                            {r.label}
-                            {r.cap && <span className="ml-1 text-[9px] text-[#94A3B8]">上限</span>}
-                          </span>
-                          <span className="tabular-nums text-[#334155]">
-                            {r.dp === 0 ? fmtInt(r.val) : fmt01(r.val)} / {r.dp === 0 ? fmtInt(r.max) : fmt01(r.max)} {r.unit}
-                            {isOver && <span className="ml-1">超 {r.dp === 0 ? fmtInt(r.val - r.max) : fmt01(r.val - r.max)}</span>}
-                          </span>
-                        </div>
-                        <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{ width: `${rp * 100}%`, backgroundColor: r.color }}
-                          />
-                          {isOver && r.max > 0 && (
-                            <div
-                              className="absolute inset-y-0 left-0 rounded-full transition-all"
-                              style={{
-                                width: `${Math.max(3, Math.min(1, r.val / r.max - 1) * 100)}%`,
-                                backgroundColor: r.dark,
-                                backgroundImage:
-                                  'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
-                              }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  <details className="group pt-0.5">
-                    <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-bold text-[#475569]">
-                      <span>微量元素（mg）</span>
-                      <span className="flex items-center gap-1.5 text-[10px] font-semibold text-[#94A3B8]">
-                        <span>6 项</span>
-                        <span className="inline-block transition-transform group-open:rotate-180">▾</span>
-                      </span>
-                    </summary>
-                    <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                      {MICROS.map((m) => {
-                        const val = intakeDayTotals[m.key] || 0;
-                        const max = goal[m.key] || 0;
-                        const mp = max > 0 ? Math.min(1, val / max) : 0;
+                  {/* 折叠态：不套外壳、不加深色底，直接在卡内白底上排成三列（标签上色 + 细进度条） */}
+                  {!extraOpen && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {extraRows.map((er) => {
+                        const raw = er.max > 0 ? er.val / er.max : 0;
+                        const ratio = Math.min(1, raw);
+                        const isOver = er.cap && er.max > 0 && er.val > er.max;
+                        const overPct = isOver ? Math.min(0.35, raw - 1) : 0;
                         return (
-                          <div key={m.key} className="rounded-xl bg-[#F1F5F9] px-2 py-1.5">
-                            <div className="flex items-baseline justify-between text-[10px] font-semibold text-[#475569]">
-                              <span>{m.label}</span>
-                              <span className="tabular-nums">{Math.round(mp * 100)}%</span>
+                          <div key={er.label} className="min-w-0">
+                            <div className="flex items-baseline justify-between gap-1 text-[10px] font-semibold leading-tight tabular-nums">
+                              <span className="shrink-0" style={{ color: er.color }}>
+                                {er.label}
+                              </span>
+                              <span className="font-bold text-[#0F172A]">
+                                {er.dp === 0 ? fmtInt(er.val) : fmt01(er.val)}
+                                <span className="font-normal text-[#94A3B8]">/{er.dp === 0 ? fmtInt(er.max) : fmt01(er.max)}</span>
+                              </span>
                             </div>
-                            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#E2E8F0]">
-                              <div className="h-full rounded-full bg-[#6E8B3D]" style={{ width: `${mp * 100}%` }} />
-                            </div>
-                            <div className="mt-1 text-[9px] tabular-nums text-[#94A3B8]">
-                              {fmtInt(val)} / {fmtInt(max)}
+                            <div className="relative mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300"
+                                style={{
+                                  width: `${ratio > 0 ? Math.max(4, ratio * 100) : 0}%`,
+                                  backgroundColor: er.color,
+                                }}
+                              />
+                              {isOver && overPct > 0 && (
+                                <div
+                                  className="absolute inset-y-0 left-0 rounded-full"
+                                  style={{
+                                    width: `${Math.max(3, overPct * 100)}%`,
+                                    backgroundColor: er.dark,
+                                    backgroundImage:
+                                      'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
+                                  }}
+                                />
+                              )}
                             </div>
                           </div>
                         );
                       })}
                     </div>
-                  </details>
+                  )}
+                  {/* 展开态：白底三行（名称 + 数值 + 进度条） */}
+                  {extraOpen &&
+                    extraRows.map((r) => {
+                      const rp = r.max > 0 ? Math.min(1, r.val / r.max) : 0;
+                      const isOver = r.cap && r.max > 0 && r.val > r.max;
+                      return (
+                        <div key={r.label}>
+                          <div className="flex items-baseline justify-between text-[11px]">
+                            <span className="font-semibold text-[#475569]">
+                              {r.label}
+                              {r.cap && <span className="ml-1 text-[9px] text-[#94A3B8]">上限</span>}
+                            </span>
+                            <span className="tabular-nums text-[#334155]">
+                              {r.dp === 0 ? fmtInt(r.val) : fmt01(r.val)} / {r.dp === 0 ? fmtInt(r.max) : fmt01(r.max)} {r.unit}
+                              {isOver && <span className="ml-1">超 {r.dp === 0 ? fmtInt(r.val - r.max) : fmt01(r.val - r.max)}</span>}
+                            </span>
+                          </div>
+                          <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{ width: `${rp * 100}%`, backgroundColor: r.color }}
+                            />
+                            {isOver && r.max > 0 && (
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full transition-all"
+                                style={{
+                                  width: `${Math.max(3, Math.min(1, r.val / r.max - 1) * 100)}%`,
+                                  backgroundColor: r.dark,
+                                  backgroundImage:
+                                    'repeating-linear-gradient(45deg, rgba(255,255,255,0.85) 0 1px, rgba(255,255,255,0) 1px 3px)',
+                                }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  {/* 微量元素：随卡片展开一起显示，本身不再默认折叠 */}
+                  {extraOpen && (
+                    <div className="pt-0.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#475569]">
+                        <span>微量元素（mg）</span>
+                        <span className="text-[10px] font-semibold text-[#94A3B8]">6 项</span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                        {MICROS.map((m) => {
+                          const val = intakeDayTotals[m.key] || 0;
+                          const max = goal[m.key] || 0;
+                          const mp = max > 0 ? Math.min(1, val / max) : 0;
+                          return (
+                            <div key={m.key} className="rounded-xl bg-[#F1F5F9] px-2 py-1.5">
+                              <div className="flex items-baseline justify-between text-[10px] font-semibold text-[#475569]">
+                                <span>{m.label}</span>
+                                <span className="tabular-nums">{Math.round(mp * 100)}%</span>
+                              </div>
+                              <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#E2E8F0]">
+                                <div className="h-full rounded-full bg-[#6E8B3D]" style={{ width: `${mp * 100}%` }} />
+                              </div>
+                              <div className="mt-1 text-[9px] tabular-nums text-[#94A3B8]">
+                                {fmtInt(val)} / {fmtInt(max)}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 当日清单 · 六餐分框，每餐自带 从成品 / 从配方 / 从食材 */}
@@ -12891,44 +14299,7 @@ export default function App() {
                   })}
                 </div>
 
-                {/* 同步到身体 */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (intakeDayEntries.length === 0) {
-                      showToast('这一天还没有记录，先从成品或配方加一样');
-                      return;
-                    }
-                    const dayKcal = Math.round(intakeDayTotals.kcal);
-                    const targetDate = intakeDate;
-                    setBodyRecords((prev) => {
-                      const next = prev.some((r) => r.date === targetDate)
-                        ? prev.map((r) => (r.date === targetDate ? { ...r, intake: dayKcal, updatedAt: Date.now() } : r))
-                        : [
-                            ...prev,
-                            {
-                              date: targetDate,
-                              weight: null,
-                              waist: null,
-                              chest: null,
-                              arm: null,
-                              thigh: null,
-                              skinfold: null,
-                              customBf: null,
-                              intake: dayKcal,
-                              updatedAt: Date.now(),
-                            } as BodyRecord,
-                          ];
-                      return next.sort((a, b) => a.date.localeCompare(b.date));
-                    });
-                    showToast(`已同步 ${dayKcal} kcal 到身体 · ${targetDate}`);
-                  }}
-                  className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white shadow-sm active:scale-[0.98] transition-transform"
-                  style={{ backgroundColor: '#2563EB' }}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  同步到身体
-                </button>
+                {/* 摄入量自动同步进身体数据表（不再需要手动「同步到身体」按钮） */}
 
                 {/* 长按多选后的浮动操作条：复制 / 保存食谱 */}
                 {selIntake.length > 0 && (() => {
@@ -13694,9 +15065,11 @@ export default function App() {
             const isEdit = !!dishDraft.id;
             const closeDraft = () => {
               setDishDraft(null);
-              // 回到「食材库 → 成品熟重」
-              setTab('pantry');
-              setPantrySub('dish');
+              // 从选料弹窗里新建成品就留在选料弹窗，别把底下的页签跳到食材库
+              if (!pickTab) {
+                setTab('pantry');
+                setPantrySub('dish');
+              }
             };
             const mainFields = [
               { key: 'kcal' as const, label: '热量', unit: 'kcal' },
@@ -13715,7 +15088,7 @@ export default function App() {
               { key: 'vc' as const, label: '维C', unit: 'mg' },
             ];
             return (
-              <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+              <div className="rm-full-overlay fixed inset-0 z-[68] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
                 <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
@@ -13813,9 +15186,12 @@ export default function App() {
                       className="mt-0.5 w-full rounded-xl  bg-[#F1F5F9] px-3 py-1.5 text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                     />
                   </label>
-                  <details className="rounded-xl  bg-[#F1F5F9] px-2.5 py-2" open={extraFields.some((f) => num(dishDraft[f.key]) > 0)}>
-                    <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">备选营养数据（钠 / 纤维 / 钙铁锌钾镁 / 维C，选填）{usePortion ? '· 按整份填' : ''}</summary>
-                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold text-[#475569]">备选营养数据{usePortion ? '（按整份填）' : '（每 100g）'}</span>
+                      <span className="text-[9px] font-semibold text-[#94A3B8]">选填</span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                       {extraFields.map((f) => (
                         <label key={f.key} className="block">
                           <span className="block text-[10px] font-semibold text-[#475569]">{f.label} ({f.unit})</span>
@@ -13831,10 +15207,30 @@ export default function App() {
                         </label>
                       ))}
                     </div>
-                  </details>
+                  </div>
                 </div>
                 </div>
-                <div className="flex shrink-0 items-center justify-end gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                <div className="flex shrink-0 items-center gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                    {isEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = dishes.find((x) => x.id === dishDraft.id);
+                          if (target) deleteDish(target);
+                          setDishDraft(null);
+                          if (!pickTab) {
+                            setTab('pantry');
+                            setPantrySub('dish');
+                          }
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg  bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                        title="删除这个成品"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        删除
+                      </button>
+                    )}
+                    <div className="flex-1" />
                     <button
                       type="button"
                       onClick={closeDraft}
@@ -13884,9 +15280,11 @@ export default function App() {
                         if (vc) item.vc = dishRound2(vc);
                         setDishes((prev) => (dishDraft.id ? prev.map((x) => (x.id === dishDraft.id ? item : x)) : [item, ...prev]));
                         setDishDraft(null);
-                        // 保存后停在「食材库 → 成品熟重」
-                        setTab('pantry');
-                        setPantrySub('dish');
+                        // 保存后停在「食材库 → 成品熟重」；从选料弹窗进来的就留在弹窗里接着挑
+                        if (!pickTab) {
+                          setTab('pantry');
+                          setPantrySub('dish');
+                        }
                         showToast(
                           isEdit
                             ? '已更新成品营养'
@@ -14279,6 +15677,14 @@ export default function App() {
                   )}
                   {!searching && pickTab === 'dish' && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => setDishDraft(emptyDishDraft())}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl  border-[#2563EB] bg-[#DBEAFE] py-2 text-sm font-bold text-[#2563EB] active:scale-[0.99] transition-transform cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" />
+                        手动添加成品
+                      </button>
                       {dishHit === 0 && (
                         <p className="py-6 text-center text-[11px] text-[#94A3B8]">
                           {dishes.length === 0 ? '成品库还是空的，先用「手动添加成品」存一个' : '没找到匹配的成品熟重'}
@@ -14785,6 +16191,19 @@ export default function App() {
         })()}
 
 
+        {/* ---------------- PAGE: 记录体重（摄入页顶部卡点开，自带数字键盘；目标都在「其他营养素 · 编辑」） ---------------- */}
+        {weightPad !== null && (
+          <WeightPad
+            dateLabel={dateLabel(weightPadDate)}
+            value={weightPad}
+            onChange={setWeightPad}
+            onCancel={() => setWeightPad(null)}
+            onConfirm={saveWeightPad}
+            lastWeight={weightPadPrev?.weight ?? null}
+            lastDate={weightPadPrev?.date ?? null}
+          />
+        )}
+
         {/* ---------------- PAGE: INTAKE WEIGHT ONLY (摄入页整页改克重，自带数字键盘) ---------------- */}
         {intakeGEdit && (() => {
           const ent = intakeLog.find((x) => x.id === intakeGEdit.id);
@@ -14812,163 +16231,15 @@ export default function App() {
           );
         })()}
 
-        {/* ---------------- MODAL: INTAKE GOAL (每日目标) ---------------- */}
-        {intakeGoalDraft && (() => {
-          const g = intakeGoalDraft as IntakeGoalDraft;
-          const field = (
-            k: keyof IntakeGoal,
-            label: string,
-            step: string,
-            big: boolean,
-            onEdit?: (v: string) => void
-          ) => (
-            <label key={k} className="block">
-              <span className={big ? 'text-[10px] font-semibold text-[#475569]' : 'text-[9px] font-semibold text-[#94A3B8]'}>
-                {label}
-              </span>
-              <input
-                type="number"
-                step={step}
-                inputMode="decimal"
-                value={(g as any)[k]}
-                onChange={(e) => (onEdit ? onEdit(e.target.value) : setIntakeGoalDraft({ ...g, [k]: e.target.value }))}
-                className={
-                  big
-                    ? 'mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
-                    : 'mt-0.5 w-full rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-[11px] font-bold tabular-nums focus:border-[#2563EB] focus:outline-none'
-                }
-              />
-            </label>
-          );
-          return (
-          <div
-            onClick={(e) => { if (e.target === e.currentTarget) setIntakeGoalDraft(null); }}
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-          >
-            <div className="max-h-[88vh] w-full max-w-sm space-y-2.5 overflow-y-auto rounded-2xl bg-[#F8FAFC] p-4 shadow-xl">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#0F172A]">每日目标</h3>
-                <button
-                  type="button"
-                  onClick={() => setIntakeGoalDraft(null)}
-                  className="rounded-lg p-1 text-[#475569] cursor-pointer"
-                  title="关闭"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {([
-                  ['kcal', '热量 kcal'],
-                  ['c', '碳水 g'],
-                  ['p', '蛋白 g'],
-                  ['f', '脂肪 g'],
-                ] as const).map(([k, label]) =>
-                  field(k, label, k === 'kcal' ? '10' : '0.1', true, (v: string) => {
-                    if (k === 'kcal') {
-                      const nv = parseFloat(v);
-                      const baseKcal = parseFloat(kcalFromMacros(g.c, g.p, g.f) || '0');
-                      if (!Number.isFinite(nv) || nv <= 0 || !Number.isFinite(baseKcal) || baseKcal <= 0) {
-                        setIntakeGoalDraft({ ...g, kcal: v });
-                        return;
-                      }
-                      // 热量 ↔ 宏量双向联动：改热量时按当前碳蛋脂的供能比例等比缩放
-                      const ratio = nv / baseKcal;
-                      const scale = (s: string) => String(Math.round((parseFloat(s) || 0) * ratio * 10) / 10);
-                      setIntakeGoalDraft({ ...g, kcal: v, c: scale(g.c), p: scale(g.p), f: scale(g.f) });
-                      return;
-                    }
-                    const nextC = k === 'c' ? v : g.c;
-                    const nextP = k === 'p' ? v : g.p;
-                    const nextF = k === 'f' ? v : g.f;
-                    const nextKcal = kcalFromMacros(nextC, nextP, nextF);
-                    setIntakeGoalDraft({ ...g, [k]: v, ...(nextKcal ? { kcal: nextKcal } : {}) });
-                  })
-                )}
-              </div>
-              {(() => {
-                const macroKcal = parseFloat(kcalFromMacros(g.c, g.p, g.f) || '0');
-                const goalKcal = parseFloat(g.kcal);
-                const diff = Number.isFinite(macroKcal) && Number.isFinite(goalKcal) ? goalKcal - macroKcal : 0;
-                return (
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] tabular-nums text-[#94A3B8]">
-                    <span>
-                      碳蛋脂折合 <b className="text-[#475569]">{Number.isFinite(macroKcal) && macroKcal > 0 ? Math.round(macroKcal) : '—'}</b> kcal
-                      {Math.abs(diff) >= 1 ? `（与热量差 ${diff > 0 ? '+' : ''}${Math.round(diff)}）` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const k = kcalFromMacros(g.c, g.p, g.f);
-                        if (k) setIntakeGoalDraft({ ...g, kcal: k });
-                      }}
-                      className="rounded  bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
-                    >
-                      按碳蛋脂对齐
-                    </button>
-                  </div>
-                );
-              })()}
-              <p className="text-[10px] leading-snug text-[#94A3B8]">
-                改碳/蛋/脂按 4-4-9 重算热量；改热量按当前碳蛋脂的供能比例等比缩放，两边始终对得上。
-              </p>
-              <div className="pt-0.5 text-[11px] font-bold text-[#475569]">纤维 / 糖 / 钠</div>
-              <div className="grid grid-cols-3 gap-2">
-                {([
-                  ['fb', '纤维 g'],
-                  ['sg', '添加糖上限 g'],
-                  ['na', '钠上限 mg'],
-                ] as const).map(([k, label]) => field(k, label, '0.1', false))}
-              </div>
-              <div className="pt-0.5 text-[11px] font-bold text-[#475569]">微量元素（mg）</div>
-              <div className="grid grid-cols-3 gap-2">
-                {MICROS.map((m) => field(m.key, m.label, '0.1', false))}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setIntakeGoalDraft(null)}
-                  className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const num = (s: string, dflt: number) => {
-                      const v = parseFloat(s);
-                      return Number.isFinite(v) && v > 0 ? v : dflt;
-                    };
-                    setIntakeGoal({
-                      kcal: num(g.kcal, EMPTY_INTAKE_GOAL.kcal),
-                      c: num(g.c, EMPTY_INTAKE_GOAL.c),
-                      p: num(g.p, EMPTY_INTAKE_GOAL.p),
-                      f: num(g.f, EMPTY_INTAKE_GOAL.f),
-                      fb: num(g.fb, EMPTY_INTAKE_GOAL.fb),
-                      sg: num(g.sg, EMPTY_INTAKE_GOAL.sg),
-                      na: num(g.na, EMPTY_INTAKE_GOAL.na),
-                      ca: num(g.ca, EMPTY_INTAKE_GOAL.ca),
-                      fe: num(g.fe, EMPTY_INTAKE_GOAL.fe),
-                      zn: num(g.zn, EMPTY_INTAKE_GOAL.zn),
-                      k: num(g.k, EMPTY_INTAKE_GOAL.k),
-                      mgo: num(g.mgo, EMPTY_INTAKE_GOAL.mgo),
-                      vc: num(g.vc, EMPTY_INTAKE_GOAL.vc),
-                    });
-                    showToast('目标已更新');
-                    setIntakeGoalDraft(null);
-                  }}
-                  className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                >
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-          );
-        })()}
-        {/* ---------------- MODAL: CN MOVE STAGE SWITCHER ---------------- */}
+        {/* ---------------- PAGE: 营养素目标（碳蛋脂 / 纤维 / 糖 / 钠 / 微量元素，整页 + 自带数字键盘） ---------------- */}
+        {extraGoalDraft && (
+          <ExtraGoalPad
+            goal={extraGoalDraft}
+            onChange={(k, v) => setExtraGoalDraft((d) => (d ? { ...d, [k]: v } : d))}
+            onCancel={() => setExtraGoalDraft(null)}
+            onConfirm={saveExtraGoal}
+          />
+        )}
         {moveStageTarget && (
           <div
             onClick={(e) => { if (e.target === e.currentTarget) setMoveStageTarget(null); }}
@@ -15438,176 +16709,223 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: EDIT PANTRY NUTRITION (C/P/F/Na/Default g) ---------------- */}
-        {editIngTarget && (
-          <div onClick={(e) => { if (e.target === e.currentTarget) setEditIngTarget(null); }} className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#0F172A]">修改「{editIngTarget.name}」参数</h3>
-                <button type="button" onClick={() => setEditIngTarget(null)} className="cursor-pointer">
-                  <X className="h-4 w-4 text-[#475569]" />
+        {/* ---------------- PAGE: EDIT PANTRY NUTRITION（整页版式，对齐成品熟重编辑器） ---------------- */}
+        {editIngTarget && (() => {
+          const t = editIngTarget;
+          const isCustomIng = t.key.startsWith('cn_lib_custom_') || t.key.startsWith('toast_lib_custom_');
+          const closeEdit = () => setEditIngTarget(null);
+          const kcalAuto =
+            Math.round(((parseFloat(t.c) || 0) * 4 + (parseFloat(t.p) || 0) * 4 + (parseFloat(t.f) || 0) * 9) * 10) / 10;
+          const macroCells = [
+            { key: 'c' as const, label: '碳水' },
+            { key: 'p' as const, label: '蛋白' },
+            { key: 'f' as const, label: '脂肪' },
+          ];
+          const microCells = [
+            { key: 'fb' as const, label: '膳食纤维', unit: 'g' },
+            { key: 'ca' as const, label: '钙', unit: 'mg' },
+            { key: 'fe' as const, label: '铁', unit: 'mg' },
+            { key: 'zn' as const, label: '锌', unit: 'mg' },
+            { key: 'kp' as const, label: '钾', unit: 'mg' },
+            { key: 'mgo' as const, label: '镁', unit: 'mg' },
+            { key: 'vc' as const, label: '维C', unit: 'mg' },
+          ];
+          return (
+            <div className="rm-full-overlay fixed inset-0 z-[68] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <button
+                  type="button"
+                  onClick={closeEdit}
+                  className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+                  aria-label="返回食材库"
+                >
+                  <ChevronLeft className="h-5 w-5" />
                 </button>
-              </div>
-              <p className="text-[11px] text-[#475569]">每 100g 营养含量（保存后实时联动所有配方热量计算）</p>
-              <div>
-                <span className="text-[11px] font-semibold text-[#475569]">分类（点选更换；换到「成品熟重」会变成一张成品卡）</span>
-                <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1">
-                  {(editIngTarget.mode === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
-                    .concat(DISH_ING_CAT)
-                    .map((cat) => {
-                      const on = editIngTarget.cat === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setEditIngTarget({ ...editIngTarget, cat })}
-                          className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                            on ? 'bg-[#0F172A] text-white' : 'bg-white text-[#475569] ring-1 ring-[#E2E8F0]'
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      );
-                    })}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold text-[#0F172A]">{t.mode === 'cn' ? '编辑食材' : '编辑原料'}</div>
+                  <p className="mt-0.5 truncate text-[10px] text-[#64748B]">{t.name} · 每 100g 营养</p>
                 </div>
-                {editIngTarget.cat === DISH_ING_CAT && editIngTarget.catBase !== DISH_ING_CAT && (
-                  <p className="mt-0.5 text-[10px] leading-tight text-[#B45309]">
-                    保存后该食材会按当前数值生成一份成品（每 100g 熟重），并从食材库隐去
-                  </p>
-                )}
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-[#A855F7]">碳水 (g/100g)</span>
-                  <input
-                    type="number"
-                    value={editIngTarget.c}
-                    onChange={(e) => setEditIngTarget({ ...editIngTarget, c: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-[#A16207]">蛋白质 (g/100g)</span>
-                  <input
-                    type="number"
-                    value={editIngTarget.p}
-                    onChange={(e) => setEditIngTarget({ ...editIngTarget, p: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-[#C2410C]">脂肪 (g/100g)</span>
-                  <input
-                    type="number"
-                    value={editIngTarget.f}
-                    onChange={(e) => setEditIngTarget({ ...editIngTarget, f: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                  />
-                </label>
-                {editIngTarget.hasNa && (
-                  <label className="block">
-                    <span className="text-[11px] font-semibold text-[#8A6FB0]">钠 (mg/100g)</span>
-                    <input
-                      type="number"
-                      value={editIngTarget.na}
-                      onChange={(e) => setEditIngTarget({ ...editIngTarget, na: e.target.value })}
-                      className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                    />
-                  </label>
-                )}
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-[#2563EB]">添加糖 (g/100g)</span>
-                  <input
-                    type="number"
-                    value={editIngTarget.addedSugar}
-                    onChange={(e) => setEditIngTarget({ ...editIngTarget, addedSugar: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-[#475569]">默认添加克重 (g)</span>
-                  <input
-                    type="number"
-                    value={editIngTarget.g}
-                    onChange={(e) => setEditIngTarget({ ...editIngTarget, g: e.target.value })}
-                    className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
-                  />
-                </label>
-              </div>
-              <details
-                className="rounded-xl  bg-[#F1F5F9] px-2.5 py-2"
-                open={MICRO_KEYS.some((mk) => String((editIngTarget.micro || {})[mk] || '').trim() !== '')}
-              >
-                <summary className="cursor-pointer text-[11px] font-bold text-[#475569]">
-                  备选营养数据（纤维 / 钙铁锌钾镁 / 维C，选填）
-                </summary>
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
-                  {[
-                    { key: 'fb' as const, label: '膳食纤维', unit: 'g' },
-                    { key: 'ca' as const, label: '钙', unit: 'mg' },
-                    { key: 'fe' as const, label: '铁', unit: 'mg' },
-                    { key: 'zn' as const, label: '锌', unit: 'mg' },
-                    { key: 'kp' as const, label: '钾', unit: 'mg' },
-                    { key: 'mgo' as const, label: '镁', unit: 'mg' },
-                    { key: 'vc' as const, label: '维C', unit: 'mg' },
-                  ].map((f) => (
-                    <label key={f.key} className="block">
-                      <span className="block text-[10px] font-semibold text-[#475569]">{f.label} ({f.unit}/100g)</span>
+              <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
+                <div className="space-y-2.5">
+                  <p className="text-[10px] leading-snug text-[#94A3B8]">按每 100g 填：热量由碳水×4 + 蛋白×4 + 脂肪×9 自动算，保存后立刻联动所有配方；微量元素留空 = 不覆盖，沿用参考值。</p>
+                  <div>
+                    <span className="text-[10px] font-semibold text-[#475569]">分类（点选更换；换到「成品熟重」会变成一张成品卡）</span>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {(t.mode === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER).concat(DISH_ING_CAT).map((cat) => {
+                        const on = t.cat === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setEditIngTarget({ ...t, cat })}
+                            className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                              on ? 'bg-[#0F172A] text-white' : 'bg-white text-[#475569] ring-1 ring-[#E2E8F0]'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {t.cat === DISH_ING_CAT && t.catBase !== DISH_ING_CAT && (
+                      <p className="mt-1 text-[10px] leading-tight text-[#B45309]">保存后该食材会按当前数值生成一份成品（每 100g 熟重），并从食材库隐去</p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10px] font-bold text-[#475569]">每 100g 的营养</span>
+                    <span className="text-[9px] font-bold tabular-nums text-[#2563EB]">合计 {fmt01(kcalAuto)} kcal</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <div className="block">
+                      <span className="block text-[10px] font-semibold text-[#475569]">热量</span>
+                      <div className="mt-0.5 w-full rounded-lg  bg-[#DBEAFE] px-1.5 py-1.5 text-right text-sm font-bold tabular-nums text-[#2563EB]">
+                        {fmt01(kcalAuto)}
+                      </div>
+                      <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">kcal</span>
+                    </div>
+                    {macroCells.map((f) => (
+                      <label key={f.key} className="block">
+                        <span className="block text-[10px] font-semibold text-[#475569]">{f.label}</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          inputMode="decimal"
+                          value={t[f.key]}
+                          onChange={(e) => setEditIngTarget({ ...t, [f.key]: e.target.value })}
+                          placeholder="0"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-1.5 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">g</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="block">
+                      <span className="block text-[10px] font-semibold text-[#475569]">添加糖</span>
                       <input
                         type="number"
                         step="0.1"
                         inputMode="decimal"
-                        value={(editIngTarget.micro || {})[f.key] ?? ''}
-                        onChange={(e) =>
-                          setEditIngTarget({ ...editIngTarget, micro: { ...(editIngTarget.micro || {}), [f.key]: e.target.value } })
-                        }
+                        value={t.addedSugar}
+                        onChange={(e) => setEditIngTarget({ ...t, addedSugar: e.target.value })}
                         placeholder="0"
-                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                       />
+                      <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">g</span>
                     </label>
-                  ))}
+                    {t.hasNa ? (
+                      <label className="block">
+                        <span className="block text-[10px] font-semibold text-[#475569]">钠</span>
+                        <input
+                          type="number"
+                          step="1"
+                          inputMode="decimal"
+                          value={t.na}
+                          onChange={(e) => setEditIngTarget({ ...t, na: e.target.value })}
+                          placeholder="0"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">mg</span>
+                      </label>
+                    ) : (
+                      <label className="block">
+                        <span className="block text-[10px] font-semibold text-[#475569]">默认添加克重</span>
+                        <input
+                          type="number"
+                          step="1"
+                          inputMode="decimal"
+                          value={t.g}
+                          onChange={(e) => setEditIngTarget({ ...t, g: e.target.value })}
+                          placeholder="0"
+                          className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">g</span>
+                      </label>
+                    )}
+                  </div>
+                  {t.hasNa && (
+                    <label className="block">
+                      <span className="block text-[10px] font-semibold text-[#475569]">默认添加克重</span>
+                      <input
+                        type="number"
+                        step="1"
+                        inputMode="decimal"
+                        value={t.g}
+                        onChange={(e) => setEditIngTarget({ ...t, g: e.target.value })}
+                        placeholder="0"
+                        className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      />
+                      <span className="mt-0.5 block text-right text-[9px] font-semibold text-[#94A3B8]">g</span>
+                    </label>
+                  )}
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold text-[#475569]">微量元素（每 100g）</span>
+                      <span className="text-[9px] font-semibold text-[#94A3B8]">留空 = 沿用参考值</span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      {microCells.map((f) => (
+                        <label key={f.key} className="block">
+                          <span className="block text-[10px] font-semibold text-[#475569]">
+                            {f.label} ({f.unit})
+                          </span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            inputMode="decimal"
+                            value={(t.micro || {})[f.key] ?? ''}
+                            onChange={(e) => setEditIngTarget({ ...t, micro: { ...(t.micro || {}), [f.key]: e.target.value } })}
+                            placeholder="0"
+                            className="mt-0.5 w-full rounded-lg  bg-[#F1F5F9] px-2 py-1 text-right text-sm font-bold tabular-nums text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <p className="mt-1 text-[10px] leading-tight text-[#94A3B8]">留空 = 不覆盖，沿用参考值</p>
-              </details>
-              <div className="flex items-center justify-between pt-1">
-                {editIngTarget.key.startsWith('cn_lib_custom_') || editIngTarget.key.startsWith('toast_lib_custom_') ? (
+              </div>
+              <div className="flex shrink-0 items-center gap-2  bg-white px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+                {isCustomIng ? (
                   <button
                     type="button"
-                    onClick={() => deleteCustomIng(editIngTarget.key, editIngTarget.name)}
-                    className="text-xs font-semibold text-[#DC2626] cursor-pointer"
+                    onClick={() => deleteCustomIng(t.key, t.name)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg  bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] active:scale-95 transition-transform cursor-pointer"
+                    title="删除这个自建食材"
                   >
-                    删除该食材
+                    <Trash2 className="h-3.5 w-3.5" />
+                    删除
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={resetIngOverride}
-                    className="text-xs font-semibold text-[#475569] hover:text-[#8A5333] cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg  bg-[#F1F5F9] px-3 py-1.5 text-xs font-bold text-[#475569] active:scale-95 transition-transform cursor-pointer"
+                    title="把这行食材恢复成库里的参考值"
                   >
+                    <RotateCcw className="h-3.5 w-3.5" />
                     恢复默认
                   </button>
                 )}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditIngTarget(null)}
-                    className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    onClick={saveIngEdit}
-                    className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                  >
-                    保存修改
-                  </button>
-                </div>
+                <div className="flex-1" />
+                <button
+                  type="button"
+                  onClick={closeEdit}
+                  className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={saveIngEdit}
+                  className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  保存修改
+                </button>
               </div>
             </div>
-          </div>
-        )}
-
+          );
+        })()}
         {/* ---------------- PAGE: DIRECT GRAMS EDIT (整页改材料克重，自带数字键盘) ---------------- */}
         {editGramsTarget && (() => {
           const t = editGramsTarget;
