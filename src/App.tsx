@@ -1200,10 +1200,11 @@ function GramPad(props: {
   hint?: string;
   presets?: { label: string; g: number }[];
   delta?: 'add' | 'convert';
+  verb?: string;
   baseTotals?: { kcal: number; c: number; p: number; f: number } | null;
   targets?: { kcal: number; c: number; p: number; f: number } | null;
 }) {
-  const { title, name, sub, value, onChange, onCancel, onConfirm, per100, hint, presets, delta, baseTotals, targets } = props;
+  const { title, name, sub, value, onChange, onCancel, onConfirm, per100, hint, presets, delta, baseTotals, targets, verb } = props;
   // 临时算式：点「+ / -」后进入，键盘输入的是第二笔，第一次「完成」只结算成新克重，第二次才提交
   const [expr, setExpr] = useState<{ op: '+' | '-'; rhs: string } | null>(null);
   const num = parseFloat(value);
@@ -1258,13 +1259,39 @@ function GramPad(props: {
     ? { kcal: Math.round((per100.kcal * calc) / 100), c: trunc01((per100.c * calc) / 100), p: trunc01((per100.p * calc) / 100), f: trunc01((per100.f * calc) / 100) }
     : null;
   // 额度条：实心段=今日已用，浅色段=这一份记入后新增的占用（分母为每日目标，封顶 100%）
+  // 额度条：实心段=今日已用，半透明段=这一份记入后新增（到目标为止），右端斜纹阴影段=超出每日目标的部分
   const quotaBar = (used: number, adding: number, max: number | undefined, color: string) => {
-    const pctUsed = max && max > 0 ? Math.min(100, Math.max(0, (used / max) * 100)) : 0;
-    const pctAll = max && max > 0 ? Math.min(100, Math.max(0, ((used + adding) / max) * 100)) : 0;
+    const total = used + adding;
+    const cap = max && max > 0 ? max : 0;
+    const scale = cap > 0 ? Math.max(cap, total) : 0;
+    const pctOf = (v: number) => (scale > 0 ? Math.min(100, Math.max(0, (v / scale) * 100)) : 0);
+    const overRaw = cap > 0 ? Math.max(0, total - cap) : 0;
+    let usedW = pctOf(Math.min(used, cap));
+    let eatenW = pctOf(Math.min(total, cap));
+    let addW = Math.max(0, eatenW - usedW);
+    // 超出目标时，阴影段至少占 10% 宽，否则按比例看不出来（默认把已吃满的部分等比压缩）
+    let overW = overRaw > 0 ? Math.max(pctOf(total) - eatenW, 10) : 0;
+    if (overW > 0 && eatenW > 0) {
+      const k = (100 - overW) / eatenW;
+      usedW = usedW * k;
+      addW = addW * k;
+      eatenW = eatenW * k;
+    }
+    const gapW = Math.max(0, 100 - eatenW - overW);
     return (
       <div className="mt-1 flex h-1 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
-        <div style={{ width: `${pctUsed}%`, flex: '0 0 auto', backgroundColor: color }} />
-        <div style={{ width: `${Math.max(0, pctAll - pctUsed)}%`, flex: '0 0 auto', backgroundColor: color, opacity: 0.35 }} />
+        <div style={{ width: `${usedW}%`, flex: `0 0 auto`, backgroundColor: color }} />
+        <div style={{ width: `${addW}%`, flex: `0 0 auto`, backgroundColor: color, opacity: 0.35 }} />
+        <div style={{ width: `${gapW}%`, flex: `0 0 auto` }} />
+        {overW > 0 && (
+          <div
+            style={{
+              width: `${overW}%`,
+              flex: `0 0 auto`,
+              backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 1.5px, ${color}33 1.5px 3px)`,
+            }}
+          />
+        )}
       </div>
     );
   };
@@ -1310,7 +1337,7 @@ function GramPad(props: {
           {preview && delta && (
             <div className="mb-4 w-full">
               <div className="text-center text-[10px] font-semibold text-[#94A3B8]">
-                {delta === 'add' ? `按 ${fmt01(calc)}g 记入` : `按 ${fmt01(calc)}g 换算后为`}
+                {delta === 'add' ? `按 ${fmt01(calc)}g ${verb || '记入'}` : `按 ${fmt01(calc)}g 换算后为`}
               </div>
               {delta === 'add' && baseTotals ? (
                 <div className="mx-auto mt-1.5 grid w-full max-w-[360px] grid-cols-[26px_repeat(4,minmax(0,1fr))] gap-y-0.5 rounded-xl bg-[#F8FAFC] px-2 py-1.5 text-[10px] font-semibold tabular-nums">
@@ -4803,13 +4830,32 @@ export default function App() {
   // 体脂图主线选择（像体重卡一样）：实际体脂 / 体脂 14 日均；去脂体重：实际 / 30 日均
   const [bfMain, setBfMain] = useState<'actual' | 'avg'>('avg');
   const [leanMain, setLeanMain] = useState<'actual' | 'avg'>('avg');
-  const [circShow, setCircShow] = useState<{ waist: boolean; chest: boolean; thigh: boolean; arm: boolean }>({ waist: true, chest: true, thigh: true, arm: true });
-  // 围度四条曲线各自的主线选择：avg = 14 日均为主（默认），actual = 实测为主
-  const [circMain, setCircMain] = useState<{ waist: 'avg' | 'actual'; chest: 'avg' | 'actual'; thigh: 'avg' | 'actual'; arm: 'avg' | 'actual' }>({
+  const [circShow, setCircShow] = useState<{ waist: boolean; hip: boolean; chest: boolean; shoulder: boolean; thigh: boolean; arm: boolean; calf: boolean }>({
+    waist: true,
+    hip: true,
+    chest: true,
+    shoulder: true,
+    thigh: true,
+    arm: true,
+    calf: true,
+  });
+  // 围度七条曲线各自的主线选择：avg = 14 日均为主（默认），actual = 实测为主
+  const [circMain, setCircMain] = useState<{
+    waist: 'avg' | 'actual';
+    hip: 'avg' | 'actual';
+    chest: 'avg' | 'actual';
+    shoulder: 'avg' | 'actual';
+    thigh: 'avg' | 'actual';
+    arm: 'avg' | 'actual';
+    calf: 'avg' | 'actual';
+  }>({
     waist: 'avg',
+    hip: 'avg',
     chest: 'avg',
+    shoulder: 'avg',
     thigh: 'avg',
     arm: 'avg',
+    calf: 'avg',
   });
   const [bodyEnergyMode, setBodyEnergyMode] = useState<'deficit' | 'intake'>('deficit');
   // 体重趋势图主线：ma7 = 7 日均为主（默认），actual = 实际体重为主；副线一律灰虚线
@@ -5432,7 +5478,8 @@ export default function App() {
   useBackLayer(Boolean(sweetBlendOpen), () => setSweetBlendOpen(false));
   // 身体记录录入整页也进返回栈：克重键盘之外的老整页同样吃系统返回
   useBackLayer(Boolean(bodyRecDraft), () => setBodyRecDraft(null));
-
+  // 体重趋势 / 体脂率 / 围度 的整页展开图：返回或边缘滑动先关这一页
+  useBackLayer(chartFull !== null, () => setChartFull(null));
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams });
   }, [cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams]);
@@ -10628,7 +10675,7 @@ export default function App() {
                       // 连续相同的体重值视为同一条，曲线上不重复出点
                       let lastW: number | null = null;
                       // 体脂率 / 去脂体重 / 围度同理：连续相同值不重复出点
-                      const lastV: Record<string, number | null> = { bodyFat: null, leanMass: null, waist: null, chest: null, thigh: null, arm: null };
+                      const lastV: Record<string, number | null> = { bodyFat: null, leanMass: null, waist: null, hip: null, chest: null, shoulder: null, thigh: null, arm: null, calf: null };
                       const chartData = chartRows.map((r) => {
                         const wChanged = r.weight !== null && (lastW === null || Number(r.weight) !== lastW);
                         if (r.weight !== null) lastW = Number(r.weight);
@@ -10651,9 +10698,12 @@ export default function App() {
                         bodyFat: r.bodyFat,
                         leanMass: r.leanMass,
                         waist: r.waist,
+                        hip: r.hip ?? null,
                         chest: r.chest,
+                        shoulder: r.shoulder ?? null,
                         arm: r.arm,
                         thigh: r.thigh,
+                        calf: r.calf ?? null,
                         intake: r.intake,
                         tdee: r.tdee,
                         deficit: r.deficit,
@@ -10664,7 +10714,7 @@ export default function App() {
                       // ── 曲线用数据（按天铺满）：连续 ≥14 天没有数据就不连线，缺的日期按天等比留空
                       // 缺 13 天以内按线性补点连上（等价于原来 connectNulls 的连线效果），连续缺失 ≥14 天才断开
                       const GAP_BREAK_DAYS = 14;
-                      const LINE_KEYS = ['weight', 'weightMA7', 'bodyFat', 'leanMass', 'waist', 'chest', 'thigh', 'arm'] as const;
+                      const LINE_KEYS = ['weight', 'weightMA7', 'bodyFat', 'leanMass', 'waist', 'hip', 'chest', 'shoulder', 'thigh', 'arm', 'calf'] as const;
                       const lineData = (() => {
                         const emptyRow = (key: string, tsMs: number) => ({
                           date: key,
@@ -10677,9 +10727,12 @@ export default function App() {
                           bodyFat: null as number | null,
                           leanMass: null as number | null,
                           waist: null as number | null,
+                          hip: null as number | null,
                           chest: null as number | null,
+                          shoulder: null as number | null,
                           arm: null as number | null,
                           thigh: null as number | null,
+                          calf: null as number | null,
                           intake: null as number | null,
                           tdee: null as number | null,
                           deficit: null as number | null,
@@ -10738,9 +10791,12 @@ export default function App() {
                           (grid[i] as any).bfTrend14 = rollAvg('bodyFat', i, 14);
                           (grid[i] as any).leanAvg30 = rollAvg('leanMass', i, 30);
                           (grid[i] as any).waistAvg14 = rollAvg('waist', i, 14);
+                          (grid[i] as any).hipAvg14 = rollAvg('hip', i, 14);
                           (grid[i] as any).chestAvg14 = rollAvg('chest', i, 14);
+                          (grid[i] as any).shoulderAvg14 = rollAvg('shoulder', i, 14);
                           (grid[i] as any).thighAvg14 = rollAvg('thigh', i, 14);
                           (grid[i] as any).armAvg14 = rollAvg('arm', i, 14);
+                          (grid[i] as any).calfAvg14 = rollAvg('calf', i, 14);
                         }
                         return grid;
                       })();
@@ -10752,9 +10808,12 @@ export default function App() {
                       ];
                       const CIRC_SERIES = [
                         { key: 'waist', avgKey: 'waistAvg14', name: '腰围', short: '腰', color: '#F59E0B' },
+                        { key: 'hip', avgKey: 'hipAvg14', name: '臀围', short: '臀', color: '#EC4899' },
                         { key: 'chest', avgKey: 'chestAvg14', name: '胸围', short: '胸', color: '#3B82F6' },
+                        { key: 'shoulder', avgKey: 'shoulderAvg14', name: '肩宽', short: '肩', color: '#06B6D4' },
                         { key: 'thigh', avgKey: 'thighAvg14', name: '大腿', short: '腿', color: '#8B5CF6' },
                         { key: 'arm', avgKey: 'armAvg14', name: '手臂', short: '臂', color: '#10B981' },
+                        { key: 'calf', avgKey: 'calfAvg14', name: '小腿', short: '小', color: '#84CC16' },
                       ];
                       // 围度单条曲线的主/副两线：主线满色加粗（实测为主时才点实测点），副线同色淡虚线
                       const renderCircLines = (cfg: any, main: 'avg' | 'actual', wMain: number) => {
@@ -12035,7 +12094,7 @@ export default function App() {
                                       ? `当前 ${bFmt(s.curWeight, 2)} kg${s.targetWeight !== null ? ` · 目标 ${bFmt(s.targetWeight, 1)} kg` : ''}`
                                       : chartFull === 'bf'
                                         ? `体脂率 % · 去脂体重 kg · ${chartRangeLabel}`
-                                        : `腰围 · 胸围 · 大腿 · 手臂（cm）`}
+                                        : `腰围 · 臀围 · 胸围 · 肩宽 · 大腿 · 手臂 · 小腿（cm）`}
                                   </div>
                                 </div>
                                 <button
@@ -17930,6 +17989,13 @@ export default function App() {
                 f: ((ent.f || 0) / base) * 100,
               }
             : null;
+          // 已有额度＝当天其他条目合计（先摘掉这一笔，改完按新克重加回，避免自身重复计入）
+          const dayMinus = intakeLog
+            .filter((x) => x.date === (ent ? ent.date : intakeDate) && x.id !== intakeGEdit.id)
+            .reduce(
+              (a, x) => ({ kcal: a.kcal + (x.kcal || 0), c: a.c + (x.c || 0), p: a.p + (x.p || 0), f: a.f + (x.f || 0) }),
+              { kcal: 0, c: 0, p: 0, f: 0 },
+            );
           return (
             <GramPad
               title="修改克重"
@@ -17939,7 +18005,10 @@ export default function App() {
               onCancel={() => setIntakeGEdit(null)}
               onConfirm={applyIntakeG}
               per100={per100}
-              delta="convert"
+              delta="add"
+              verb="改为"
+              baseTotals={per100 ? dayMinus : null}
+              targets={intakeGoal}
               hint={ent && !(base > 0) ? '这笔没有记过克重，只改重量、营养数字不变' : undefined}
             />
           );
