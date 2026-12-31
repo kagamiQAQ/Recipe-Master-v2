@@ -2958,8 +2958,11 @@ function mainScroller(): HTMLElement | null {
 
 function scrollMainToTop() {
   const el = mainScroller();
-  if (el) el.scrollTop = 0;
-  else scrollMainToTop();
+  if (el) {
+    el.scrollTop = 0;
+    return;
+  }
+  if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
 }
 
 // 监听主滚动区（而不是 window），返回解绑函数

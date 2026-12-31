@@ -22,9 +22,19 @@ body {
   height: 100%;
 }
 
+/* 外壳高度只走百分比链（html → body → #root → .app-shell）。
+   不要在这里写 100vh / 100dvh 两条：打包链路的「重复声明去重」只会留下一条，
+   一旦留下的那条（dvh）在旧 WebView 不被识别，外壳就失去高度、
+   main 变成内容高度、整页被 overflow:hidden 截断，表现就是列表和页面全都滑不动。
+   dvh 只放在 @supports 里做可选增强，取不到自然落回 100%。 */
 .app-shell {
-  height: 100vh;
-  height: 100dvh; /* 动态视口：键盘弹出/收起时不出错位 */
+  height: 100%;
+}
+
+@supports (height: 100dvh) {
+  .app-shell {
+    height: 100dvh;
+  }
 }
 
 /* 滚动条不占位：桌面浏览器 scrollbar 会吃掉 15px 宽度，导致主界面比全屏 overlay 窄一截；
