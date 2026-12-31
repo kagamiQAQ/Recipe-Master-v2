@@ -37,7 +37,6 @@ import {
   ChevronDown,
   Ruler,
   AlertCircle,
-  Columns3,
   RefreshCw,
   Maximize2,
   CheckCircle2,
@@ -1303,12 +1302,12 @@ function sweetBlendCompute(cfg: SweetBlendCfg) {
 // 六餐：摄入页按这 6 个框分餐记录（未标餐的旧记录按时间就近归位）
 type MealId = 'breakfast' | 'am' | 'lunch' | 'pm' | 'dinner' | 'night';
 const MEAL_ORDER: { id: MealId; label: string }[] = [
-  { id: 'breakfast', label: '早餐' },
-  { id: 'am', label: '上午加餐' },
-  { id: 'lunch', label: '午餐' },
-  { id: 'pm', label: '下午加餐' },
-  { id: 'dinner', label: '晚餐' },
-  { id: 'night', label: '夜宵' },
+  { id: 'breakfast', label: '第一餐' },
+  { id: 'am', label: '第二餐' },
+  { id: 'lunch', label: '第三餐' },
+  { id: 'pm', label: '第四餐' },
+  { id: 'dinner', label: '第五餐' },
+  { id: 'night', label: '第六餐' },
 ];
 const mealFromTs = (ts: number): MealId => {
   const h = new Date(ts).getHours();
@@ -1319,6 +1318,67 @@ const mealFromTs = (ts: number): MealId => {
   if (h < 21) return 'dinner';
   return 'night';
 };
+
+// 底部弹层里的单列轮盘：纵向滚动手感，停在哪一格就选中哪一格，点到某格也会把它滚到正中
+function WheelCol(props: {
+  options: { id: string; label: string }[];
+  selected: string;
+  onSelect: (id: string) => void;
+  rowH?: number;
+  visible?: number;
+}) {
+  const { options, selected, onSelect, rowH = 44, visible = 5 } = props;
+  const listRef = useRef<HTMLDivElement>(null);
+  // 选中项是被用户滚动带出来的：此时不要再反向把列表滚回原位，否则会和手指打架
+  const fromScrollRef = useRef(false);
+  const idx = Math.max(0, options.findIndex((o) => o.id === selected));
+  const boxH = rowH * visible;
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (fromScrollRef.current) { fromScrollRef.current = false; return; }
+    const target = idx * rowH;
+    if (Math.abs(el.scrollTop - target) < 2) return;
+    el.scrollTop = target;
+  }, [idx, rowH]);
+  const handleScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const i = Math.min(options.length - 1, Math.max(0, Math.round(el.scrollTop / rowH)));
+    const opt = options[i];
+    if (!opt || opt.id === selected) return;
+    fromScrollRef.current = true;
+    onSelect(opt.id);
+  };
+  const pad = (boxH - rowH) / 2;
+  return (
+    <div
+      ref={listRef}
+      onScroll={handleScroll}
+      className="min-w-0 flex-1 basis-0 overflow-y-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      style={{ height: boxH, scrollSnapType: 'y mandatory' }}
+    >
+      <div style={{ paddingTop: pad, paddingBottom: pad }}>
+        {options.map((o) => {
+          const on = o.id === selected;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => onSelect(o.id)}
+              style={{ height: rowH, scrollSnapAlign: 'center' }}
+              className={`flex w-full items-center justify-center rounded-xl text-[13px] font-bold transition-colors ${
+                on ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'text-[#64748B]'
+              }`}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 interface IntakeEntry {
   id: string;
@@ -3788,7 +3848,7 @@ interface BodyDraft {
   calf: string;
   forearm: string;
   note: string;
-  phaseMarker: '' | 'cut_start' | 'bulk_start' | 'cheat';
+  phaseMarker: '' | 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat';
 }
 
 // 新建记录时默认把体重填成最近一次更新的体重，方便用下方 ± 快速改
@@ -3834,8 +3894,8 @@ const bodyDraftFromRecord = (r: BodyRecord): BodyDraft => ({
   forearm: r.forearm !== null && r.forearm !== undefined ? String(r.forearm) : '',
   note: r.note ? String(r.note) : '',
   phaseMarker:
-    r.phaseMarker === 'cut_start' || r.phaseMarker === 'bulk_start' || r.phaseMarker === 'cheat'
-      ? (r.phaseMarker as 'cut_start' | 'bulk_start' | 'cheat')
+    r.phaseMarker === 'cut_start' || r.phaseMarker === 'cut_end' || r.phaseMarker === 'bulk_start' || r.phaseMarker === 'bulk_end' || r.phaseMarker === 'cheat'
+      ? (r.phaseMarker as 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat')
       : '',
 });
 
@@ -5737,7 +5797,10 @@ export default function App() {
     }
     return bodyProfile.weight > 0 ? String(bodyProfile.weight) : '';
   })();
-  const newBodyDraft = (date: string): BodyDraft => emptyBodyDraft(date, latestBodyWeight);
+  const newBodyDraft = (date: string): BodyDraft => {
+    const exist = bodyRecords.find((r) => r.date === date);
+    return exist ? bodyDraftFromRecord(exist) : emptyBodyDraft(date, latestBodyWeight);
+  };
   // 单指标录入页：体重 / 体脂率（派生口径：手填优先，否则 3 点皮褶换算）/ 7 个围度
   type BodyNumField = 'weight' | 'waist' | 'chest' | 'arm' | 'forearm' | 'thigh' | 'hip' | 'shoulder' | 'calf' | 'customBf';
   const bodyMetricField = (k: BodyMetricKey): BodyNumField => (k === 'bodyFat' ? 'customBf' : k);
@@ -6298,7 +6361,7 @@ export default function App() {
       exercise: bodyNumOrNull(d.exercise),
       note: d.note.trim() ? d.note.trim() : null,
       phaseMarker:
-        d.phaseMarker === 'cut_start' || d.phaseMarker === 'bulk_start' || d.phaseMarker === 'cheat' ? d.phaseMarker : null,
+        d.phaseMarker === 'cut_start' || d.phaseMarker === 'cut_end' || d.phaseMarker === 'bulk_start' || d.phaseMarker === 'bulk_end' || d.phaseMarker === 'cheat' ? d.phaseMarker : null,
       updatedAt: Date.now(),
     };
     setBodyRecords((prev) => {
@@ -6553,13 +6616,13 @@ export default function App() {
   // 摄入页顶部「已摄入 / 目标」卡点开 = 轻量记当前所在日期那天的体重（自带数字键盘）；null 表示未打开
   const [weightPad, setWeightPad] = useState<string | null>(null);
   const [copyPanelOpen, setCopyPanelOpen] = useState(false);
-  const [copyDate, setCopyDate] = useState<string>(() => localDateKey());
-  const [copyMealSel, setCopyMealSel] = useState<MealId>('lunch');
-  // 用户是否手动点过餐次胶囊：没点过 = 默认「各回各餐」
-  const [copyMealTouched, setCopyMealTouched] = useState(false);
+  const [copyDate, setCopyDate] = useState<string>(() => shiftDateKey(localDateKey(), 1));
+  const [copyMealSel, setCopyMealSel] = useState<MealId | 'same'>('same');
   const [saveDishPanelOpen, setSaveDishPanelOpen] = useState(false);
   const [saveDishName, setSaveDishName] = useState('');
   const [saveDishKind, setSaveDishKind] = useState<'cn' | 'toast'>('cn');
+  // 保存食谱面板里点「添加」后进入摄入页选料：挑完回到面板，并把新记的那一笔自动并进本次多选
+  const [saveDishAddFlow, setSaveDishAddFlow] = useState(false);
   const longPressTimer = useRef<number | null>(null);
   const longPressFired = useRef(false);
 
@@ -6858,6 +6921,7 @@ export default function App() {
     setPickTab(null);
     setPickMeal(null);
     setIngPickQuery('');
+    if (saveDishAddFlow) { setSaveDishAddFlow(false); setSaveDishPanelOpen(true); }
   });
   // 摄入日历整页
   useBackLayer(Boolean(intakeCalOpen), () => setIntakeCalOpen(false));
@@ -10063,24 +10127,27 @@ export default function App() {
         >
           <div className="truncate text-[13px] font-semibold leading-tight text-[#0F172A]">{e.name}</div>
           <div className="mt-px text-[8.5px] leading-tight tabular-nums text-[#475569]">
-            {e.g > 0 && <span>{fmt01(e.g)}g · </span>}
+            <span className="font-semibold">{e.g > 0 ? `${fmt01(e.g)}g` : '—'}</span>
+            <span className="mx-1">·</span>
             <span className="font-semibold text-[#2563EB]">{Math.round(e.kcal)} kcal</span>
             <span className="ml-1.5">碳 {fmt01(e.c)} · 蛋 {fmt01(e.p)} · 脂 {fmt01(e.f)}</span>
           </div>
         </button>
+        {/* 行尾删除：单笔删掉这一条（可撤销） */}
         <button
           type="button"
           onClick={(ev) => {
             ev.stopPropagation();
-            pushIntakeUndo(`删除「${e.name}」`);
+            const nm = e.name;
+            pushIntakeUndo(`删「${nm}」`);
             setIntakeLog((prev) => prev.filter((x) => x.id !== e.id));
             setSelIntake((prev) => prev.filter((x) => x !== e.id));
-            showToast('已删除这一笔 · 可撤销');
+            showToast(`已删除「${nm}」`);
           }}
-          className="shrink-0 rounded-lg p-1 text-[#94A3B8] cursor-pointer active:scale-95 transition-transform"
+          className="shrink-0 cursor-pointer p-1 text-[#CBD5E1] transition-transform active:scale-90"
           title="删除这一笔"
         >
-          <Trash2 className="h-3 w-3" />
+          <Trash2 className="h-3.5 w-3.5" />
         </button>
       </div>
     );
@@ -10126,6 +10193,8 @@ export default function App() {
   const copySelectedIntake = () => {
     const picked = intakeLog.filter((e) => selIntake.includes(e.id));
     if (picked.length === 0) { setCopyPanelOpen(false); setSelIntake([]); return; }
+    const target = copyMealSel;
+    if (target === 'same') { copySelectedIntakeSameMeal(); return; }
     const base = entryTsForDate(copyDate);
     const stamp = Date.now();
     const copies = picked.map((e, i) => ({
@@ -10133,7 +10202,7 @@ export default function App() {
       id: `i_${stamp}_${i}_${Math.random().toString(36).slice(2, 5)}`,
       date: copyDate,
       ts: base + i * 1000,
-      meal: copyMealSel,
+      meal: target,
     }));
     pushIntakeUndo(`复制 ${copies.length} 笔到 ${dateLabel(copyDate)}`);
     setIntakeLog((prev) => [...prev, ...copies]);
@@ -10141,7 +10210,7 @@ export default function App() {
     setSelIntake([]);
     setIntakeDate(copyDate);
     scrollMainToTop();
-    const mealLabel = MEAL_ORDER.find((x) => x.id === copyMealSel)?.label || '';
+    const mealLabel = MEAL_ORDER.find((x) => x.id === target)?.label || '';
     showToast(`已复制 ${copies.length} 笔到 ${dateLabel(copyDate)} · ${mealLabel}`);
   };
 
@@ -10181,14 +10250,20 @@ export default function App() {
     showToast(`已整餐复刻 ${copies.length} 笔到 ${dateLabel(copyDate)}（${names}）`);
   };
 
-  // 一键清空当天的全部摄入记录（可撤销：先把整天快照压进撤销栈）
-  const clearDayIntake = () => {
-    const list = intakeLog.filter((e) => e.date === intakeDate);
-    if (list.length === 0) return;
-    pushIntakeUndo(`清空 ${dateLabel(intakeDate)} 的 ${list.length} 笔`);
-    setIntakeLog((prev) => prev.filter((e) => e.date !== intakeDate));
+  // 轮盘完成：选「相同餐」各回各餐，选具体餐则全部并入该餐
+  const finishCopy = () => {
+    if (copyMealSel === 'same') copySelectedIntakeSameMeal();
+    else copySelectedIntake();
+  };
+
+  // 删除所选摄入记录（可撤销：先把删除前快照压进撤销栈）
+  const deleteSelectedIntake = () => {
+    const ids = selIntake.slice();
+    if (ids.length === 0) return;
+    pushIntakeUndo(`删除 ${ids.length} 笔摄入记录`);
+    setIntakeLog((prev) => prev.filter((e) => !ids.includes(e.id)));
     setSelIntake([]);
-    showToast(`已清空当天 ${list.length} 笔 · 可撤销`);
+    showToast(`已删除 ${ids.length} 笔 · 可撤销`);
   };
 
   // 把所选「食材」合成一份新菜谱存进目录
@@ -10214,6 +10289,14 @@ export default function App() {
     return { key, name: e.name || (lib as any).n, g: e.g, cat: (lib as any).cat || '' };
   };
 
+  // 从保存食谱面板点「添加」→ 记完一笔后自动并入多选并回到面板
+  const resumeSaveDishAfterAdd = (entryId: string) => {
+    if (!saveDishAddFlow) return;
+    setSelIntake((prev) => (prev.includes(entryId) ? prev : [...prev, entryId]));
+    setSaveDishAddFlow(false);
+    setSaveDishPanelOpen(true);
+  };
+
   const saveSelectedIntakeAsRecipe = () => {
     const picked = intakeLog.filter((e) => selIntake.includes(e.id));
     const name = saveDishName.trim();
@@ -10236,8 +10319,8 @@ export default function App() {
         id: `cn_custom_${stamp}`,
         createdAt: stamp,
         name,
-        tag: '自建配方',
-        seasonName: '自建',
+        tag: '套餐 · 摄入页多选合成',
+        seasonName: '套餐',
         cookedW: items.reduce((s, it) => s + it.g, 0),
         splits: 1,
         note: '来自摄入页长按多选合成',
@@ -10262,7 +10345,7 @@ export default function App() {
         createdAt: stamp,
         name,
         cat: 'custom',
-        tag: '自建',
+        tag: '套餐',
         desc: `摄入页多选合成 · 合计 ${fmtInt(items.reduce((s, it) => s + it.g, 0))}g`,
         boxes: 1,
         items,
@@ -11661,13 +11744,15 @@ export default function App() {
                 ? [
                     { id: '全部', label: '全部' },
                     { id: '自建', label: '自建' },
+                    { id: '套餐', label: '套餐' },
                     ...Array.from(new Set(cnAll.map((p) => p.seasonName || '其他')))
-                      .filter((c) => c !== '自建')
+                      .filter((c) => c !== '自建' && c !== '套餐')
                       .map((c) => ({ id: c, label: c })),
                   ]
                 : [
                     { id: '全部', label: '全部' },
                     { id: '自建', label: '自建' },
+                    { id: '套餐', label: '套餐' },
                     ...(['direct', 'tang', 'yudane', 'pool', 'biga'] as const).map((k) => ({
                       id: k,
                       label: k === 'direct' ? '直接法' : TOAST_KIND_LABEL[k] || k,
@@ -11744,7 +11829,13 @@ export default function App() {
               })
               .filter(({ r }) => !q || r.name.toLowerCase().includes(q) || (r.tag || '').toLowerCase().includes(q));
             const shownCn = rowsCn.filter(({ r }) =>
-              activeCat === '全部' ? true : activeCat === '自建' ? Boolean(r.isCustom) : (r.seasonName || '其他') === activeCat
+              activeCat === '全部'
+                ? true
+                : activeCat === '自建'
+                  ? Boolean(r.isCustom) && (r.seasonName || '') !== '套餐'
+                  : activeCat === '套餐'
+                    ? (r.seasonName || '') === '套餐'
+                    : (r.seasonName || '其他') === activeCat
             );
             // 烘焙按「配方里实际用了哪些种面」归类，不再只看单一 cat：
             // ① 优先 prefs[].kind（种面板块登记的权威数据）
@@ -11776,7 +11867,8 @@ export default function App() {
             };
             const shownToast = rowsToast.filter(({ r }) => {
               if (activeCat === '全部') return true;
-              if (activeCat === '自建') return Boolean(r.isCustom);
+              if (activeCat === '套餐') return String((r as any).tag || '').includes('套餐');
+              if (activeCat === '自建') return Boolean(r.isCustom) && !String((r as any).tag || '').includes('套餐');
               const kinds = toastKinds(r);
               if (activeCat === 'direct') return kinds.length === 0;
               return kinds.includes(activeCat);
@@ -14715,7 +14807,10 @@ export default function App() {
                       <input
                         type="date"
                         value={d.date}
-                        onChange={(e) => setBodyRecDraft({ ...d, date: e.target.value })}
+                        onChange={(e) => {
+                          const nd = e.target.value;
+                          setBodyRecDraft(newBodyDraft(nd));
+                        }}
                         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                         aria-label="记录日期"
                       />
@@ -14857,7 +14952,9 @@ export default function App() {
                           {([
                             { v: '' as const, label: '无' },
                             { v: 'cut_start' as const, label: '减脂开始' },
+                            { v: 'cut_end' as const, label: '减脂结束' },
                             { v: 'bulk_start' as const, label: '增肌开始' },
+                            { v: 'bulk_end' as const, label: '增肌结束' },
                             { v: 'cheat' as const, label: '放纵餐' },
                           ]).map((o) => (
                             <button
@@ -14866,9 +14963,9 @@ export default function App() {
                               onClick={() => setBodyRecDraft({ ...d, phaseMarker: o.v })}
                               className={`rounded-lg px-3 py-1.5 text-[12px] font-semibold transition ${
                                 d.phaseMarker === o.v
-                                  ? o.v === 'cut_start'
-                                    ? 'bg-blue-600 text-white'
-                                    : o.v === 'bulk_start'
+                                  ? o.v === 'cut_start' || o.v === 'cut_end'
+                                    ? 'bg-green-600 text-white'
+                                    : o.v === 'bulk_start' || o.v === 'bulk_end'
                                       ? 'bg-amber-500 text-white'
                                       : o.v === 'cheat'
                                         ? 'bg-rose-500 text-white'
@@ -15636,6 +15733,92 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                {(() => {
+                  const todayK = localDateKey();
+                  const anchorMeta: { m: 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat'; label: string; dot: string }[] = [
+                    { m: 'cut_start', label: '减脂开始', dot: '#16A34A' },
+                    { m: 'cut_end', label: '减脂结束', dot: '#10B981' },
+                    { m: 'bulk_start', label: '增肌开始', dot: '#F59E0B' },
+                    { m: 'bulk_end', label: '增肌结束', dot: '#FB923C' },
+                    { m: 'cheat', label: '最近放纵餐', dot: '#F43F5E' },
+                  ];
+                  const findAnchor = (m: 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat') =>
+                    bodyRecords
+                      .filter((r) => r.phaseMarker === m && r.date <= todayK)
+                      .slice()
+                      .sort((a, b) => a.date.localeCompare(b.date))
+                      .pop() ?? null;
+                  const clearAnchor = (m: 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat', label: string) => {
+                    const hit = findAnchor(m);
+                    if (!hit) return;
+                    setBodyRecords((prev) => {
+                      const next = prev.map((r) => (r.date === hit.date && r.phaseMarker === m ? { ...r, phaseMarker: null } : r));
+                      const emptied = next.find((r) => r.date === hit.date);
+                      return emptied && bodyRecordIsEmpty(emptied) ? next.filter((r) => r.date !== hit.date) : next;
+                    });
+                    if (bodyPhotos[hit.date]?.length) {
+                      const nextPhotos = { ...bodyPhotos };
+                      delete nextPhotos[hit.date];
+                      setBodyPhotos(nextPhotos);
+                      void bodyPhotosWriteDate(hit.date, []);
+                    }
+                    showToast(`已清除${label}标记`);
+                  };
+                  const setAnchor = (m: 'cut_start' | 'cut_end' | 'bulk_start' | 'bulk_end' | 'cheat', label: string, date: string) => {
+                    if (!date) return;
+                    setBodyRecords((prev) => {
+                      const cleared = prev.map((r) => (r.phaseMarker === m ? { ...r, phaseMarker: null } : r));
+                      const existing = cleared.find((r) => r.date === date);
+                      const next = existing
+                        ? cleared.map((r) => (r.date === date ? { ...r, phaseMarker: m, updatedAt: Date.now() } : r))
+                        : [...cleared, { ...bodyEmptyRecord(date), phaseMarker: m }];
+                      return next.sort((a, b) => a.date.localeCompare(b.date));
+                    });
+                    showToast(`已将${label}标记到 ${date.replace(/-/g, '/')}`);
+                  };
+                  return (
+                    <div className="mb-2 rounded-xl bg-white p-2">
+                      <div className="px-1 pb-1 text-[11px] font-medium text-slate-700">阶段锚点</div>
+                      <div className="divide-y divide-[#EEF1F5]">
+                        {anchorMeta.map((it) => {
+                          const hit = findAnchor(it.m);
+                          return (
+                            <div key={it.m} className="flex items-center justify-between gap-2 px-1 py-2">
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: it.dot }} />
+                                <span className="text-[11px] text-slate-600">{it.label}</span>
+                                <span className={`truncate text-[11px] font-semibold tabular-nums ${hit ? 'text-slate-900' : 'text-slate-300'}`}>
+                                  {hit ? hit.date.replace(/-/g, '/') : '未设置'}
+                                </span>
+                              </span>
+                              <span className="flex shrink-0 items-center gap-1.5">
+                                <label className="relative inline-flex cursor-pointer rounded-md bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600">
+                                  {hit ? '调整' : '设定'}
+                                  <input
+                                    type="date"
+                                    max={todayK}
+                                    onChange={(e) => e.target.value && setAnchor(it.m, it.label, e.target.value)}
+                                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                    aria-label={`设定${it.label}日期`}
+                                  />
+                                </label>
+                                {hit ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => clearAnchor(it.m, it.label)}
+                                    className="shrink-0 cursor-pointer rounded-md bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600"
+                                  >
+                                    清除
+                                  </button>
+                                ) : null}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="grid grid-cols-2 gap-2">
                   {([
                     { key: 'activityFactor', label: '活动系数', step: '0.05' },
@@ -17542,12 +17725,8 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* 非今日：整块内容压一层淡透明，和「今日」一眼区分（日期条保持清晰，方便点「回到今天」） */}
-                <div
-                  style={{ opacity: isToday ? 1 : 0.62 }}
-                  className="space-y-3"
-                  data-intake-dim={isToday ? 'today' : 'other'}
-                >
+                {/* 非今日不再整体压透明：整页配色与今日一致，只有顶部热量卡去色区分 */}
+                <div className="space-y-3">
                 {/* 总热量 + 环形进度；整卡可点：直接进轻量体重录入（自带键盘），改目标按钮单独拦一下 */}
                 <div
                   role="button"
@@ -17560,7 +17739,11 @@ export default function App() {
                     }
                   }}
                   className="cursor-pointer rounded-2xl p-4 active:scale-[0.998] transition-transform"
-                  style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
+                  style={{
+                    backgroundColor: theme.heroBg,
+                    color: theme.heroText,
+                    filter: isToday ? 'none' : 'grayscale(1)',
+                  }}
                 >
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
@@ -17726,7 +17909,10 @@ export default function App() {
                   }}
                   onContextMenu={(e) => e.preventDefault()}
                   className="space-y-2.5 rounded-2xl px-3 py-2.5 select-none"
-                  style={{ backgroundColor: theme.cardBg }}
+                  style={{
+                    backgroundColor: theme.cardBg,
+                    filter: isToday ? 'none' : 'grayscale(1)',
+                  }}
                 >
                   {/* 折叠态：不套外壳、不加深色底，直接在卡内白底上排成三列（标签上色 + 细进度条） */}
                   {!extraOpen && (
@@ -17842,55 +18028,43 @@ export default function App() {
 
                 {/* 当日清单 · 六餐分框，每餐自带 从成品 / 从配方 / 从食材 */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <h2 className="text-sm font-bold text-[#0F172A]">
-                      {isToday ? '今日记录 · 六餐' : `${dateLabel(intakeDate)} 记录 · 六餐`}
-                    </h2>
-                    <div className="flex items-center gap-2">
-                      {/* 清空：一键把当天全部记录清掉，走撤销栈可还原 */}
+                  {/* 多选态：左侧全选框（这一天的全部记录），最右侧文字删除所选 */}
+                  {selIntake.length > 0 && intakeDayEntries.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 px-1">
                       <button
                         type="button"
-                        disabled={intakeDayEntries.length === 0}
+                        onClick={() => {
+                          const allIds = intakeDayEntries.map((e) => e.id);
+                          const allOn = allIds.every((id) => selIntake.includes(id));
+                          setSelIntake(allOn ? [] : allIds);
+                        }}
+                        className="flex cursor-pointer items-center gap-2 py-0.5 text-left"
+                        title="全选这一天的全部记录"
+                      >
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                            intakeDayEntries.every((e) => selIntake.includes(e.id))
+                              ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                              : 'border-[#94A3B8] bg-transparent text-transparent'
+                          }`}
+                        >
+                          <Check className="h-3 w-3" strokeWidth={3.5} />
+                        </span>
+                        <span className="text-xs font-bold text-[#475569]">全选</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          clearDayIntake();
+                          deleteSelectedIntake();
                         }}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg  px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-                          intakeDayEntries.length > 0
-                            ? 'border-[#BFD3F2] bg-[#EFF5FF] text-[#1D4ED8] cursor-pointer'
-                            : 'border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]/50 cursor-not-allowed'
-                        }`}
-                        title="清空当天全部记录（可撤销）"
+                        className="cursor-pointer py-0.5 text-xs font-bold text-[#475569]"
+                        title="删除所选记录（可撤销）"
                       >
-                        <Trash2 className="h-3 w-3" />
-                        清空
+                        删除
                       </button>
                     </div>
-                  </div>
-                  {/* 多选态：左上方总全选框（这一天的全部记录） */}
-                  {selIntake.length > 0 && intakeDayEntries.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allIds = intakeDayEntries.map((e) => e.id);
-                        const allOn = allIds.every((id) => selIntake.includes(id));
-                        setSelIntake(allOn ? [] : allIds);
-                      }}
-                      className="flex cursor-pointer items-center gap-2 px-1 py-0.5 text-left"
-                      title="全选这一天的全部记录"
-                    >
-                      <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                          intakeDayEntries.every((e) => selIntake.includes(e.id))
-                            ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                            : 'border-[#94A3B8] bg-transparent text-transparent'
-                        }`}
-                      >
-                        <Check className="h-3 w-3" strokeWidth={3.5} />
-                      </span>
-                      <span className="text-xs font-bold text-[#475569]">全选</span>
-                    </button>
                   )}
                   {MEAL_ORDER.map((m) => {
                     const list = intakeDayEntries.filter((e) => (e.meal ?? mealFromTs(e.ts)) === m.id);
@@ -17967,32 +18141,33 @@ export default function App() {
 
                 {/* 摄入量自动同步进身体数据表（不再需要手动「同步到身体」按钮） */}
 
-                {/* 长按多选后的浮动操作条：复制 / 保存食谱 */}
+                {/* 长按多选后的底部操作条：整条盖住底栏 5 个按钮，紧贴底部 */}
                 {selIntake.length > 0 && (() => {
                   const picked = intakeDayEntries.filter((e) => selIntake.includes(e.id));
                   return (
                     <div
-                      className="fixed left-0 right-0 z-40 px-3"
-                      style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom, 0px))' }}
+                      className="fixed bottom-0 left-0 right-0 z-40 px-2.5 pt-3"
+                      style={{
+                        backgroundColor: theme.heroBg,
+                        color: theme.heroText,
+                        paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+                      }}
                     >
-                      <div
-                        className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-2.5 py-2 shadow-xl"
-                        style={{ backgroundColor: theme.heroBg, color: theme.heroText }}
-                      >
-                        <span className="shrink-0 whitespace-nowrap text-[11px] font-bold">已选 {selIntake.length}</span>
+                      <div className="mx-auto flex max-w-xl items-center gap-2">
+                        <span className="shrink-0 pl-1 text-[10px] font-semibold tabular-nums text-[#CBD5E1]">
+                          已选 <span className="text-xs font-normal text-[#E2E8F0]">{selIntake.length}</span>
+                        </span>
                         <button
                           type="button"
                           onClick={() => {
-                            const first = picked[0];
-                            setCopyDate(localDateKey());
-                            setCopyMealSel(first ? (first.meal ?? mealFromTs(first.ts)) : 'lunch');
-                            setCopyMealTouched(false);
+                            setCopyDate(shiftDateKey(localDateKey(), 1));
+                            setCopyMealSel('same');
                             setCopyPanelOpen(true);
                           }}
-                          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-white/15 py-1.5 text-xs font-bold text-[#F8FAFC] active:scale-[0.98] transition-transform"
+                          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white/15 py-3.5 text-[15px] font-bold text-[#F8FAFC] active:scale-[0.98] transition-transform"
                           title="把所选记录复制到指定日期、指定餐次"
                         >
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy className="h-4 w-4" />
                           复制
                         </button>
                         <button
@@ -18005,17 +18180,17 @@ export default function App() {
                             setSaveDishName(`${Number(m)}月${Number(d)}日 组合餐`);
                             setSaveDishPanelOpen(true);
                           }}
-                          className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold text-white active:scale-[0.98] transition-transform"
+                          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl py-3.5 text-[15px] font-bold text-white active:scale-[0.98] transition-transform"
                           style={{ backgroundColor: theme.accent }}
                           title="把所选食材合成一份新菜谱存进目录"
                         >
-                          <BookmarkPlus className="h-3.5 w-3.5" />
+                          <BookmarkPlus className="h-4 w-4" />
                           保存食谱
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelIntake([])}
-                          className="shrink-0 cursor-pointer px-1 text-[#CBD5E1]"
+                          className="flex shrink-0 cursor-pointer items-center justify-center px-1 py-3 text-[#CBD5E1] active:scale-95 transition-transform"
                           title="退出多选"
                         >
                           <X className="h-4 w-4" />
@@ -18206,7 +18381,7 @@ export default function App() {
         {tab === 'intake' && showFloatingUndo && intakeUndoStack.length > 0 && (
           <div
             className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3"
-            style={{ bottom: selIntake.length > 0 ? 'calc(8.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))' }}
+            style={{ bottom: selIntake.length > 0 ? 'calc(5.4rem + env(safe-area-inset-bottom, 0px))' : 'calc(4.8rem + env(safe-area-inset-bottom, 0px))' }}
           >
             <div
               role="status"
@@ -18576,6 +18751,7 @@ export default function App() {
                 };
                 pushIntakeUndo(`记入「${dish.name} ${fmt01(g)}g」`);
                 setIntakeLog((prev) => [...prev, entry]);
+                resumeSaveDishAfterAdd(entry.id);
                 rememberIntakeG(`dish:${dish.id}`, g);
                 setDishGramsTarget(null);
                 setPickMeal(null);
@@ -18595,7 +18771,10 @@ export default function App() {
         {/* ---------------- MODAL: UNIFIED PICKER (成品熟重 / 配方 / 食材 三页签 + 各带搜索) ---------------- */}
         {pickTab && (() => {
           const q = ingPickQuery.trim().toLowerCase();
-          const closePick = () => { setPickTab(null); setPickMeal(null); setIngPickQuery(''); };
+          const closePick = () => {
+            setPickTab(null); setPickMeal(null); setIngPickQuery('');
+            if (saveDishAddFlow) { setSaveDishAddFlow(false); setSaveDishPanelOpen(true); }
+          };
           const mealLabel = MEAL_ORDER.find((m) => m.id === pickMeal)?.label ?? '';
           const cur: 'cn' | 'toast' = ingPickKind;
           // 最近选择：拿摄入记录里最后一次吃它的时间（成品用 dish:<id>，普通食材用 ing:<key>）
@@ -18621,9 +18800,9 @@ export default function App() {
               added: Number((ing as { createdAt?: number }).createdAt || 0),
             }));
           const railCats = (cur === 'cn' ? UNIFIED_CAT_ORDER : TOAST_CAT_ORDER).concat(DISH_ING_CAT).concat('配方');
-          const activeCat = railCats.includes(pickPanelCat) ? pickPanelCat : 'all';
+          const activeCat = pickPanelCat === '套餐' || railCats.includes(pickPanelCat) ? pickPanelCat : 'all';
           const hit = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || r.cat.includes(q)) : rows;
-          const shown = (activeCat === 'all' ? hit : activeCat === '配方' ? [] : hit.filter((r) => r.cat === activeCat))
+          const shown = (activeCat === 'all' ? hit : activeCat === '配方' || activeCat === '套餐' ? [] : hit.filter((r) => r.cat === activeCat))
             .slice()
             .sort((a, b) => {
               if (pickPanelSort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
@@ -18635,7 +18814,13 @@ export default function App() {
               return a.ord - b.ord;
             });
           const recipeAll = (cur === 'cn' ? allCnRecipeList : allToastRecipeList) as (CnRecipe | ToastRecipe)[];
-          const recipeShown = (activeCat === '配方' ? recipeAll.filter((r) => !q || String(r.name || '').toLowerCase().includes(q)) : [])
+          // 「套餐」只列从摄入页多选保存的合成菜谱（中餐看 seasonName、烘焙看 tag）
+          const recipePool = activeCat === '套餐'
+            ? recipeAll.filter((r) =>
+                cur === 'cn' ? String((r as any).seasonName || '') === '套餐' : String((r as any).tag || '').includes('套餐')
+              )
+            : recipeAll;
+          const recipeShown = (activeCat === '配方' || activeCat === '套餐' ? recipePool.filter((r) => !q || String(r.name || '').toLowerCase().includes(q)) : [])
             .slice()
             .sort((a, b) => {
               if (pickPanelSort === 'name') return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
@@ -18648,7 +18833,7 @@ export default function App() {
               const tb = Number((b as { createdAt?: number }).createdAt) || 0;
               return tb - ta;
             });
-          const rowCount = activeCat === '配方' ? recipeShown.length : shown.length;
+          const rowCount = activeCat === '配方' || activeCat === '套餐' ? recipeShown.length : shown.length;
           return (
             <div className="rm-full-overlay fixed inset-0 z-[65] flex flex-col overflow-hidden bg-[#F8FAFC]">
               <div className="flex shrink-0 items-center justify-between gap-2 bg-[#F8FAFC] px-2.5 pb-1 pt-[calc(0.25rem+env(safe-area-inset-top,0px))]">
@@ -18699,7 +18884,7 @@ export default function App() {
               <div ref={pickListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
                 <div className="flex items-start gap-2">
                   <div className="sticky top-0 w-[68px] shrink-0 space-y-0.5">
-                    {[{ id: 'all', label: '全部' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {
+                    {[{ id: 'all', label: '全部' }, { id: '套餐', label: '套餐' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {
                       const on = it.id === activeCat;
                       return (
                         <button
@@ -18731,10 +18916,10 @@ export default function App() {
                       </span>
                       <SortPills value={pickPanelSort} onChange={setPickPanelSort} />
                     </div>
-                    {activeCat === '配方' ? (
+                    {activeCat === '配方' || activeCat === '套餐' ? (
                       recipeShown.length === 0 ? (
                         <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
-                          <p className="text-xs font-semibold text-[#475569]">这个视角下还没配方</p>
+                          <p className="text-xs font-semibold text-[#475569]">{activeCat === '套餐' ? '这个视角下还没有套餐' : '这个视角下还没配方'}</p>
                         </div>
                       ) : (
                         <div className="overflow-hidden rounded-xl bg-white">
@@ -18759,7 +18944,7 @@ export default function App() {
                                   <span className="min-w-0 flex-1">
                                     <span className="flex items-center gap-1">
                                       <span className="truncate text-[13.5px] font-semibold leading-tight text-[#0F172A]">{r.name}</span>
-                                      <span className="shrink-0 rounded bg-[#DBEAFE] px-1 py-0.5 text-[9px] font-bold leading-none text-[#2563EB]">配方</span>
+                                      <span className="shrink-0 rounded bg-[#DBEAFE] px-1 py-0.5 text-[9px] font-bold leading-none text-[#2563EB]">{activeCat === '套餐' ? '套餐' : '配方'}</span>
                                     </span>
                                     <span className="mt-0.5 flex items-baseline gap-1 tabular-nums">
                                       <span className="text-[12px] font-bold leading-none text-[#1D4ED8]">{fmtInt(per.kcal)}</span>
@@ -18878,6 +19063,7 @@ export default function App() {
                 };
                 pushIntakeUndo(`记入「${ing.n} ${fmt01(g)}g」`);
                 setIntakeLog((prev) => [...prev, entry]);
+                resumeSaveDishAfterAdd(entry.id);
                 rememberIntakeG(`ing:${t.kind}:${t.k_id}`, g);
                 setIngGramsTarget(null);
                 setPickMeal(null);
@@ -18970,6 +19156,7 @@ export default function App() {
                 };
                 pushIntakeUndo(`记入「${name} ${fmt01(g)}g」`);
                 setIntakeLog((prev) => [...prev, entry]);
+                resumeSaveDishAfterAdd(entry.id);
                 if (!isCur) rememberIntakeG(`recipe:${t.kind}:${t.id}`, g);
                 setRecipeGramsTarget(null);
                 setPickMeal(null);
@@ -18987,122 +19174,45 @@ export default function App() {
 
         {/* ---------------- MODAL: COPY INTAKE (复制所选到某天某餐) ---------------- */}
         {copyPanelOpen && (() => {
-          const picked = intakeLog.filter((e) => selIntake.includes(e.id));
-          const totalKcal = picked.reduce((s, e) => s + (e.kcal || 0), 0);
-          const pickedMeals = Array.from(new Set(picked.map((e) => e.meal ?? mealFromTs(e.ts))));
-          const mixedMeals = pickedMeals.length > 1;
-          const copyMealLabel = MEAL_ORDER.find((m) => m.id === copyMealSel)?.label || '';
-          // 跨餐混选且没手动指定餐次时，默认「各回各餐」，避免全套掉进同一个餐里
-          const keepMeals = mixedMeals && !copyMealTouched;
           const today = localDateKey();
           const dayOpts = [-3, -2, -1, 0, 1, 2, 3, 4, 5].map((i) => {
             const key = shiftDateKey(today, i);
-            const [, mm, dd] = key.split('-');
-            const md = `${Number(mm)}月${Number(dd)}日`;
-            const label =
-              i === 0 ? '今天' : i === 1 ? '明天' : i === 2 ? '后天' : i === -1 ? '昨天' : i === -2 ? '前天' : md;
-            const sub = i === 0 ? `${Number(mm)}/${Number(dd)}` : i > 0 ? `+${i} 天` : `${i} 天`;
-            return { key, label, sub };
+            return { id: key, label: i === 0 ? '今天' : key };
           });
+          const mealOpts: { id: MealId | 'same'; label: string }[] = [
+            { id: 'same', label: '相同餐' },
+            ...MEAL_ORDER,
+          ];
           return (
             <div
               onClick={(e) => { if (e.target === e.currentTarget) setCopyPanelOpen(false); }}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 z-40 flex items-end justify-center bg-black/40"
             >
-              <div className="w-full max-w-sm rounded-2xl bg-[#F8FAFC] p-4 shadow-xl space-y-2.5">
+              <div className="w-full max-w-sm rounded-t-2xl bg-white px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-2xl">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#0F172A]">复制到…</h3>
-                  <button type="button" onClick={() => setCopyPanelOpen(false)} className="cursor-pointer text-[#94A3B8]">
-                    <X className="h-4 w-4" />
+                  <button type="button" onClick={() => setCopyPanelOpen(false)} className="cursor-pointer p-1 text-[#0F172A]">
+                    <X className="h-5 w-5" />
+                  </button>
+                  <h3 className="text-sm font-bold text-[#0F172A]">复制所选食物到某餐</h3>
+                  <button type="button" onClick={finishCopy} className="cursor-pointer p-1 text-[#2563EB]">
+                    <Check className="h-5 w-5" strokeWidth={3} />
                   </button>
                 </div>
-                <p className="text-[10px] text-[#94A3B8]">
-                  已选 {picked.length} 笔 · 合计 {fmtInt(totalKcal)} kcal，选好日期后点上面的按钮完成复制
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {picked.slice(0, 6).map((e) => (
-                    <span key={e.id} className="rounded-lg bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
-                      {e.name}
-                    </span>
-                  ))}
-                  {picked.length > 6 && <span className="px-1 py-0.5 text-[10px] text-[#94A3B8]">+{picked.length - 6}</span>}
-                </div>
-
-                <div>
-                  <span className="text-[10px] font-semibold text-[#475569]">复制到哪一天</span>
-                  <div className="mt-1 grid grid-cols-3 gap-1.5">
-                    {dayOpts.map((d) => {
-                      const on = copyDate === d.key;
-                      return (
-                        <button
-                          key={d.key}
-                          type="button"
-                          onClick={() => setCopyDate(d.key)}
-                          className={`cursor-pointer rounded-xl px-1 py-1.5 text-[11px] font-bold ${
-                            on ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569]'
-                          }`}
-                        >
-                          {d.label}
-                          <span className={`ml-1 text-[9px] font-semibold ${on ? 'text-white/70' : 'text-[#94A3B8]'}`}>{d.sub}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={copySelectedIntakeSameMeal}
-                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl  bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
-                    title="把所选记录原样复刻到目标日期的各自原餐次"
-                  >
-                    <Copy className="h-4 w-4 text-[#1D4ED8]" />
-                    <span className="text-[11px] font-bold text-[#1D4ED8]">复制到相同餐</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={keepMeals ? copySelectedIntakeSameMeal : copySelectedIntake}
-                    className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl  bg-[#EFF6FF] px-2 py-2.5 active:scale-[0.99] transition-transform"
-                    title={keepMeals ? '每笔回到它原来的那一餐' : `把所选记录全部复制到「${copyMealLabel}」`}
-                  >
-                    <Columns3 className="h-4 w-4 text-[#1D4ED8]" />
-                    <span className="text-[11px] font-bold text-[#1D4ED8]">
-                      {keepMeals ? '复制到各自餐次' : `复制到「${copyMealLabel}」`}
-                    </span>
-                  </button>
-                </div>
-
-                <div>
-                  <span className="text-[10px] font-semibold text-[#475569]">复制到哪一餐</span>
-                  <div className="mt-1 grid grid-cols-3 gap-1.5">
-                    {MEAL_ORDER.map((m) => {
-                      const on = copyMealSel === m.id && !keepMeals;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => { setCopyMealSel(m.id); setCopyMealTouched(true); }}
-                          className={`cursor-pointer rounded-xl px-1 py-1.5 text-[11px] font-bold ${
-                            on ? 'bg-[#2563EB] text-white' : 'bg-[#F1F5F9] text-[#475569]'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-
-                <div className="flex justify-end gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setCopyPanelOpen(false)}
-                    className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
-                  >
-                    取消
-                  </button>
+                <div className="mt-3 flex gap-3">
+                  <WheelCol
+                    options={dayOpts}
+                    selected={copyDate}
+                    onSelect={setCopyDate}
+                    rowH={44}
+                    visible={5}
+                  />
+                  <WheelCol
+                    options={mealOpts}
+                    selected={copyMealSel}
+                    onSelect={(id) => setCopyMealSel(id as MealId | 'same')}
+                    rowH={44}
+                    visible={5}
+                  />
                 </div>
               </div>
             </div>
@@ -19176,17 +19286,27 @@ export default function App() {
                 <div className="flex justify-end gap-2 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => setSaveDishPanelOpen(false)}
+                    onClick={() => {
+                      setSaveDishAddFlow(true);
+                      setSaveDishPanelOpen(false);
+                      setPickMeal(picked[0]?.meal ?? null);
+                      setIngPickKind(saveDishKind);
+                      setPickPanelCat('all');
+                      setPickPanelSort('used');
+                      setIngPickQuery('');
+                      setPickTab('ing');
+                    }}
                     className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569]"
+                    title="继续挑选食材并记进这一餐，记完自动并进本次组合"
                   >
-                    取消
+                    添加
                   </button>
                   <button
                     type="button"
                     onClick={saveSelectedIntakeAsRecipe}
                     className="cursor-pointer rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
                   >
-                    保存到目录
+                    保存
                   </button>
                 </div>
               </div>
