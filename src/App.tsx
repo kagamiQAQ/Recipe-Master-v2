@@ -9574,6 +9574,36 @@ export default function App() {
     showToast('身体数据同步配置已保存');
   };
 
+  // 只存本机：不拉取、不推送，云端动作交给「上传」/「拉取」
+  const saveBodySyncLocalOnly = () => {
+    const src = bSyncPanelOpen ? bSyncDraft : bSyncCfg;
+    const next: BodySyncCfg = {
+      enabled: src.enabled,
+      autoPush: src.autoPush,
+      repo: src.repo.trim(),
+      path: src.path.trim() || EMPTY_BODY_SYNC_CFG.path,
+      branch: (src.branch || 'main').trim(),
+      token: src.token.trim(),
+    };
+    setBSyncCfg(next);
+    saveBodySyncCfg(next);
+    setBSyncDraft(next);
+    setBSyncPanelOpen(false);
+    bSyncPulledOnceRef.current = true;
+    bSyncArmedRef.current = false;
+    bSyncLastRef.current = '';
+    if (next.enabled && !bSyncReady(next)) {
+      setBSyncState({ kind: 'err', text: '仓库、路径、Token 还没填全', at: Date.now() });
+    } else {
+      setBSyncState({
+        kind: next.enabled ? 'ok' : 'idle',
+        text: next.enabled ? '已存本机，点「上传」才推云端' : '已存本机',
+        at: Date.now(),
+      });
+    }
+    showToast('配置已存本机');
+  };
+
   // 启动时自动拉一次身体数据
   useEffect(() => {
     if (!bSyncCfg.enabled || !bSyncReady(bSyncCfg)) return;
@@ -9622,6 +9652,37 @@ export default function App() {
       setSyncState({ kind: 'idle', text: '', at: 0 });
     }
     showToast('云端同步配置已保存');
+  };
+
+  // 只存本机：不拉取、不推送，云端动作交给「上传」/「拉取」
+  const saveSyncLocalOnly = () => {
+    const src = syncPanelOpen ? syncDraft : syncCfg;
+    const next: SyncCfg = {
+      enabled: src.enabled,
+      autoPush: src.autoPush,
+      repo: src.repo.trim(),
+      path: src.path.trim() || EMPTY_SYNC_CFG.path,
+      branch: (src.branch || 'main').trim(),
+      token: src.token.trim(),
+    };
+    setSyncCfg(next);
+    saveSyncCfg(next);
+    setSyncDraft(next);
+    setSyncPanelOpen(false);
+    syncShaRef.current = null;
+    syncPulledOnceRef.current = true;
+    syncAutoArmedRef.current = false;
+    syncLastBodyRef.current = '';
+    if (next.enabled && !syncReady(next)) {
+      setSyncState({ kind: 'err', text: '仓库、路径、Token 还没填全', at: Date.now() });
+    } else {
+      setSyncState({
+        kind: next.enabled ? 'ok' : 'idle',
+        text: next.enabled ? '已存本机，点「上传」才推云端' : '已存本机',
+        at: Date.now(),
+      });
+    }
+    showToast('配置已存本机');
   };
 
   const handleExportBackupFile = () => {
@@ -11972,6 +12033,9 @@ export default function App() {
                       };
                       const gz = chartGestureRef.current;
                       const chartPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+                        // 屏幕左右边缘留给系统返回手势：从边缘起手不接管，免得一次返回手势
+                        // 被截成半截划区，图被莫名放大
+                        if (e.clientX < 26 || e.clientX > window.innerWidth - 26) return;
                         gz.pointers[e.pointerId] = e.clientX;
                         if (Object.keys(gz.pointers).length >= 2) {
                           if (gz.timer !== null) {
@@ -12038,11 +12102,20 @@ export default function App() {
                         gz.f1 = Math.max(gz.x0, f);
                         setBrushRect({ f0: gz.f0, f1: gz.f1 });
                       };
-                      const chartPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+                      const chartPointerUp = (e: React.PointerEvent<HTMLDivElement>, apply = true) => {
                         delete gz.pointers[e.pointerId];
                         if (gz.timer !== null) {
                           window.clearTimeout(gz.timer);
                           gz.timer = null;
+                        }
+                        // 手势被系统接走（边缘返回手势、页面滚动）时只收尾，绝不落框：
+                        // 半截拖动被当成一次划区，就是「划区后异常放大」的来源
+                        const wasBrush = gz.mode === 'brush';
+                        const wasMoved = gz.moved;
+                        if (!apply) {
+                          if (Object.keys(gz.pointers).length === 0) gz.mode = 'none';
+                          setBrushRect(null);
+                          return;
                         }
                         if (gz.mode === 'brush' && gz.f1 - gz.f0 > 0.02) {
                           // 框选区间最短 14 天：框太小会把窗口压到几天，Y 轴自动缩到零点几度，
@@ -12084,6 +12157,10 @@ export default function App() {
                             setBodyChartSpan(null);
                             setBodyChartBrush({ from, to });
                           }
+                        } else if (!wasBrush && !wasMoved && (bodyChartBrush || bodyChartSpan)) {
+                          // 图被划区 / 双指缩放过之后，在图上轻点一下就回到当前预设的天数
+                          setBodyChartBrush(null);
+                          setBodyChartSpan(null);
                         }
                         if (Object.keys(gz.pointers).length === 0) gz.mode = 'none';
                         setBrushRect(null);
@@ -13657,7 +13734,7 @@ export default function App() {
                                   {chartFull === 'weight' && (
                                     <>
                                       <div className="flex min-h-0 w-full flex-1 gap-2">
-                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                        <div className="flex w-[26%] min-w-[92px] max-w-[126px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                           <div className="shrink-0 rounded-lg bg-[#EFF5FF] px-1.5 py-1">
                                             <div className="flex w-full items-center gap-1">
                                               <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: '#2563EB' }} />
@@ -13679,8 +13756,8 @@ export default function App() {
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
                                         onPointerUp={chartPointerUp}
-                                        onPointerCancel={chartPointerUp}
-                                        onPointerLeave={chartPointerUp}
+                                        onPointerCancel={(e) => chartPointerUp(e, false)}
+                                        onPointerLeave={(e) => chartPointerUp(e, false)}
                                       >
                                         {brushRect && (
                                           <div
@@ -13775,7 +13852,7 @@ export default function App() {
                                   {chartFull === 'bf' && (
                                     <>
                                       <div className="flex min-h-0 w-full flex-1 gap-2">
-                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                        <div className="flex w-[26%] min-w-[92px] max-w-[126px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                           <div className={`shrink-0 rounded-lg px-1.5 py-1 ${bfPick === 'bodyFat' ? 'bg-[#EFF5FF]' : ''}`}>
                                             <button type="button" onClick={() => setBfPick('bodyFat')} className="flex w-full cursor-pointer items-center gap-1 text-left">
                                               <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: bfPick === 'bodyFat' ? '#6366F1' : '#CBD5E1' }} />
@@ -13809,8 +13886,8 @@ export default function App() {
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
                                         onPointerUp={chartPointerUp}
-                                        onPointerCancel={chartPointerUp}
-                                        onPointerLeave={chartPointerUp}
+                                        onPointerCancel={(e) => chartPointerUp(e, false)}
+                                        onPointerLeave={(e) => chartPointerUp(e, false)}
                                       >
                                         {brushRect && (
                                           <div
@@ -13878,7 +13955,7 @@ export default function App() {
                                     <>
                                       <div className="flex min-h-0 w-full flex-1 gap-2">
                                         {/* 左：维度表（与图同一行），行内右边是「日均 / 实测」切换 */}
-                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                        <div className="flex w-[26%] min-w-[92px] max-w-[126px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                           {CIRC_SERIES.map((s) => {
                                             const on = circPick === s.key;
                                             const cur = circLatest(s.key);
@@ -13908,8 +13985,8 @@ export default function App() {
                                         onPointerDown={chartPointerDown}
                                         onPointerMove={chartPointerMove}
                                         onPointerUp={chartPointerUp}
-                                        onPointerCancel={chartPointerUp}
-                                        onPointerLeave={chartPointerUp}
+                                        onPointerCancel={(e) => chartPointerUp(e, false)}
+                                        onPointerLeave={(e) => chartPointerUp(e, false)}
                                       >
                                         {brushRect && (
                                           <div
@@ -16177,7 +16254,25 @@ export default function App() {
                       {syncDiag}
                     </p>
                   )}
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={saveSyncLocalOnly}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runPush(syncCfg)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      上传
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -16185,35 +16280,27 @@ export default function App() {
                         setSyncDiag('');
                         setSyncPanelOpen((v) => !v);
                       }}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F8FAFC] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5" />
                       配置
                     </button>
                     <button
                       type="button"
                       onClick={() => void runDiag(syncCfg)}
                       title="按顺序检查令牌、仓库、分支与文件，把失败原因说清楚"
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F1F5F9] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
-                      <Search className="h-3 w-3" />
+                      <Search className="h-3.5 w-3.5" />
                       自检
                     </button>
                     <button
                       type="button"
                       onClick={() => void runPull(syncCfg)}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#1D4ED8] py-2 text-[10px] font-bold text-white cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#1D4ED8] py-2 text-[11px] font-bold text-white cursor-pointer"
                     >
-                      <CloudDownload className="h-3 w-3" />
+                      <CloudDownload className="h-3.5 w-3.5" />
                       拉取
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runPush(syncCfg)}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#2563EB] py-2 text-[10px] font-bold text-white cursor-pointer"
-                    >
-                      <CloudUpload className="h-3 w-3" />
-                      上传
                     </button>
                   </div>
                   <button
@@ -16415,7 +16502,25 @@ export default function App() {
                         }`
                       : '默认文件 backup/body-data.json；Token 只存本机，不写进任何备份。'}
                   </p>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={saveBodySyncLocalOnly}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runBodyPush(bSyncCfg)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      上传
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -16423,35 +16528,27 @@ export default function App() {
                         setBSyncDiag('');
                         setBSyncPanelOpen((v) => !v);
                       }}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F8FAFC] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F8FAFC] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5" />
                       配置
                     </button>
                     <button
                       type="button"
                       onClick={() => void runBodyDiag(bSyncCfg)}
                       title="按顺序检查令牌、仓库、分支与文件，把失败原因说清楚"
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F1F5F9] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
-                      <Search className="h-3 w-3" />
+                      <Search className="h-3.5 w-3.5" />
                       自检
                     </button>
                     <button
                       type="button"
                       onClick={() => void runBodyPull(bSyncCfg)}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#1D4ED8] py-2 text-[10px] font-bold text-white cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#1D4ED8] py-2 text-[11px] font-bold text-white cursor-pointer"
                     >
-                      <CloudDownload className="h-3 w-3" />
+                      <CloudDownload className="h-3.5 w-3.5" />
                       拉取
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runBodyPush(bSyncCfg)}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#2563EB] py-2 text-[10px] font-bold text-white cursor-pointer"
-                    >
-                      <CloudUpload className="h-3 w-3" />
-                      上传
                     </button>
                   </div>
                   {bSyncDiag && (
