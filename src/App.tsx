@@ -3668,6 +3668,16 @@ const bFmtSigned = (v: number | null | undefined, digits = 2): string => {
   return (n > 0 ? '+' : '') + n.toFixed(digits);
 };
 
+// 划区窗口是否"看得见东西"：一行的体重/体脂/任一圈度有值才算有数据，
+// 只有摄入记录、身体数据全空的行不会在图里留下任何点和线
+const BODY_CIRC_FIELDS = ['waist', 'hip', 'chest', 'shoulder', 'arm', 'forearm', 'thigh', 'calf'] as const;
+const bodyRowHasData = (r: BodyRecord | BodyRow): boolean => {
+  const row = r as unknown as Record<string, unknown>;
+  if (row.weight !== null && row.weight !== undefined && Number(row.weight) > 0) return true;
+  if (row.bodyFat !== null && row.bodyFat !== undefined) return true;
+  return BODY_CIRC_FIELDS.some((k) => row[k] !== null && row[k] !== undefined);
+};
+
 const bodyCompute = (records: BodyRecord[], p: BodyParams): BodyDataset => {
   const sorted = [...records].sort((a, b) => a.date.localeCompare(b.date));
   if (sorted.length === 0) return { rows: [], weekly: [], summary: null, nextWeek: null };
@@ -6098,13 +6108,16 @@ export default function App() {
   const [weekPageIdx, setWeekPageIdx] = useState(0);
   const WEEK_PAGE_SIZE = 4;
 
-  // 框选区间自检：起止颠倒、或区间里凑不满 2 条记录（切库/换数据后常见）就直接清掉，
-  // 不允许出现「标题写着几天窗口、图里却是全量数据」的错位渲染
+  // 框选区间自检：起止颠倒、区间里凑不满 2 条有身体数据的记录、或首尾间隔不到 3 天
+  // （切库/换数据后常见）就直接清掉，不允许出现「标题写着几天窗口、图里却是空白或一根竖线」的错位渲染
   useEffect(() => {
     if (!bodyChartBrush) return;
     const { from, to } = bodyChartBrush;
-    const n = bodyData.rows.filter((r) => r.date >= from && r.date <= to).length;
-    if (!(from < to) || n < 2) setBodyChartBrush(null);
+    const inWin = bodyData.rows.filter((r) => r.date >= from && r.date <= to && bodyRowHasData(r));
+    const spread = inWin.length >= 2
+      ? bodyParseDate(inWin[inWin.length - 1].date).getTime() - bodyParseDate(inWin[0].date).getTime()
+      : 0;
+    if (!(from < to) || inWin.length < 2 || spread < 3 * 86400000) setBodyChartBrush(null);
   }, [bodyChartBrush, bodyData.rows]);
 
 
@@ -11922,23 +11935,31 @@ export default function App() {
                       const anchorMs = bodyParseDate(latest.date).getTime();
                       // 时间窗口：框选区间（bodyChartBrush）覆盖一切；手势缩放天数（bodyChartSpan，锚点仍是最后一条记录）优先于预设
                       const presetDays = bodyChartRange === 'all' ? null : Number(bodyChartRange);
-                      // 框选区间要自洽才生效：起止不能反、至少包住 2 条记录，否则一律按「没框选」处理，
-                      // 免得标题写着 5 天窗口、图里却画着全量数据，曲线被挤成一根根竖线
+                      // 框选区间要自洽才生效：起止不能反、至少包住 2 条「有身体数据」的记录，
+                      // 否则一律按「没框选」处理，免得标题写着 5 天窗口、图里却画着全量数据，曲线被挤成一根根竖线
                       const brushRows = bodyChartBrush && bodyChartBrush.from < bodyChartBrush.to
                         ? rows.filter((r) => r.date >= bodyChartBrush.from && r.date <= bodyChartBrush.to)
                         : [];
-                      const brushOn = brushRows.length >= 2;
+                      // 只有摄入记录、身体数据全空的日子进不了图：窗口里这类行再多也画不出东西
+                      const brushData = brushRows.filter((r) => bodyRowHasData(r));
+                      const brushSpread = brushData.length >= 2
+                        ? Math.round((bodyParseDate(brushData[brushData.length - 1].date).getTime() - bodyParseDate(brushData[0].date).getTime()) / 86400000)
+                        : 0;
+                      const brushOn = brushRows.length >= 2 && brushData.length >= 2 && brushSpread >= 2;
                       const effDays = brushOn
                         ? Math.max(2, Math.round((bodyParseDate(bodyChartBrush!.to).getTime() - bodyParseDate(bodyChartBrush!.from).getTime()) / 86400000) + 1)
                         : (bodyChartSpan ?? presetDays);
                       const rangeDays = effDays;
+                      // 图里只放「有身体数据」的日子：只有摄入记录的日子画不出任何点，
+                      // 却会把时间轴拉长，导致体重曲线被挤到右侧变成一根近乎竖直的线
+                      const dataRows = rows.filter((r) => bodyRowHasData(r));
                       const chartRowsRaw = brushOn
-                        ? brushRows
+                        ? brushData
                         : rangeDays
-                          ? rows.filter((r) => bodyParseDate(r.date).getTime() > anchorMs - rangeDays * 86400000)
-                          : rows;
+                          ? dataRows.filter((r) => bodyParseDate(r.date).getTime() > anchorMs - rangeDays * 86400000)
+                          : dataRows;
                       // 兜底：真的一条都没有就退回全部，别把图整成空白
-                      const chartRows = chartRowsRaw.length ? chartRowsRaw : rows;
+                      const chartRows = chartRowsRaw.length ? chartRowsRaw : (dataRows.length ? dataRows : rows);
                       // 手势：双指外张 = 跨度变短（放大），内收 = 跨度变长（缩小）；长按 380ms 后在图上拖出黄框，松手放大到该区间
                       const totalSpanDays = Math.max(1, Math.round((anchorMs - bodyParseDate(rows[0].date).getTime()) / 86400000) + 1);
                       const winStart = chartRows.length ? chartRows[0].date : rows[0].date;
@@ -12042,9 +12063,24 @@ export default function App() {
                             const d = new Date(ms);
                             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
                           };
+                          // 框里必须有能画出来的身体数据：全是「只有摄入记录」的日子时图会整块空白，
+                          // 只剩一两天的数据时又会被压成一根竖线。所以围绕框的区间按周向两侧扩，
+                          // 直到凑够 2 条、且首尾至少隔 3 天；扩到数据首尾还凑不齐就放弃这次划区
+                          const stamped = rows.map((r) => ({ r, t: bodyParseDate(r.date).getTime() }));
+                          const full0 = stamped.length ? stamped[0].t : a;
+                          const full1 = stamped.length ? stamped[stamped.length - 1].t : b;
+                          const dataIn = (ta: number, tb: number) => stamped.filter((x) => x.t >= ta && x.t <= tb && bodyRowHasData(x.r));
+                          const enough = (list: { t: number }[]) => list.length >= 2 && list[list.length - 1].t - list[0].t >= 3 * 86400000;
+                          for (let i = 0; i < 80 && !enough(dataIn(a, b)); i += 1) {
+                            const na = Math.max(full0, a - 7 * 86400000);
+                            const nb = Math.min(full1, b + 7 * 86400000);
+                            if (na === a && nb === b) break;
+                            a = na;
+                            b = nb;
+                          }
                           const from = keyOf(a);
                           const to = keyOf(b);
-                          if (from < to && rows.filter((r) => r.date >= from && r.date <= to).length >= 2) {
+                          if (from < to && enough(dataIn(a, b))) {
                             setBodyChartSpan(null);
                             setBodyChartBrush({ from, to });
                           }
@@ -12206,6 +12242,26 @@ export default function App() {
                           }
                         }
                         return null;
+                      };
+                      // Y 轴上界保护：可见数据只剩一两个值（或值几乎相同时），auto 域会缩到零高度，
+                      // 曲线就被拉成一整根竖直的线。这里强制最小跨度，正常数据不受影响
+                      const yDom = (keys: string[], minSpan: number): [number, number] | ['auto', 'auto'] => {
+                        let lo = Infinity;
+                        let hi = -Infinity;
+                        (lineData as any[]).forEach((row: any) => {
+                          keys.forEach((k) => {
+                            const v = row?.[k];
+                            if (typeof v === 'number' && Number.isFinite(v)) {
+                              if (v < lo) lo = v;
+                              if (v > hi) hi = v;
+                            }
+                          });
+                        });
+                        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return ['auto', 'auto'];
+                        const span = hi - lo;
+                        if (span >= minSpan) return [lo - span * 0.08, hi + span * 0.08];
+                        const mid = (lo + hi) / 2;
+                        return [mid - minSpan / 2, mid + minSpan / 2];
                       };
                       // 列表行右侧显示的「最近一次测量值」
                       const circLatest = (k: string): number | null => {
@@ -13659,7 +13715,7 @@ export default function App() {
                                               ticks={xTicks}
                                               minTickGap={6}
                                             />
-                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} domain={['auto', 'auto']} width={46} tickFormatter={(v: any) => Number(v).toFixed(1)} />
+                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} domain={yDom(['weight', 'weightMA7'], 1.2) as any} width={46} tickFormatter={(v: any) => Number(v).toFixed(1)} />
                                             <Tooltip
                                               cursor={{ stroke: '#CBD5E1', strokeDasharray: '3 3' }}
                                               content={(props: any) => {
@@ -13789,7 +13845,14 @@ export default function App() {
                                               ticks={xTicks}
                                               minTickGap={6}
                                             />
-                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={46} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(bfPick === 'bodyFat' ? 1 : 2)} />
+                                            <YAxis
+                                              tick={{ fontSize: 11, fill: '#64748b' }}
+                                              tickLine={false}
+                                              axisLine={false}
+                                              width={46}
+                                              domain={yDom(bfPick === 'bodyFat' ? ['bodyFat', 'bfTrend14'] : ['leanMass', 'leanAvg30'], 1) as any}
+                                              tickFormatter={(v: any) => Number(v).toFixed(bfPick === 'bodyFat' ? 1 : 2)}
+                                            />
                                             <Tooltip
                                               contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
                                               labelFormatter={(v: any) => tsFull(v)}
