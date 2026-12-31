@@ -3876,7 +3876,7 @@ const EMPTY_SYNC_CFG: SyncCfg = {
   enabled: false,
   autoPush: true,
   repo: '',
-  path: '配方大师备份.json',
+  path: 'VELIO备份.json',
   branch: 'main',
   token: '',
 };
@@ -9070,7 +9070,7 @@ export default function App() {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        message: `配方大师 ${new Date().toLocaleString('zh-CN')}`,
+        message: `VELIO ${new Date().toLocaleString('zh-CN')}`,
         content: b64EncodeUtf8(text),
         branch: cfg.branch || 'main',
         ...(sha ? { sha } : {}),
@@ -9667,7 +9667,7 @@ export default function App() {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
-    const fileName = `配方大师备份_${dateStr}.json`;
+    const fileName = `VELIO备份_${dateStr}.json`;
     try {
       const fileBridge = (
         window as unknown as {
@@ -10406,7 +10406,7 @@ export default function App() {
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium tracking-wide text-[#F1F5F9]/70">
                     <ModeIcon className="h-3.5 w-3.5" />
-                    {mode === 'cn' ? '配方大师 · 中餐' : '配方大师 · 烘焙'}
+                    {mode === 'cn' ? 'VELIO · 中餐' : 'VELIO · 烘焙'}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -16013,7 +16013,7 @@ export default function App() {
           {/* ---------------- TAB: ME（我的） ---------------- */}
           {tab === 'me' && meSub === 'menu' && (
             <div className="space-y-3">
-              {/* 设置页页头：不再显示「配方大师」品牌块，改成与新整页一致的返回条 */}
+              {/* 设置页页头：不再显示「VELIO」品牌块，改成与新整页一致的返回条 */}
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -16271,7 +16271,7 @@ export default function App() {
                             type="text"
                             value={syncDraft.path}
                             onChange={(e) => setSyncDraft({ ...syncDraft, path: e.target.value })}
-                            placeholder="配方大师备份.json"
+                            placeholder="VELIO备份.json"
                             className="w-full rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
                           />
                         </div>
@@ -20461,7 +20461,7 @@ export default function App() {
                 <div className="rounded-2xl bg-[#0F172A] p-4 shadow-sm" style={{ color: '#F8FAFC' }}>
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium tracking-wide text-[#F1F5F9]/70">
                     <ModeIcon className="h-3.5 w-3.5" />
-                    配方大师 · 中餐
+                    VELIO · 中餐
                   </span>
                   <input
                     type="text"
@@ -20833,7 +20833,7 @@ export default function App() {
                 <div className="rounded-2xl bg-[#0F172A] p-4 shadow-sm" style={{ color: '#F8FAFC' }}>
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium tracking-wide text-[#F1F5F9]/70">
                     <ModeIcon className="h-3.5 w-3.5" />
-                    配方大师 · 烘焙
+                    VELIO · 烘焙
                   </span>
                   <input
                     type="text"

@@ -1,4 +1,4 @@
-name: Build 配方大师 Android APK
+name: Build VELIO Android APK
 
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Set App Name (配方大师) & Version (${{ steps.ver.outputs.version }})
+      - name: Set App Name (VELIO) & Version (${{ steps.ver.outputs.version }})
         run: |
           sed -i "s/versionCode [0-9]*/versionCode ${{ steps.ver.outputs.code }}/" android/app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"${{ steps.ver.outputs.version }}\"/" android/app/build.gradle
@@ -61,8 +61,8 @@ jobs:
           cat > android/app/src/main/res/values/strings.xml << 'EOF'
           <?xml version='1.0' encoding='utf-8'?>
           <resources>
-              <string name="app_name">配方大师</string>
-              <string name="title_activity_main">配方大师</string>
+              <string name="app_name">VELIO</string>
+              <string name="title_activity_main">VELIO</string>
               <string name="package_name">com.recipemaster.app</string>
               <string name="custom_url_scheme">com.recipemaster.app</string>
           </resources>
@@ -276,16 +276,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Rename APK to 配方大师.apk
+      - name: Rename APK to VELIO.apk
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/配方大师.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/VELIO.apk
 
       - name: Verify APK versionCode / versionName
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1)
           if [ -z "$AAPT" ]; then AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt 2>/dev/null | tail -1); fi
-          "$AAPT" dump badging android/app/build/outputs/apk/debug/配方大师.apk | head -1
-          BADGING=$("$AAPT" dump badging android/app/build/outputs/apk/debug/配方大师.apk | head -1)
+          "$AAPT" dump badging android/app/build/outputs/apk/debug/VELIO.apk | head -1
+          BADGING=$("$AAPT" dump badging android/app/build/outputs/apk/debug/VELIO.apk | head -1)
           case "$BADGING" in
             *"versionCode='${{ steps.ver.outputs.code }}'"*) echo "OK: versionCode=${{ steps.ver.outputs.code }}";;
             *) echo "::error::APK versionCode 与 package.json 推导值不一致：$BADGING"; exit 1;;
@@ -299,13 +299,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: 配方大师 (v${{ steps.ver.outputs.version }})
-          body: 配方大师 v2.1.3：底栏改 5 格（配方/目录/食材库/摄入/身体），设置齿轮收进配方页分段框、身体参数并入身体页规划页、删除重复的每日目标；食材库升为一级页签；新增左边缘向内滑返回并按页接管安卓返回键（不再误退出到桌面）；摄入页长按多选 + 顶部全选 + 每餐圈选、永久撤销与清空按钮、跨日整餐复制（可往前 3 天，默认各回各餐，复制面板两颗等大按钮）；热量环与碳蛋脂条超目标斜纹 + 深色暗部；显示列新增星期/周序并各自记忆、输入弹窗上移让出输入法空间。
-          files: android/app/build/outputs/apk/debug/配方大师.apk
+          name: VELIO (v${{ steps.ver.outputs.version }})
+          body: VELIO v${{ steps.ver.outputs.version }}
+          files: android/app/build/outputs/apk/debug/VELIO.apk
           overwrite_files: true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 配方大师-v${{ steps.ver.outputs.version }}
-          path: android/app/build/outputs/apk/debug/配方大师.apk
+          name: VELIO-v${{ steps.ver.outputs.version }}
+          path: android/app/build/outputs/apk/debug/VELIO.apk

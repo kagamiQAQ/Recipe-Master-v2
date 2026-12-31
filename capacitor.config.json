@@ -1,6 +1,6 @@
 {
   "appId": "com.recipemaster.app",
-  "appName": "配方大师",
+  "appName": "VELIO",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {
