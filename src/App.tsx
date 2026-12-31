@@ -2196,9 +2196,8 @@ function GramPad(props: {
   );
 }
 
-// 图表/表格的「左右滑动 + 双指缩放 + 长按划定区域」容器：窄屏挤在一起时双指放大把数据宽度拉开，
-// 放大后单指左右滑动看另一段；长按 0.42s 后横拖框出区间，松手只显示那一段；双击回到原宽度并清掉区间。
-// 缩放宽度用内层 width = zoom*100% 实现，Recharts 的 ResponsiveContainer 会跟着重测，不撕图。
+
+// 图表容器：只负责布局，不做任何缩放/框选/滑动（手机长按会把图放大成一截曲线，手势全部下线）
 function ChartPanZoom(props: {
   children: React.ReactNode | ((xd: [number, number] | null) => React.ReactNode);
   className?: string;
@@ -2207,203 +2206,12 @@ function ChartPanZoom(props: {
   maxZoom?: number;
   xFull?: [number, number];
 }) {
-  const { children, className = '', boxClassName, fill = true, maxZoom = 4, xFull } = props;
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const zoomRef = useRef(1);
-  zoomRef.current = zoom;
-  const [xDomain, setXDomain] = useState<[number, number] | null>(null);
-  const xDomainRef = useRef<[number, number] | null>(null);
-  xDomainRef.current = xDomain;
-  const xFullRef = useRef(xFull);
-  xFullRef.current = xFull;
-  const pinchRef = useRef<{ d0: number; z0: number; mid: number } | null>(null);
-  const lastTapRef = useRef(0);
-  const suppressRef = useRef(0);
-  // 长按划区：press = 按下待命；band = 已经在拖的框选带（相对盒子左边缘的 px）
-  const pressRef = useRef<{ x: number; y: number; timer: number } | null>(null);
-  const bandRef = useRef<{ x0: number; x1: number } | null>(null);
-  const [band, setBand] = useState<{ x0: number; x1: number } | null>(null);
-
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const clearPress = () => {
-      if (pressRef.current) {
-        window.clearTimeout(pressRef.current.timer);
-        pressRef.current = null;
-      }
-    };
-    const onStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        clearPress();
-        const r = el.getBoundingClientRect();
-        pinchRef.current = {
-          d0: dist(e.touches),
-          z0: zoomRef.current,
-          mid: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left + el.scrollLeft,
-        };
-        suppressRef.current = Date.now() + 450;
-        return;
-      }
-      if (e.touches.length === 1 && xFullRef.current) {
-        clearPress();
-        const t0 = e.touches[0];
-        const sx = t0.clientX;
-        const sy = t0.clientY;
-        pressRef.current = {
-          x: sx,
-          y: sy,
-          timer: window.setTimeout(() => {
-            pressRef.current = null;
-            const r = el.getBoundingClientRect();
-            const x0 = sx - r.left;
-            bandRef.current = { x0, x1: x0 };
-            setBand({ x0, x1: x0 });
-            suppressRef.current = Date.now() + 800;
-            if (navigator.vibrate) {
-              try {
-                navigator.vibrate(12);
-              } catch {
-                /* 震不了就算了 */
-              }
-            }
-          }, 420),
-        };
-      }
-    };
-    const onMove = (e: TouchEvent) => {
-      const p = pinchRef.current;
-      if (p && e.touches.length >= 2) {
-        if (e.cancelable) e.preventDefault();
-        const ratio = dist(e.touches) / Math.max(1, p.d0);
-        const z = Math.min(maxZoom, Math.max(1, p.z0 * ratio));
-        const r = el.getBoundingClientRect();
-        const midClient = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-        if (Math.abs(z - zoomRef.current) > 0.005) setZoom(z);
-        // 宽度变化要等下一帧才生效，再按「双指中心」对齐滚动位置，缩放时手指下的数据不动
-        requestAnimationFrame(() => {
-          el.scrollLeft = Math.max(0, p.mid * (z / p.z0) - (midClient - r.left));
-        });
-        return;
-      }
-      if (bandRef.current) {
-        if (e.cancelable) e.preventDefault();
-        const r = el.getBoundingClientRect();
-        const x1 = e.touches[0].clientX - r.left;
-        bandRef.current = { x0: bandRef.current.x0, x1 };
-        setBand({ x0: bandRef.current.x0, x1 });
-        return;
-      }
-      // 还没到 0.42s 就挪了 10px：当作普通滑动，取消长按
-      const pr = pressRef.current;
-      if (pr && e.touches.length === 1) {
-        if (Math.abs(e.touches[0].clientX - pr.x) > 10 || Math.abs(e.touches[0].clientY - pr.y) > 10) clearPress();
-      }
-    };
-    const onEnd = (e: TouchEvent) => {
-      if (e.touches.length >= 2) return;
-      clearPress();
-      if (pinchRef.current) {
-        pinchRef.current = null;
-        suppressRef.current = Date.now() + 450;
-        return;
-      }
-      const b = bandRef.current;
-      if (b) {
-        bandRef.current = null;
-        setBand(null);
-        suppressRef.current = Date.now() + 450;
-        const full = xDomainRef.current ?? xFullRef.current;
-        const w = Math.abs(b.x1 - b.x0);
-        if (full && w >= 12 && full[1] > full[0]) {
-          // 把框选的 px 换算成 X 轴真实时间范围：优先用 X 轴本身的位置（已扣掉左侧 Y 轴宽度）
-          const axis = el.querySelector('.recharts-xAxis') as SVGGraphicsElement | null;
-          const ar = axis ? axis.getBoundingClientRect() : el.getBoundingClientRect();
-          const br = el.getBoundingClientRect();
-          const toFrac = (px: number) => {
-            const f = (px + br.left - ar.left) / Math.max(1, ar.width);
-            return Math.max(0, Math.min(1, f));
-          };
-          let f0 = toFrac(Math.min(b.x0, b.x1));
-          let f1 = toFrac(Math.max(b.x0, b.x1));
-          if (f1 - f0 > 0.012) {
-            if (f1 - f0 < 0.06) {
-              // 框太窄会看不到点，往两边各补一点，至少 6% 跨度
-              const mid = (f0 + f1) / 2;
-              f0 = Math.max(0, mid - 0.03);
-              f1 = Math.min(1, mid + 0.03);
-            }
-            // 再兜一层天数下限：窗口不足 14 天时 Y 轴会缩到零点几，曲线在窄卡上就是一堆竖线
-            const fullSpan = full[1] - full[0];
-            const MIN_MS = 14 * 86400000;
-            let xa = full[0] + f0 * fullSpan;
-            let xb = full[0] + f1 * fullSpan;
-            if (fullSpan > MIN_MS && xb - xa < MIN_MS) {
-              const midMs = (xa + xb) / 2;
-              xa = midMs - MIN_MS / 2;
-              xb = midMs + MIN_MS / 2;
-            }
-            setXDomain([Math.max(full[0], xa), Math.min(full[1], xb)]);
-          }
-        }
-        return;
-      }
-      if (e.touches.length === 0) {
-        const now = Date.now();
-        if (now - lastTapRef.current < 320) {
-          lastTapRef.current = 0;
-          suppressRef.current = now + 450;
-          setZoom(1);
-          setXDomain(null);
-          el.scrollLeft = 0;
-        } else {
-          lastTapRef.current = now;
-        }
-      }
-    };
-    el.addEventListener('touchstart', onStart, { passive: true });
-    el.addEventListener('touchmove', onMove, { passive: false });
-    el.addEventListener('touchend', onEnd, { passive: true });
-    el.addEventListener('touchcancel', onEnd, { passive: true });
-    return () => {
-      el.removeEventListener('touchstart', onStart);
-      el.removeEventListener('touchmove', onMove);
-      el.removeEventListener('touchend', onEnd);
-      el.removeEventListener('touchcancel', onEnd);
-      clearPress();
-    };
-  }, [maxZoom]);
-
+  const { children, className = '', boxClassName, fill = true } = props;
   return (
-    <div
-      className={`relative select-none ${className}`}
-      onContextMenu={(e) => e.preventDefault()}
-      onClickCapture={(e) => {
-        // 双指缩放 / 长按划区 / 双击复位后紧跟着的 click 不要再冒泡去开全屏大图
-        if (Date.now() < suppressRef.current) {
-          e.stopPropagation();
-          e.preventDefault();
-        }
-      }}
-    >
-      {band && (
-        <div
-          className="pointer-events-none absolute bottom-0 top-0 z-10 rounded-[3px] border-x border-[#2563EB] bg-[#2563EB]/12"
-          style={{ left: Math.min(band.x0, band.x1), width: Math.abs(band.x1 - band.x0) }}
-        />
-      )}
-      <div
-        ref={boxRef}
-        className={
-          boxClassName ??
-          'h-full w-full overflow-x-auto overflow-y-hidden overscroll-x-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
-        }
-        style={{ touchAction: 'pan-x pan-y' }}
-      >
-        <div style={{ width: `${zoom * 100}%`, height: fill ? '100%' : undefined }}>
-          {typeof children === 'function' ? children(xDomain) : children}
+    <div className={`relative select-none ${className}`} data-no-pinch="1" data-no-swipe="1" onContextMenu={(e) => e.preventDefault()}>
+      <div className={boxClassName ?? 'h-full w-full overflow-hidden'}>
+        <div style={{ width: '100%', height: fill ? '100%' : undefined }}>
+          {typeof children === 'function' ? children(null) : children}
         </div>
       </div>
     </div>
@@ -3550,9 +3358,6 @@ type BodyViewPrefs = {
   chartRange?: BodyChartRange;
   cheatCycle?: 7 | 14 | 30;
   bandMode?: BodyBandMode;
-  // 曲线窗口：双指缩放出来的天数 / 长按框选出来的区间，退出后也沿用上次
-  chartSpan?: number | null;
-  chartBrush?: { from: string; to: string } | null;
 };
 function readBodyViewPrefs(): BodyViewPrefs {
   try {
@@ -3566,11 +3371,6 @@ function readBodyViewPrefs(): BodyViewPrefs {
     }
     if (o.cheatCycle === 7 || o.cheatCycle === 14 || o.cheatCycle === 30) out.cheatCycle = o.cheatCycle;
     if (o.bandMode === 'day' || o.bandMode === 'week') out.bandMode = o.bandMode;
-    if (typeof o.chartSpan === 'number' && Number.isFinite(o.chartSpan) && o.chartSpan >= 4) out.chartSpan = Math.round(o.chartSpan);
-    const br = o.chartBrush as { from?: unknown; to?: unknown } | null | undefined;
-    if (br && typeof br.from === 'string' && typeof br.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(br.from) && /^\d{4}-\d{2}-\d{2}$/.test(br.to)) {
-      out.chartBrush = { from: br.from, to: br.to };
-    }
     return out;
   } catch {
     return {};
@@ -5928,59 +5728,62 @@ export default function App() {
       window.removeEventListener('orientationchange', read);
     };
   }, []);
-  // 图表手势：双指缩放任一段时间窗口；长按后拖出要观测的区间（松手即放大到该区间）
-  // 两种窗口都落盘：重进全屏图 / 回到概览卡片，还是上次那个日期段
-  const [bodyChartSpan, setBodyChartSpan] = useState<number | null>(() => readBodyViewPrefs().chartSpan ?? null);
-  const [bodyChartBrush, setBodyChartBrush] = useState<{ from: string; to: string } | null>(() => readBodyViewPrefs().chartBrush ?? null);
-  const [brushRect, setBrushRect] = useState<null | { f0: number; f1: number }>(null);
-  const chartGestureRef = useRef<{ pointers: Record<number, { x: number; t: number }>; mode: 'none' | 'brush' | 'pinch'; timer: number | null; x0: number; f0: number; f1: number; plA: number; plB: number; pinchDist: number; pinchBase: number; pinchCur: number; suppressTap: boolean; moved: boolean }>({
-    pointers: {},
-    mode: 'none',
-    timer: null,
+  // 长按框选出来的时间区间（毫秒）：有值时优先于预设，点预设或轻点图表还原
+  const [bodyChartBrush, setBodyChartBrush] = useState<[number, number] | null>(null);
+  // 框选过程中的蓝框（相对图表容器的 px）
+  const [brushBand, setBrushBand] = useState<{ left: number; width: number } | null>(null);
+  const chartBrushRef = useRef<{ ids: Record<number, boolean>; x0: number; timer: number; press: boolean; brush: boolean; moved: boolean; bandRect: { left: number; width: number } | null }>({
+    ids: {},
     x0: 0,
-    f0: 0,
-    f1: 0,
-    plA: 0,
-    plB: 1,
-    pinchDist: 0,
-    pinchBase: 0,
-    pinchCur: 0,
-    suppressTap: false,
+    timer: 0,
+    press: false,
+    brush: false,
     moved: false,
+    bandRect: null,
   });
-  // 系统手势（边缘返回、通知栏下拉、切后台）会吞掉 pointerup / pointercancel，
-  // 只要漏掉一次收尾，图表就会带着「僵尸指针」继续工作；一进来或切回前台先把手势清干净
-  useEffect(() => {
-    const resetGesture = () => {
-      const g = chartGestureRef.current;
-      if (g.timer !== null) {
-        window.clearTimeout(g.timer);
-        g.timer = null;
-      }
-      g.pointers = {};
-      g.mode = 'none';
-      g.moved = false;
-      setBrushRect(null);
-    };
-    window.addEventListener('blur', resetGesture);
-    document.addEventListener('visibilitychange', resetGesture);
-    window.addEventListener('pointercancel', resetGesture, true);
-    return () => {
-      window.removeEventListener('blur', resetGesture);
-      document.removeEventListener('visibilitychange', resetGesture);
-      window.removeEventListener('pointercancel', resetGesture, true);
-    };
-  }, []);
   // 全屏图表当前窗口的文字说明（供标题行复用，不依赖数据区）
   const chartRangeLabel = bodyChartBrush
-    ? `${bodyChartBrush.from.slice(5)} ~ ${bodyChartBrush.to.slice(5)}`
-    : bodyChartSpan
-      ? `近 ${bodyChartSpan} 天`
-      : bodyChartRange === 'all'
-        ? '全部'
-        : `近 ${bodyChartRange} 天`;
-  // 预设区间按钮的高亮：手势缩放/框选生效后不再假装预设还亮着（缩放后正好等于某个预设时仍高亮该预设）
-  const chartActivePreset = bodyChartBrush ? '' : String(bodyChartSpan ?? bodyChartRange);
+    ? (() => {
+        const f = (ms: number) => {
+          const d = new Date(ms);
+          return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        };
+        return `${f(bodyChartBrush[0])} – ${f(bodyChartBrush[1])}`;
+      })()
+    : bodyChartRange === 'all'
+      ? '全部'
+      : `近 ${bodyChartRange} 天`;
+  // 预设区间按钮的高亮：框选生效时不高亮任何预设
+  const chartActivePreset = bodyChartBrush ? '' : String(bodyChartRange);
+  // 关掉系统级长按行为：手机长按 SVG/文字会弹选择放大镜（部分机型还会弹识屏/识图），
+  // 看着就像图表被莫名放大；输入框单独放行，否则没法编辑数字
+  useEffect(() => {
+    const root = document.documentElement;
+    const props: [string, string][] = [
+      ['-webkit-user-select', 'none'],
+      ['-webkit-touch-callout', 'none'],
+      ['-webkit-tap-highlight-color', 'transparent'],
+      ['user-select', 'none'],
+    ];
+    props.forEach(([k, v]) => root.style.setProperty(k, v));
+    const style = document.createElement('style');
+    style.textContent = 'input,textarea,select,[contenteditable="true"]{-webkit-user-select:text!important;user-select:text!important}';
+    document.head.appendChild(style);
+    // 图表上不许有「双指横滑」这种页面级缩放：Android 现代版 WebView 会无视 user-scalable=no，
+    // 两指在图上左右一拉就把整页放大，看上去就是曲线被炸开。只拦图表区域，图片裁剪页照旧可缩放
+    const blockChartPinch = (e: TouchEvent) => {
+      if (e.touches.length < 2) return;
+      const t = e.target as Element | null;
+      if (!t || typeof (t as Element).closest !== 'function') return;
+      if ((t as Element).closest('[data-no-pinch="1"]') && e.cancelable) e.preventDefault();
+    };
+    document.addEventListener('touchmove', blockChartPinch, { passive: false, capture: true });
+    return () => {
+      props.forEach(([k]) => root.style.removeProperty(k));
+      style.remove();
+      document.removeEventListener('touchmove', blockChartPinch, { capture: true } as EventListenerOptions);
+    };
+  }, []);
   // 系统真转成横屏了就不再 CSS 旋转；系统没转成才用 CSS 兜底
   const cssLandscape = chartLandscape && !viewportWide;
   // 图表高度不再写死：整页交给 flex 分配（标题/区间/图例/页签固定，图表吃掉剩余高度）
@@ -6113,7 +5916,6 @@ export default function App() {
     }
   }, [simTargetBf, simWeeklyRate, simBulkGainKg, simBulkWeeklyRate]);
   // 身体页三颗「日期/口径」切换（区间条周期、每日-周均、图表时间区间）：点一下立刻落盘，默认值就是上次的选择
-  // 曲线窗口（双指跨度 / 框选区间）同样自动保存，退出图表也不用再点保存
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -6122,30 +5924,16 @@ export default function App() {
           chartRange: bodyChartRange,
           cheatCycle,
           bandMode,
-          chartSpan: bodyChartSpan,
-          chartBrush: bodyChartBrush,
         }),
       );
     } catch {
       /* ignore */
     }
-  }, [bodyChartRange, cheatCycle, bandMode, bodyChartSpan, bodyChartBrush]);
+  }, [bodyChartRange, cheatCycle, bandMode]);
   const bodyData = useMemo(() => bodyCompute(bodyRecords, bodyParams), [bodyRecords, bodyParams]);
   // 每周统计汇总：按页翻（右上角两个上下角标翻页），不再靠卡内上下滑动看全部周
   const [weekPageIdx, setWeekPageIdx] = useState(0);
   const WEEK_PAGE_SIZE = 4;
-
-  // 框选区间自检：起止颠倒、区间里凑不满 2 条有身体数据的记录、或首尾间隔不到 3 天
-  // （切库/换数据后常见）就直接清掉，不允许出现「标题写着几天窗口、图里却是空白或一根竖线」的错位渲染
-  useEffect(() => {
-    if (!bodyChartBrush) return;
-    const { from, to } = bodyChartBrush;
-    const inWin = bodyData.rows.filter((r) => r.date >= from && r.date <= to && bodyRowHasData(r));
-    const spread = inWin.length >= 2
-      ? bodyParseDate(inWin[inWin.length - 1].date).getTime() - bodyParseDate(inWin[0].date).getTime()
-      : 0;
-    if (!(from < to) || inWin.length < 2 || spread < 3 * 86400000) setBodyChartBrush(null);
-  }, [bodyChartBrush, bodyData.rows]);
 
 
   // 记录面板落到哪一天：跟随摄入页当前日期（周四的卡片就记周四），默认今天
@@ -9601,36 +9389,6 @@ export default function App() {
     showToast('身体数据同步配置已保存');
   };
 
-  // 只存本机：不拉取、不推送，云端动作交给「上传」/「拉取」
-  const saveBodySyncLocalOnly = () => {
-    const src = bSyncPanelOpen ? bSyncDraft : bSyncCfg;
-    const next: BodySyncCfg = {
-      enabled: src.enabled,
-      autoPush: src.autoPush,
-      repo: src.repo.trim(),
-      path: src.path.trim() || EMPTY_BODY_SYNC_CFG.path,
-      branch: (src.branch || 'main').trim(),
-      token: src.token.trim(),
-    };
-    setBSyncCfg(next);
-    saveBodySyncCfg(next);
-    setBSyncDraft(next);
-    setBSyncPanelOpen(false);
-    bSyncPulledOnceRef.current = true;
-    bSyncArmedRef.current = false;
-    bSyncLastRef.current = '';
-    if (next.enabled && !bSyncReady(next)) {
-      setBSyncState({ kind: 'err', text: '仓库、路径、Token 还没填全', at: Date.now() });
-    } else {
-      setBSyncState({
-        kind: next.enabled ? 'ok' : 'idle',
-        text: next.enabled ? '已存本机，点「上传」才推云端' : '已存本机',
-        at: Date.now(),
-      });
-    }
-    showToast('配置已存本机');
-  };
-
   // 启动时自动拉一次身体数据
   useEffect(() => {
     if (!bSyncCfg.enabled || !bSyncReady(bSyncCfg)) return;
@@ -9679,37 +9437,6 @@ export default function App() {
       setSyncState({ kind: 'idle', text: '', at: 0 });
     }
     showToast('云端同步配置已保存');
-  };
-
-  // 只存本机：不拉取、不推送，云端动作交给「上传」/「拉取」
-  const saveSyncLocalOnly = () => {
-    const src = syncPanelOpen ? syncDraft : syncCfg;
-    const next: SyncCfg = {
-      enabled: src.enabled,
-      autoPush: src.autoPush,
-      repo: src.repo.trim(),
-      path: src.path.trim() || EMPTY_SYNC_CFG.path,
-      branch: (src.branch || 'main').trim(),
-      token: src.token.trim(),
-    };
-    setSyncCfg(next);
-    saveSyncCfg(next);
-    setSyncDraft(next);
-    setSyncPanelOpen(false);
-    syncShaRef.current = null;
-    syncPulledOnceRef.current = true;
-    syncAutoArmedRef.current = false;
-    syncLastBodyRef.current = '';
-    if (next.enabled && !syncReady(next)) {
-      setSyncState({ kind: 'err', text: '仓库、路径、Token 还没填全', at: Date.now() });
-    } else {
-      setSyncState({
-        kind: next.enabled ? 'ok' : 'idle',
-        text: next.enabled ? '已存本机，点「上传」才推云端' : '已存本机',
-        at: Date.now(),
-      });
-    }
-    showToast('配置已存本机');
   };
 
   const handleExportBackupFile = () => {
@@ -12021,235 +11748,140 @@ export default function App() {
 
                       // 时间区间：以最后一条记录为锚点
                       const anchorMs = bodyParseDate(latest.date).getTime();
-                      // 时间窗口：框选区间（bodyChartBrush）覆盖一切；手势缩放天数（bodyChartSpan，锚点仍是最后一条记录）优先于预设
+                      // 时间窗口：天数由预设区间决定，窗口右端固定钉在最新一条记录上
                       const presetDays = bodyChartRange === 'all' ? null : Number(bodyChartRange);
-                      // 框选区间要自洽才生效：起止不能反、至少包住 2 条「有身体数据」的记录，
-                      // 否则一律按「没框选」处理，免得标题写着 5 天窗口、图里却画着全量数据，曲线被挤成一根根竖线
-                      const brushRows = bodyChartBrush && bodyChartBrush.from < bodyChartBrush.to
-                        ? rows.filter((r) => r.date >= bodyChartBrush.from && r.date <= bodyChartBrush.to)
-                        : [];
-                      // 只有摄入记录、身体数据全空的日子进不了图：窗口里这类行再多也画不出东西
-                      const brushData = brushRows.filter((r) => bodyRowHasData(r));
-                      const brushSpread = brushData.length >= 2
-                        ? Math.round((bodyParseDate(brushData[brushData.length - 1].date).getTime() - bodyParseDate(brushData[0].date).getTime()) / 86400000)
-                        : 0;
-                      const brushOn = brushRows.length >= 2 && brushData.length >= 2 && brushSpread >= 2;
-                      const effDays = brushOn
-                        ? Math.max(2, Math.round((bodyParseDate(bodyChartBrush!.to).getTime() - bodyParseDate(bodyChartBrush!.from).getTime()) / 86400000) + 1)
-                        : (bodyChartSpan ?? presetDays);
-                      const rangeDays = effDays;
                       // 图里只放「有身体数据」的日子：只有摄入记录的日子画不出任何点，
                       // 却会把时间轴拉长，导致体重曲线被挤到右侧变成一根近乎竖直的线
                       const dataRows = rows.filter((r) => bodyRowHasData(r));
-                      const chartRowsRaw = brushOn
-                        ? brushData
-                        : rangeDays
-                          ? dataRows.filter((r) => bodyParseDate(r.date).getTime() > anchorMs - rangeDays * 86400000)
-                          : dataRows;
+                      // 跨度按「有身体数据的第一条」算：摄入记录能追溯到几个月之前，拿全量行算会拉长轴
+                      const totalSpanDays = Math.max(1, Math.round((anchorMs - bodyParseDate((dataRows[0] ?? rows[0]).date).getTime()) / 86400000) + 1);
+                      const winDays = presetDays ? Math.max(2, presetDays) : totalSpanDays;
+                      // 长按框选生效时，窗口直接用框出来的区间；否则右端钉在最新一条记录上
+                      const brushMs = bodyChartBrush && bodyChartBrush[1] - bodyChartBrush[0] >= 86400000 ? bodyChartBrush : null;
+                      const winEndMs = brushMs ? Math.min(anchorMs, brushMs[1]) : anchorMs;
+                      const winStartMs = brushMs ? brushMs[0] : winEndMs - winDays * 86400000;
+                      let chartRowsRaw = dataRows.filter((r) => {
+                        const t = bodyParseDate(r.date).getTime();
+                        return t <= winEndMs && t >= winStartMs;
+                      });
+                      // 窗口内记录太少时退到锚点之前最近几条，别把图整成空白
+                      if (chartRowsRaw.length < 2) {
+                        const before = dataRows.filter((r) => bodyParseDate(r.date).getTime() <= winEndMs);
+                        if (before.length) chartRowsRaw = before.slice(-4);
+                      }
                       // 兜底：真的一条都没有就退回全部，别把图整成空白
                       const chartRows = chartRowsRaw.length ? chartRowsRaw : (dataRows.length ? dataRows : rows);
-                      // 手势：双指外张 = 跨度变短（放大），内收 = 跨度变长（缩小）；长按 380ms 后在图上拖出黄框，松手放大到该区间
-                      const totalSpanDays = Math.max(1, Math.round((anchorMs - bodyParseDate(rows[0].date).getTime()) / 86400000) + 1);
                       const winStart = chartRows.length ? chartRows[0].date : rows[0].date;
                       const winEnd = chartRows.length ? chartRows[chartRows.length - 1].date : latest.date;
-                      const fracToDate = (f: number) => {
-                        const t0 = bodyParseDate(winStart).getTime();
-                        const t1 = bodyParseDate(winEnd).getTime();
-                        const d = new Date(t0 + (t1 - t0) * Math.min(1, Math.max(0, f)));
-                        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                      };
-                      const gz = chartGestureRef.current;
-                      // 指针存活判定：系统手势可能吞掉 pointerup / cancel，留下一个「僵尸指针」；
-                      // 之后任何单指拖动都会被当成第二根手指 → 一路走双指缩放逻辑，窗口一下跳到全部。
-                      // 超过 0.9 秒没动的指针一律清掉，双指也必须是两根同时按下才算。
-                      const POINTER_LIVE_MS = 900;
-                      const prunePointers = () => {
-                        const now = Date.now();
-                        Object.keys(gz.pointers).forEach((k) => {
-                          if (now - gz.pointers[Number(k)].t > POINTER_LIVE_MS) delete gz.pointers[Number(k)];
-                        });
-                      };
-                      const pointerXs = () => Object.values(gz.pointers).map((p) => p.x);
-                      // 同时记下容器与绘图区（网格）的横向范围：黄框按容器坐标画，换算日期时用绘图区坐标，
-                      // 屏幕上的框和真正放大的区间才对得上（Y 轴标签的宽度不算进时间轴）
-                      const measurePlot = (el: HTMLElement) => {
-                        const eb = el.getBoundingClientRect();
-                        const cw = Math.max(1, eb.width);
-                        const grid = el.querySelector('.recharts-cartesian-grid') as unknown as SVGGraphicsElement | null;
-                        const gb = grid && typeof (grid as any).getBoundingClientRect === 'function' ? grid.getBoundingClientRect() : null;
-                        if (gb && gb.width > 20) {
-                          gz.plA = Math.min(1, Math.max(0, (gb.left - eb.left) / cw));
-                          gz.plB = Math.min(1 - gz.plA, gb.width / cw);
-                        } else {
-                          gz.plA = 0;
-                          gz.plB = 1;
+                      // 长按 300ms 起框 → 横拖 → 松手只显示框内这段；轻点或点预设还原本来的区间
+                      const gb = chartBrushRef.current;
+                      const cancelPress = () => {
+                        if (gb.timer) {
+                          window.clearTimeout(gb.timer);
+                          gb.timer = 0;
                         }
-                        return { left: eb.left, width: cw };
+                        gb.press = false;
+                        gb.brush = false;
+                        gb.bandRect = null;
                       };
-                      const chartPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-                        // 屏幕左右边缘留给系统返回手势：从边缘起手不接管，免得一次返回手势
-                        // 被截成半截划区，图被莫名放大
+                      const brushDown = (e: React.PointerEvent<HTMLDivElement>) => {
+                        if (e.pointerType === 'mouse' && e.button !== 0) return;
+                        // 屏幕左右边缘留给系统返回手势
                         if (e.clientX < 26 || e.clientX > window.innerWidth - 26) return;
-                        gz.suppressTap = false;
-                        prunePointers();
-                        gz.pointers[e.pointerId] = { x: e.clientX, t: Date.now() };
-                        // 已经在划区里，第二根手指不夺权
-                        if (gz.mode === 'brush') return;
-                        const ids = Object.keys(gz.pointers);
-                        if (ids.length >= 2) {
-                          const p1 = gz.pointers[Number(ids[0])];
-                          const p2 = gz.pointers[Number(ids[1])];
-                          // 真双指：两根手指前后 250ms 内按下、横向离开 40px 以上
-                          if (Math.abs(p1.t - p2.t) <= 250 && Math.abs(p1.x - p2.x) >= 40) {
-                            if (gz.timer !== null) {
-                              window.clearTimeout(gz.timer);
-                              gz.timer = null;
-                            }
-                            gz.mode = 'pinch';
-                            gz.suppressTap = true;
-                            gz.pinchDist = Math.max(1, Math.abs(p1.x - p2.x));
-                            gz.pinchBase = effDays ?? totalSpanDays;
-                            gz.pinchCur = gz.pinchBase;
-                            setBrushRect(null);
-                            return;
-                          }
-                          // 不是同时按下的两根手指（多半是僵尸指针）：只留这一根，继续当单指处理
-                          gz.pointers = { [e.pointerId]: { x: e.clientX, t: Date.now() } };
-                        }
-                        const el0 = e.currentTarget;
-                        const rect0 = measurePlot(el0);
-                        gz.x0 = Math.min(1, Math.max(0, (e.clientX - rect0.left) / Math.max(1, rect0.width)));
-                        gz.f0 = gz.x0;
-                        gz.f1 = gz.x0;
-                        gz.mode = 'none';
-                        gz.moved = false;
-                        if (gz.timer !== null) window.clearTimeout(gz.timer);
-                        gz.timer = window.setTimeout(() => {
-                          // 手指在 380ms 内挪过 10px 就是普通拖动，不许升级成划区
-                          if (gz.moved || Object.keys(gz.pointers).length !== 1) return;
-                          gz.mode = 'brush';
-                          gz.f1 = gz.f0;
-                          setBrushRect({ f0: gz.f0, f1: gz.f0 });
-                          try {
-                            (navigator as any).vibrate?.(8);
-                          } catch {
-                            /* ignore */
-                          }
-                        }, 380);
-                      };
-                      const chartPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-                        const ptr = gz.pointers[e.pointerId];
-                        if (!ptr) return;
-                        ptr.x = e.clientX;
-                        ptr.t = Date.now();
-                        if (gz.mode === 'pinch') {
-                          const xs = pointerXs();
-                          if (xs.length < 2) {
-                            gz.mode = 'none';
-                            return;
-                          }
-                          const dist = Math.max(1, Math.abs(xs[0] - xs[1]));
-                          if (dist < 40) return;
-                          // 用 gz.pinchCur 累进：effDays 是本次渲染的旧值，拿它当基准会让双指缩放一直卡在起点
-                          const prev = gz.pinchCur || (effDays ?? totalSpanDays);
-                          let next = Math.round((gz.pinchBase * gz.pinchDist) / dist);
-                          // 单次缩放不许跳超过 1.4 倍，免得手指一抖窗口直接跳到全部或几十天
-                          next = Math.min(Math.round(prev * 1.4), Math.max(Math.round(prev / 1.4), next));
-                          next = Math.max(14, Math.min(totalSpanDays, next));
-                          // 一次手势最多把窗口放大到起手的 1.5 倍：真机上偶发的一次误判不该把整张图甩成「全部」
-                          next = Math.min(next, Math.max(Math.round(prev), Math.round((gz.pinchBase || prev) * 1.5)));
-                          if (next !== prev) {
-                            gz.pinchCur = next;
-                            setBodyChartBrush(null);
-                            setBodyChartSpan(next >= totalSpanDays ? null : next);
-                          }
+                        if (Object.keys(gb.ids).length > 0) {
+                          // 第二根手指落下：多半是误触，直接收摊，不进入框选
+                          cancelPress();
+                          setBrushBand(null);
                           return;
                         }
-                        if (gz.mode !== 'brush') {
-                          // 还没进入划区：横向挪开 10px 就把长按待命取消，避免拖一下就被当成框选
-                          const bx = e.currentTarget.getBoundingClientRect();
-                          const fx = Math.min(1, Math.max(0, (e.clientX - bx.left) / Math.max(1, bx.width)));
-                          if (Math.abs(fx - gz.x0) * bx.width > 10) {
-                            gz.moved = true;
-                            if (gz.timer !== null) {
-                              window.clearTimeout(gz.timer);
-                              gz.timer = null;
+                        gb.ids[e.pointerId] = true;
+                        gb.x0 = e.clientX;
+                        gb.moved = false;
+                        gb.press = true;
+                        gb.bandRect = null;
+                        const el = e.currentTarget;
+                        gb.timer = window.setTimeout(() => {
+                          gb.timer = 0;
+                          if (!gb.press) return;
+                          gb.brush = true;
+                          const r = el.getBoundingClientRect();
+                          const left = Math.min(Math.max(0, gb.x0 - r.left), r.width);
+                          gb.bandRect = { left, width: 0 };
+                          setBrushBand({ left, width: 0 });
+                          if (navigator.vibrate) {
+                            try {
+                              navigator.vibrate(10);
+                            } catch {
+                              /* 震不了就算了 */
                             }
                           }
-                          return;
-                        }
-                        const box = e.currentTarget.getBoundingClientRect();
-                        const f = Math.min(1, Math.max(0, (e.clientX - box.left) / Math.max(1, box.width)));
-                        gz.f0 = Math.min(gz.x0, f);
-                        gz.f1 = Math.max(gz.x0, f);
-                        setBrushRect({ f0: gz.f0, f1: gz.f1 });
+                        }, 300);
                       };
-                      const chartPointerUp = (e: React.PointerEvent<HTMLDivElement>, apply = true) => {
-                        delete gz.pointers[e.pointerId];
-                        prunePointers();
-                        if (gz.timer !== null) {
-                          window.clearTimeout(gz.timer);
-                          gz.timer = null;
-                        }
-                        // 手势被系统接走（边缘返回手势、页面滚动）时只收尾，绝不落框：
-                        // 半截拖动被当成一次划区，就是「划区后异常放大」的来源
-                        const wasBrush = gz.mode === 'brush';
-                        const wasPinch = gz.mode === 'pinch';
-                        const wasMoved = gz.moved;
-                        if (!apply) {
-                          if (Object.keys(gz.pointers).length < 2) gz.mode = 'none';
-                          setBrushRect(null);
+                      const brushMove = (e: React.PointerEvent<HTMLDivElement>) => {
+                        if (!gb.ids[e.pointerId]) return;
+                        if (!gb.brush) {
+                          if (gb.press && Math.abs(e.clientX - gb.x0) > 8) {
+                            gb.moved = true;
+                            cancelPress();
+                          }
                           return;
                         }
-                        if (gz.mode === 'brush' && gz.f1 - gz.f0 > 0.02) {
-                          // 框选区间最短 14 天：框太小会把窗口压到几天，Y 轴自动缩到零点几度，
-                          // 曲线在屏幕上就变成一根根竖线（看着像整张图被放大撕开），所以往两边补足
-                          const t0 = bodyParseDate(winStart).getTime();
-                          const t1 = bodyParseDate(winEnd).getTime();
-                          const MIN_DAYS = 14;
-                          // 框是容器坐标，先换成绘图区坐标再换算日期（否则框选区间会整体右移一截）
-                          const toPlot = (f: number) => Math.min(1, Math.max(0, (f - gz.plA) / Math.max(0.01, gz.plB)));
-                          let a = t0 + (t1 - t0) * toPlot(gz.f0);
-                          let b = t0 + (t1 - t0) * toPlot(gz.f1);
-                          if ((b - a) / 86400000 < MIN_DAYS) {
+                        const el = e.currentTarget;
+                        const r = el.getBoundingClientRect();
+                        const a = Math.min(gb.x0, e.clientX) - r.left;
+                        const b = Math.max(gb.x0, e.clientX) - r.left;
+                        const left = Math.max(0, a);
+                        const right = Math.min(r.width, b);
+                        gb.bandRect = { left, width: Math.max(0, right - left) };
+                        setBrushBand({ left, width: Math.max(0, right - left) });
+                      };
+                      const brushUp = (e: React.PointerEvent<HTMLDivElement>) => {
+                        if (!gb.ids[e.pointerId]) return;
+                        delete gb.ids[e.pointerId];
+                        const wasBrush = gb.brush;
+                        const band = gb.bandRect;
+                        const wasMoved = gb.moved;
+                        cancelPress();
+                        setBrushBand(null);
+                        if (wasBrush) {
+                          if (!band || band.width < 12) return;
+                          const el = e.currentTarget;
+                          const r = el.getBoundingClientRect();
+                          // 换算基准用绘图区（扣掉左侧 Y 轴宽度），映射到「当前窗口」而不是全量
+                          const grid = el.querySelector('.recharts-cartesian-grid') as SVGGraphicsElement | null;
+                          const gr = grid && typeof (grid as any).getBoundingClientRect === 'function' ? grid.getBoundingClientRect() : null;
+                          const plotLeft = gr && gr.width > 20 ? gr.left : r.left;
+                          const plotW = gr && gr.width > 20 ? gr.width : r.width;
+                          const f0 = Math.min(1, Math.max(0, (r.left + band.left - plotLeft) / Math.max(1, plotW)));
+                          const f1 = Math.min(1, Math.max(0, (r.left + band.left + band.width - plotLeft) / Math.max(1, plotW)));
+                          const spanMs = winEndMs - winStartMs;
+                          let a = winStartMs + f0 * spanMs;
+                          let b = winStartMs + f1 * spanMs;
+                          // 框太窄时至少给 3 天：再窄就只剩一两个点，Y 轴会被压成一条竖线
+                          const MIN_MS = 3 * 86400000;
+                          if (b - a < MIN_MS) {
                             const mid = (a + b) / 2;
-                            a = mid - (MIN_DAYS / 2) * 86400000;
-                            b = mid + (MIN_DAYS / 2) * 86400000;
+                            a = mid - MIN_MS / 2;
+                            b = mid + MIN_MS / 2;
+                            if (a < winStartMs) {
+                              a = winStartMs;
+                              b = Math.min(anchorMs, a + MIN_MS);
+                            }
+                            if (b > winEndMs) {
+                              b = winEndMs;
+                              a = Math.max(0, b - MIN_MS);
+                            }
                           }
-                          a = Math.max(t0, a);
-                          b = Math.min(t1, b);
-                          const keyOf = (ms: number) => {
-                            const d = new Date(ms);
-                            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                          };
-                          // 框里必须有能画出来的身体数据：全是「只有摄入记录」的日子时图会整块空白，
-                          // 只剩一两天的数据时又会被压成一根竖线。所以围绕框的区间按周向两侧扩，
-                          // 直到凑够 2 条、且首尾至少隔 3 天；扩到数据首尾还凑不齐就放弃这次划区
-                          const stamped = rows.map((r) => ({ r, t: bodyParseDate(r.date).getTime() }));
-                          const full0 = stamped.length ? stamped[0].t : a;
-                          const full1 = stamped.length ? stamped[stamped.length - 1].t : b;
-                          const dataIn = (ta: number, tb: number) => stamped.filter((x) => x.t >= ta && x.t <= tb && bodyRowHasData(x.r));
-                          const enough = (list: { t: number }[]) => list.length >= 2 && list[list.length - 1].t - list[0].t >= 3 * 86400000;
-                          for (let i = 0; i < 80 && !enough(dataIn(a, b)); i += 1) {
-                            const na = Math.max(full0, a - 7 * 86400000);
-                            const nb = Math.min(full1, b + 7 * 86400000);
-                            if (na === a && nb === b) break;
-                            a = na;
-                            b = nb;
-                          }
-                          const from = keyOf(a);
-                          const to = keyOf(b);
-                          if (from < to && enough(dataIn(a, b))) {
-                            setBodyChartSpan(null);
-                            setBodyChartBrush({ from, to });
-                          }
-                        } else if (!wasBrush && !wasPinch && !gz.suppressTap && !wasMoved && (bodyChartBrush || bodyChartSpan)) {
-                          // 图被划区 / 双指缩放过之后，在图上轻点一下就回到当前预设的天数（双指收尾不算轻点）
-                          setBodyChartBrush(null);
-                          setBodyChartSpan(null);
+                          if (b - a >= 86400000) setBodyChartBrush([a, b]);
+                          return;
                         }
-                        if (Object.keys(gz.pointers).length < 2) gz.mode = 'none';
-                        setBrushRect(null);
+                        // 没起框、也没拖动 = 轻点：还原到预设区间
+                        if (!wasMoved && bodyChartBrush) setBodyChartBrush(null);
+                      };
+                      const brushAbort = (e: React.PointerEvent<HTMLDivElement>) => {
+                        delete gb.ids[e.pointerId];
+                        cancelPress();
+                        setBrushBand(null);
                       };
                       // 连续相同的体重值视为同一条，曲线上不重复出点
                       let lastW: number | null = null;
@@ -12508,7 +12140,7 @@ export default function App() {
                           : `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
                       };
                       // 数值轴上柱宽需显式给，按区间密度粗调
-                      const barW = rangeDays && rangeDays <= 14 ? 12 : rangeDays && rangeDays <= 30 ? 7 : rangeDays ? 4 : 3;
+                      const barW = presetDays && presetDays <= 14 ? 12 : presetDays && presetDays <= 30 ? 7 : presetDays ? 4 : 3;
                       // Tooltip 标题用完整日期（时间戳不能直接露出来）
                       const tsFull = (v: any) => {
                         const d = new Date(Number(v));
@@ -12666,7 +12298,7 @@ export default function App() {
                                   <span className="text-[11px] leading-none text-slate-400">修改 ›</span>
                                 </div>
                                 <div className="flex items-baseline gap-1.5">
-                                  <span className="text-xl font-bold tabular-nums text-slate-900">{bFmt(s.curWeight, 2)}</span>
+                                  <span className="text-xl font-bold tabular-nums text-[#1D4ED8]">{bFmt(s.curWeight, 2)}</span>
                                   <span className="text-xs text-slate-400">kg</span>
                                 </div>
                                 <div className="mt-2 flex items-center gap-1.5 text-[11px] tabular-nums">
@@ -13476,9 +13108,8 @@ export default function App() {
                                   key={r.id}
                                   type="button"
                                   onClick={() => {
-                                    setBodyChartRange(r.id);
-                                    setBodyChartSpan(null);
                                     setBodyChartBrush(null);
+                                    setBodyChartRange(r.id);
                                   }}
                                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
                                     chartActivePreset === r.id ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100'
@@ -13770,10 +13401,10 @@ export default function App() {
                                   </div>
                                   <div className="truncate text-[10px] tabular-nums text-slate-500">
                                     {chartFull === 'weight'
-                                      ? `当前 ${bFmt(s.curWeight, 2)} kg${s.targetWeight !== null ? ` · 目标 ${bFmt(s.targetWeight, 1)} kg` : ''}`
+                                      ? `当前 ${bFmt(s.curWeight, 2)} kg${s.targetWeight !== null ? ` · 目标 ${bFmt(s.targetWeight, 1)} kg` : ''}${bodyChartBrush ? ` · ${chartRangeLabel}` : ''}`
                                       : chartFull === 'bf'
                                         ? `${bfPick === 'bodyFat' ? '体脂率 %' : '去脂体重 kg'} · ${chartRangeLabel}`
-                                        : `${CIRC_SERIES.find((s) => s.key === circPick)?.name ?? '围度'} · ${circMain[circPick] === 'avg' ? '14 日均' : '实测'}（cm）`}
+                                        : `${CIRC_SERIES.find((s) => s.key === circPick)?.name ?? '围度'} · ${circMain[circPick] === 'avg' ? '14 日均' : '实测'}（cm）${bodyChartBrush ? ` · ${chartRangeLabel}` : ''}`}
                                   </div>
                                 </div>
                                 <button
@@ -13802,9 +13433,8 @@ export default function App() {
                                       key={r.id}
                                       type="button"
                                       onClick={() => {
-                                        setBodyChartRange(r.id);
-                                        setBodyChartSpan(null);
                                         setBodyChartBrush(null);
+                                        setBodyChartRange(r.id);
                                       }}
                                       className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition ${
                                         chartActivePreset === r.id ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100'
@@ -13834,29 +13464,16 @@ export default function App() {
                                             </div>
                                           </div>
                                         </div>
-                                        <div
-                                          className="relative min-h-0 min-w-0 flex-1"
-                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
-                                        onContextMenu={(e) => e.preventDefault()}
-                                        title="双指缩放时间跨度 · 长按拖出观测区间"
-                                        onPointerDown={chartPointerDown}
-                                        onPointerMove={chartPointerMove}
-                                        onPointerUp={chartPointerUp}
-                                        onPointerCancel={(e) => chartPointerUp(e, false)}
-                                        onPointerLeave={(e) => chartPointerUp(e, false)}
-                                      >
-                                        {brushRect && (
-                                          <div
-                                            className="pointer-events-none absolute inset-y-0 z-10 border-y-2 border-[#F59E0B] bg-[#F59E0B]/15"
-                                            style={{
-                                              left: `${Math.min(brushRect.f0, brushRect.f1) * 100}%`,
-                                              width: `${Math.abs(brushRect.f1 - brushRect.f0) * 100}%`,
-                                            }}
-                                          >
-                                            <span className="absolute left-0 top-0 rounded-br bg-[#F59E0B] px-1 py-0.5 text-[10px] font-semibold tabular-nums text-white">
-                                              {fracToDate(Math.min(brushRect.f0, brushRect.f1)).slice(5)} ~ {fracToDate(Math.max(brushRect.f0, brushRect.f1)).slice(5)}
-                                            </span>
-                                          </div>
+                                        <div className="relative min-h-0 min-w-0 flex-1 select-none" data-no-pinch="1" data-no-swipe="1"
+                                          style={{ touchAction: 'none' } as unknown as React.CSSProperties}
+                                          onContextMenu={(e) => e.preventDefault()}
+                                          onPointerDown={brushDown}
+                                          onPointerMove={brushMove}
+                                          onPointerUp={brushUp}
+                                          onPointerCancel={brushAbort}
+                                        >
+                                        {brushBand && (
+                                          <div className="pointer-events-none absolute inset-y-0 z-10 rounded-[2px] border-x-2 border-[#2563EB] bg-[#2563EB]/10" style={{ left: brushBand.left, width: brushBand.width }} />
                                         )}
                                         <ResponsiveContainer width="100%" height="100%">
                                           <ComposedChart data={lineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
@@ -13964,29 +13581,16 @@ export default function App() {
                                             </div>
                                           </div>
                                         </div>
-                                        <div
-                                          className="relative min-h-0 min-w-0 flex-1"
-                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
-                                        onContextMenu={(e) => e.preventDefault()}
-                                        title="双指缩放时间跨度 · 长按拖出观测区间"
-                                        onPointerDown={chartPointerDown}
-                                        onPointerMove={chartPointerMove}
-                                        onPointerUp={chartPointerUp}
-                                        onPointerCancel={(e) => chartPointerUp(e, false)}
-                                        onPointerLeave={(e) => chartPointerUp(e, false)}
-                                      >
-                                        {brushRect && (
-                                          <div
-                                            className="pointer-events-none absolute inset-y-0 z-10 border-y-2 border-[#F59E0B] bg-[#F59E0B]/15"
-                                            style={{
-                                              left: `${Math.min(brushRect.f0, brushRect.f1) * 100}%`,
-                                              width: `${Math.abs(brushRect.f1 - brushRect.f0) * 100}%`,
-                                            }}
-                                          >
-                                            <span className="absolute left-0 top-0 rounded-br bg-[#F59E0B] px-1 py-0.5 text-[10px] font-semibold tabular-nums text-white">
-                                              {fracToDate(Math.min(brushRect.f0, brushRect.f1)).slice(5)} ~ {fracToDate(Math.max(brushRect.f0, brushRect.f1)).slice(5)}
-                                            </span>
-                                          </div>
+                                        <div className="relative min-h-0 min-w-0 flex-1 select-none" data-no-pinch="1" data-no-swipe="1"
+                                          style={{ touchAction: 'none' } as unknown as React.CSSProperties}
+                                          onContextMenu={(e) => e.preventDefault()}
+                                          onPointerDown={brushDown}
+                                          onPointerMove={brushMove}
+                                          onPointerUp={brushUp}
+                                          onPointerCancel={brushAbort}
+                                        >
+                                        {brushBand && (
+                                          <div className="pointer-events-none absolute inset-y-0 z-10 rounded-[2px] border-x-2 border-[#2563EB] bg-[#2563EB]/10" style={{ left: brushBand.left, width: brushBand.width }} />
                                         )}
                                         <ResponsiveContainer width="100%" height="100%">
                                           <ComposedChart data={lineData} margin={{ top: 10, right: 6, left: 0, bottom: 0 }}>
@@ -14063,29 +13667,16 @@ export default function App() {
                                             );
                                           })}
                                         </div>
-                                        <div
-                                          className="relative min-h-0 min-w-0 flex-1"
-                                        style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
-                                        onContextMenu={(e) => e.preventDefault()}
-                                        title="双指缩放时间跨度 · 长按拖出观测区间"
-                                        onPointerDown={chartPointerDown}
-                                        onPointerMove={chartPointerMove}
-                                        onPointerUp={chartPointerUp}
-                                        onPointerCancel={(e) => chartPointerUp(e, false)}
-                                        onPointerLeave={(e) => chartPointerUp(e, false)}
-                                      >
-                                        {brushRect && (
-                                          <div
-                                            className="pointer-events-none absolute inset-y-0 z-10 border-y-2 border-[#F59E0B] bg-[#F59E0B]/15"
-                                            style={{
-                                              left: `${Math.min(brushRect.f0, brushRect.f1) * 100}%`,
-                                              width: `${Math.abs(brushRect.f1 - brushRect.f0) * 100}%`,
-                                            }}
-                                          >
-                                            <span className="absolute left-0 top-0 rounded-br bg-[#F59E0B] px-1 py-0.5 text-[10px] font-semibold tabular-nums text-white">
-                                              {fracToDate(Math.min(brushRect.f0, brushRect.f1)).slice(5)} ~ {fracToDate(Math.max(brushRect.f0, brushRect.f1)).slice(5)}
-                                            </span>
-                                          </div>
+                                        <div className="relative min-h-0 min-w-0 flex-1 select-none" data-no-pinch="1" data-no-swipe="1"
+                                          style={{ touchAction: 'none' } as unknown as React.CSSProperties}
+                                          onContextMenu={(e) => e.preventDefault()}
+                                          onPointerDown={brushDown}
+                                          onPointerMove={brushMove}
+                                          onPointerUp={brushUp}
+                                          onPointerCancel={brushAbort}
+                                        >
+                                        {brushBand && (
+                                          <div className="pointer-events-none absolute inset-y-0 z-10 rounded-[2px] border-x-2 border-[#2563EB] bg-[#2563EB]/10" style={{ left: brushBand.left, width: brushBand.width }} />
                                         )}
                                         <ResponsiveContainer width="100%" height="100%">
                                           <ComposedChart data={lineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
@@ -16320,6 +15911,23 @@ export default function App() {
                       </span>
                     ))}
                   </div>
+                  <div className="flex items-center gap-3 text-[10px] font-bold text-[#475569]">
+                    <label className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={syncCfg.autoPush}
+                        onChange={(e) => {
+                          const next = { ...syncCfg, autoPush: e.target.checked };
+                          setSyncCfg(next);
+                          setSyncDraft(next);
+                          saveSyncCfg(next);
+                          syncAutoArmedRef.current = false;
+                        }}
+                        className="h-3.5 w-3.5 accent-[#1D4ED8]"
+                      />
+                      保存即上传
+                    </label>
+                  </div>
                   <label className="flex cursor-pointer items-start gap-2 rounded-lg  bg-[#F1F5F9]/70 px-2 py-1.5">
                     <input
                       type="checkbox"
@@ -16340,24 +15948,14 @@ export default function App() {
                       {syncDiag}
                     </p>
                   )}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={saveSyncLocalOnly}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runPush(syncCfg)}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
-                    >
-                      <CloudUpload className="h-3.5 w-3.5" />
-                      上传
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void runPush(syncCfg)}
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    <CloudUpload className="h-3.5 w-3.5" />
+                    上传
+                  </button>
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
@@ -16490,15 +16088,6 @@ export default function App() {
                           />
                           开启云端同步
                         </label>
-                        <label className="inline-flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            checked={syncDraft.autoPush}
-                            onChange={(e) => setSyncDraft({ ...syncDraft, autoPush: e.target.checked })}
-                            className="h-3.5 w-3.5 accent-[#1D4ED8]"
-                          />
-                          保存即上传
-                        </label>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                         <button
@@ -16543,7 +16132,7 @@ export default function App() {
                     体重、围度、皮褶与身体参数写进这个仓库的文件，和食谱备份各走各的；换设备填同样配置，拉取一次就能恢复。
                   </p>
                   <div className="flex items-center gap-3 text-[10px] font-bold text-[#475569]">
-                    <label className="inline-flex items-center gap-1">
+                    <label className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={bSyncCfg.enabled}
@@ -16559,7 +16148,7 @@ export default function App() {
                       />
                       启用
                     </label>
-                    <label className="inline-flex items-center gap-1">
+                    <label className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={bSyncCfg.autoPush}
@@ -16588,24 +16177,14 @@ export default function App() {
                         }`
                       : '默认文件 backup/body-data.json；Token 只存本机，不写进任何备份。'}
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={saveBodySyncLocalOnly}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F1F5F9] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runBodyPush(bSyncCfg)}
-                      className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
-                    >
-                      <CloudUpload className="h-3.5 w-3.5" />
-                      上传
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void runBodyPush(bSyncCfg)}
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    <CloudUpload className="h-3.5 w-3.5" />
+                    上传
+                  </button>
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
