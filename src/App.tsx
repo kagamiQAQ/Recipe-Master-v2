@@ -5933,17 +5933,44 @@ export default function App() {
   const [bodyChartSpan, setBodyChartSpan] = useState<number | null>(() => readBodyViewPrefs().chartSpan ?? null);
   const [bodyChartBrush, setBodyChartBrush] = useState<{ from: string; to: string } | null>(() => readBodyViewPrefs().chartBrush ?? null);
   const [brushRect, setBrushRect] = useState<null | { f0: number; f1: number }>(null);
-  const chartGestureRef = useRef<{ pointers: Record<number, number>; mode: 'none' | 'brush' | 'pinch'; timer: number | null; x0: number; f0: number; f1: number; pinchDist: number; pinchBase: number; moved: boolean }>({
+  const chartGestureRef = useRef<{ pointers: Record<number, { x: number; t: number }>; mode: 'none' | 'brush' | 'pinch'; timer: number | null; x0: number; f0: number; f1: number; plA: number; plB: number; pinchDist: number; pinchBase: number; pinchCur: number; suppressTap: boolean; moved: boolean }>({
     pointers: {},
     mode: 'none',
     timer: null,
     x0: 0,
     f0: 0,
     f1: 0,
+    plA: 0,
+    plB: 1,
     pinchDist: 0,
     pinchBase: 0,
+    pinchCur: 0,
+    suppressTap: false,
     moved: false,
   });
+  // 系统手势（边缘返回、通知栏下拉、切后台）会吞掉 pointerup / pointercancel，
+  // 只要漏掉一次收尾，图表就会带着「僵尸指针」继续工作；一进来或切回前台先把手势清干净
+  useEffect(() => {
+    const resetGesture = () => {
+      const g = chartGestureRef.current;
+      if (g.timer !== null) {
+        window.clearTimeout(g.timer);
+        g.timer = null;
+      }
+      g.pointers = {};
+      g.mode = 'none';
+      g.moved = false;
+      setBrushRect(null);
+    };
+    window.addEventListener('blur', resetGesture);
+    document.addEventListener('visibilitychange', resetGesture);
+    window.addEventListener('pointercancel', resetGesture, true);
+    return () => {
+      window.removeEventListener('blur', resetGesture);
+      document.removeEventListener('visibilitychange', resetGesture);
+      window.removeEventListener('pointercancel', resetGesture, true);
+    };
+  }, []);
   // 全屏图表当前窗口的文字说明（供标题行复用，不依赖数据区）
   const chartRangeLabel = bodyChartBrush
     ? `${bodyChartBrush.from.slice(5)} ~ ${bodyChartBrush.to.slice(5)}`
@@ -12032,25 +12059,66 @@ export default function App() {
                         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
                       };
                       const gz = chartGestureRef.current;
+                      // 指针存活判定：系统手势可能吞掉 pointerup / cancel，留下一个「僵尸指针」；
+                      // 之后任何单指拖动都会被当成第二根手指 → 一路走双指缩放逻辑，窗口一下跳到全部。
+                      // 超过 0.9 秒没动的指针一律清掉，双指也必须是两根同时按下才算。
+                      const POINTER_LIVE_MS = 900;
+                      const prunePointers = () => {
+                        const now = Date.now();
+                        Object.keys(gz.pointers).forEach((k) => {
+                          if (now - gz.pointers[Number(k)].t > POINTER_LIVE_MS) delete gz.pointers[Number(k)];
+                        });
+                      };
+                      const pointerXs = () => Object.values(gz.pointers).map((p) => p.x);
+                      // 同时记下容器与绘图区（网格）的横向范围：黄框按容器坐标画，换算日期时用绘图区坐标，
+                      // 屏幕上的框和真正放大的区间才对得上（Y 轴标签的宽度不算进时间轴）
+                      const measurePlot = (el: HTMLElement) => {
+                        const eb = el.getBoundingClientRect();
+                        const cw = Math.max(1, eb.width);
+                        const grid = el.querySelector('.recharts-cartesian-grid') as unknown as SVGGraphicsElement | null;
+                        const gb = grid && typeof (grid as any).getBoundingClientRect === 'function' ? grid.getBoundingClientRect() : null;
+                        if (gb && gb.width > 20) {
+                          gz.plA = Math.min(1, Math.max(0, (gb.left - eb.left) / cw));
+                          gz.plB = Math.min(1 - gz.plA, gb.width / cw);
+                        } else {
+                          gz.plA = 0;
+                          gz.plB = 1;
+                        }
+                        return { left: eb.left, width: cw };
+                      };
                       const chartPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
                         // 屏幕左右边缘留给系统返回手势：从边缘起手不接管，免得一次返回手势
                         // 被截成半截划区，图被莫名放大
                         if (e.clientX < 26 || e.clientX > window.innerWidth - 26) return;
-                        gz.pointers[e.pointerId] = e.clientX;
-                        if (Object.keys(gz.pointers).length >= 2) {
-                          if (gz.timer !== null) {
-                            window.clearTimeout(gz.timer);
-                            gz.timer = null;
+                        gz.suppressTap = false;
+                        prunePointers();
+                        gz.pointers[e.pointerId] = { x: e.clientX, t: Date.now() };
+                        // 已经在划区里，第二根手指不夺权
+                        if (gz.mode === 'brush') return;
+                        const ids = Object.keys(gz.pointers);
+                        if (ids.length >= 2) {
+                          const p1 = gz.pointers[Number(ids[0])];
+                          const p2 = gz.pointers[Number(ids[1])];
+                          // 真双指：两根手指前后 250ms 内按下、横向离开 40px 以上
+                          if (Math.abs(p1.t - p2.t) <= 250 && Math.abs(p1.x - p2.x) >= 40) {
+                            if (gz.timer !== null) {
+                              window.clearTimeout(gz.timer);
+                              gz.timer = null;
+                            }
+                            gz.mode = 'pinch';
+                            gz.suppressTap = true;
+                            gz.pinchDist = Math.max(1, Math.abs(p1.x - p2.x));
+                            gz.pinchBase = effDays ?? totalSpanDays;
+                            gz.pinchCur = gz.pinchBase;
+                            setBrushRect(null);
+                            return;
                           }
-                          const xs = Object.values(gz.pointers);
-                          gz.mode = 'pinch';
-                          gz.pinchDist = Math.max(1, Math.abs(xs[0] - xs[1]));
-                          gz.pinchBase = effDays ?? totalSpanDays;
-                          setBrushRect(null);
-                          return;
+                          // 不是同时按下的两根手指（多半是僵尸指针）：只留这一根，继续当单指处理
+                          gz.pointers = { [e.pointerId]: { x: e.clientX, t: Date.now() } };
                         }
-                        const box = e.currentTarget.getBoundingClientRect();
-                        gz.x0 = Math.min(1, Math.max(0, (e.clientX - box.left) / Math.max(1, box.width)));
+                        const el0 = e.currentTarget;
+                        const rect0 = measurePlot(el0);
+                        gz.x0 = Math.min(1, Math.max(0, (e.clientX - rect0.left) / Math.max(1, rect0.width)));
                         gz.f0 = gz.x0;
                         gz.f1 = gz.x0;
                         gz.mode = 'none';
@@ -12070,14 +12138,28 @@ export default function App() {
                         }, 380);
                       };
                       const chartPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-                        if (gz.pointers[e.pointerId] === undefined) return;
-                        gz.pointers[e.pointerId] = e.clientX;
+                        const ptr = gz.pointers[e.pointerId];
+                        if (!ptr) return;
+                        ptr.x = e.clientX;
+                        ptr.t = Date.now();
                         if (gz.mode === 'pinch') {
-                          const xs = Object.values(gz.pointers);
-                          if (xs.length < 2) return;
+                          const xs = pointerXs();
+                          if (xs.length < 2) {
+                            gz.mode = 'none';
+                            return;
+                          }
                           const dist = Math.max(1, Math.abs(xs[0] - xs[1]));
-                          const next = Math.max(14, Math.min(totalSpanDays, Math.round((gz.pinchBase * gz.pinchDist) / dist)));
-                          if (next !== (effDays ?? -1)) {
+                          if (dist < 40) return;
+                          // 用 gz.pinchCur 累进：effDays 是本次渲染的旧值，拿它当基准会让双指缩放一直卡在起点
+                          const prev = gz.pinchCur || (effDays ?? totalSpanDays);
+                          let next = Math.round((gz.pinchBase * gz.pinchDist) / dist);
+                          // 单次缩放不许跳超过 1.4 倍，免得手指一抖窗口直接跳到全部或几十天
+                          next = Math.min(Math.round(prev * 1.4), Math.max(Math.round(prev / 1.4), next));
+                          next = Math.max(14, Math.min(totalSpanDays, next));
+                          // 一次手势最多把窗口放大到起手的 1.5 倍：真机上偶发的一次误判不该把整张图甩成「全部」
+                          next = Math.min(next, Math.max(Math.round(prev), Math.round((gz.pinchBase || prev) * 1.5)));
+                          if (next !== prev) {
+                            gz.pinchCur = next;
                             setBodyChartBrush(null);
                             setBodyChartSpan(next >= totalSpanDays ? null : next);
                           }
@@ -12104,6 +12186,7 @@ export default function App() {
                       };
                       const chartPointerUp = (e: React.PointerEvent<HTMLDivElement>, apply = true) => {
                         delete gz.pointers[e.pointerId];
+                        prunePointers();
                         if (gz.timer !== null) {
                           window.clearTimeout(gz.timer);
                           gz.timer = null;
@@ -12111,9 +12194,10 @@ export default function App() {
                         // 手势被系统接走（边缘返回手势、页面滚动）时只收尾，绝不落框：
                         // 半截拖动被当成一次划区，就是「划区后异常放大」的来源
                         const wasBrush = gz.mode === 'brush';
+                        const wasPinch = gz.mode === 'pinch';
                         const wasMoved = gz.moved;
                         if (!apply) {
-                          if (Object.keys(gz.pointers).length === 0) gz.mode = 'none';
+                          if (Object.keys(gz.pointers).length < 2) gz.mode = 'none';
                           setBrushRect(null);
                           return;
                         }
@@ -12123,8 +12207,10 @@ export default function App() {
                           const t0 = bodyParseDate(winStart).getTime();
                           const t1 = bodyParseDate(winEnd).getTime();
                           const MIN_DAYS = 14;
-                          let a = t0 + (t1 - t0) * gz.f0;
-                          let b = t0 + (t1 - t0) * gz.f1;
+                          // 框是容器坐标，先换成绘图区坐标再换算日期（否则框选区间会整体右移一截）
+                          const toPlot = (f: number) => Math.min(1, Math.max(0, (f - gz.plA) / Math.max(0.01, gz.plB)));
+                          let a = t0 + (t1 - t0) * toPlot(gz.f0);
+                          let b = t0 + (t1 - t0) * toPlot(gz.f1);
                           if ((b - a) / 86400000 < MIN_DAYS) {
                             const mid = (a + b) / 2;
                             a = mid - (MIN_DAYS / 2) * 86400000;
@@ -12157,12 +12243,12 @@ export default function App() {
                             setBodyChartSpan(null);
                             setBodyChartBrush({ from, to });
                           }
-                        } else if (!wasBrush && !wasMoved && (bodyChartBrush || bodyChartSpan)) {
-                          // 图被划区 / 双指缩放过之后，在图上轻点一下就回到当前预设的天数
+                        } else if (!wasBrush && !wasPinch && !gz.suppressTap && !wasMoved && (bodyChartBrush || bodyChartSpan)) {
+                          // 图被划区 / 双指缩放过之后，在图上轻点一下就回到当前预设的天数（双指收尾不算轻点）
                           setBodyChartBrush(null);
                           setBodyChartSpan(null);
                         }
-                        if (Object.keys(gz.pointers).length === 0) gz.mode = 'none';
+                        if (Object.keys(gz.pointers).length < 2) gz.mode = 'none';
                         setBrushRect(null);
                       };
                       // 连续相同的体重值视为同一条，曲线上不重复出点
