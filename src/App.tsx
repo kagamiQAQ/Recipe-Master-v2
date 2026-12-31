@@ -6370,7 +6370,7 @@ export default function App() {
 
   // 录入页每项的「上次」提示：取该日期之前最近一条有值的记录
   const bodyFieldPrev = (
-    key: 'weight' | 'customBf' | 'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'thigh' | 'calf' | 'intake' | 'exercise',
+    key: 'weight' | 'customBf' | 'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'forearm' | 'thigh' | 'calf' | 'intake' | 'exercise',
     unit: string,
   ): string => {
     if (!bodyRecDraft) return '';
