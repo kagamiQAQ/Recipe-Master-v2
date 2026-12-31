@@ -2437,7 +2437,7 @@ function BodyMetricPad(props: {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
         {history.length === 0 ? (
           <div className="pt-4 text-[14px] font-medium text-[#0F172A]">暂无记录</div>
         ) : (
@@ -2949,6 +2949,35 @@ function useOverlayScrollLock() {
     };
   }, []);
 }
+// 滚动统一收进 <main>（外壳固定高度，window 不再滚动）：
+// 这样窗口滚动条不会占位、多层 sticky 头也不会在 WebView 里抖动/穿透。
+function mainScroller(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector('main');
+}
+
+function scrollMainToTop() {
+  const el = mainScroller();
+  if (el) el.scrollTop = 0;
+  else scrollMainToTop();
+}
+
+// 监听主滚动区（而不是 window），返回解绑函数
+function bindMainScroll(fn: () => void): () => void {
+  const el = mainScroller();
+  if (!el) {
+    window.addEventListener('scroll', fn, { passive: true });
+    return () => window.removeEventListener('scroll', fn);
+  }
+  el.addEventListener('scroll', fn, { passive: true });
+  return () => el.removeEventListener('scroll', fn);
+}
+
+function mainScrollTop(): number {
+  const el = mainScroller();
+  return el ? el.scrollTop : window.scrollY || 0;
+}
+
 function localDateKey(d: Date = new Date()): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -4987,12 +5016,14 @@ export default function App() {
   const [pantryCat, setPantryCat] = useState<string>('all');
   // 食材库排序：最近使用（最后一次吃/用的时间倒序，三种列表共用一套选项） / 最近添加 / 名称排序（拼音）
   const [pantrySort, setPantrySort] = useState<ListSort>('added');
-  // 食材库头部（子页签 / 搜索 / 创建材料）固定不滚动，左侧分类栏要粘在它下沿
+  // 食材库页：头部与左侧分类栏都在普通流里固定，只有右侧列表自己滚
   const pantryHeadRef = useRef<HTMLDivElement | null>(null);
   const [pantryHeadH, setPantryHeadH] = useState(0);
-  // 配方页头部（中餐/烘焙 / 搜索 / 新建配方）同样固定
+  const pantryListRef = useRef<HTMLDivElement | null>(null);
+  // 配方页头部（中餐/烘焙 / 搜索 / 新建配方）同样固定，列表自己滚
   const recipeHeadRef = useRef<HTMLDivElement | null>(null);
   const [recipeHeadH, setRecipeHeadH] = useState(0);
+  const catalogListRef = useRef<HTMLDivElement | null>(null);
   // 摄入选料整页的列表滚动区：切分类/页签后回到顶部
   const pickListRef = useRef<HTMLDivElement | null>(null);
 
@@ -5090,24 +5121,24 @@ export default function App() {
     }
     if (tab === 'body' && bodySub !== 'overview') {
       setBodySub('overview');
-      window.scrollTo({ top: 0 });
+      scrollMainToTop();
       return;
     }
     if (tab === 'recipe' && recipeSub !== 'recipe') {
       setRecipeSub('recipe');
-      window.scrollTo({ top: 0 });
+      scrollMainToTop();
       return;
     }
     if (tab === 'me' && meSub !== 'menu') {
       setMeSub('menu');
-      window.scrollTo({ top: 0 });
+      scrollMainToTop();
       return;
     }
     // 设置页不在底部 5 个主页面里：返回退回配方页
     if (tab === 'me') {
       setTab('recipe');
       setRecipeSub('recipe');
-      window.scrollTo({ top: 0 });
+      scrollMainToTop();
       return;
     }
     // 底部 5 个主页面（配方 / 目录 / 食材库 / 摄入 / 身体）一律同级：
@@ -5412,7 +5443,7 @@ export default function App() {
           intakeAnim = true;
           // 就地换内容（位移保持在手指位置），随后整页弹性弹回原位
           setIntakeDate((prev) => shiftDateKey(prev, delta));
-          window.scrollTo({ top: 0 });
+          scrollMainToTop();
           window.setTimeout(() => applySwipeShift(0, true), 0);
           window.setTimeout(() => {
             intakeAnim = false;
@@ -5505,10 +5536,9 @@ export default function App() {
       setIntakeFloat(false);
       return;
     }
-    const onScroll = () => setIntakeFloat(window.scrollY > 120);
+    const onScroll = () => setIntakeFloat(mainScrollTop() > 120);
     onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return bindMainScroll(onScroll);
   }, [tab]);
   useEffect(() => {
     return () => {
@@ -6845,12 +6875,12 @@ export default function App() {
   // 配方页「热量」分段
   useBackLayer(recipeSub !== 'recipe', () => {
     setRecipeSub('recipe');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
   });
   // 身体页「详细数据」（点概览「当前体重」进入的表格页）
   useBackLayer(bodySub !== 'overview', () => {
     setBodySub('overview');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
   });
   // 「我的」里再打开的食材库子屏
   useBackLayer(meSub !== 'menu', () => setMeSub('menu'));
@@ -6991,14 +7021,14 @@ export default function App() {
     };
   }, [intakeLog, intakeGoal, intakeRange]);
 
-  // Listen to scroll for sticky top summary bar
+  // Listen to scroll for sticky top summary bar（主滚动区在 <main> 里，window 不滚）
   useEffect(() => {
     const onScroll = () => {
-      setShowStickyBar(window.scrollY > 96);
+      setShowStickyBar(mainScrollTop() > 96);
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const off = bindMainScroll(onScroll);
     onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
+    return off;
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -8272,7 +8302,7 @@ export default function App() {
     setTab('recipe');
     setRecipeSub('recipe');
     setShowNewRecipePick(false);
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     showToast(m === 'cn' ? '已新建中餐配方' : '已新建烘焙配方');
   };
 
@@ -8380,7 +8410,7 @@ export default function App() {
     setCnSplits(r.splits || 3);
     setCnUndoStack([]);
     setTab('recipe');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     showToast(`已载入「${r.name}」`);
   };
 
@@ -8410,7 +8440,7 @@ export default function App() {
     setToastBakedW(0);
     setToastUndoStack([]);
     setTab('recipe');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     showToast(`已载入「${r.name}」（默认 ${nextBoxes} 盒 · ${nextSlices} 片）`);
   };
 
@@ -9960,7 +9990,7 @@ export default function App() {
     setCatalogFilter('全部');
     setCatalogSearch('');
     setPantrySearch('');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     showToast(next === 'toast' ? '已切换到烘焙室' : '已切换到中餐配方');
   };
 
@@ -10003,7 +10033,7 @@ export default function App() {
       onClick={() => {
         setTab('me');
         setMeSub('menu');
-        window.scrollTo({ top: 0 });
+        scrollMainToTop();
       }}
       title="我的 / 设置"
       className={`flex items-center justify-center rounded-[10px] px-2.5 py-1.5 text-[#475569] active:scale-95 transition-transform cursor-pointer ${extra}`}
@@ -10156,7 +10186,7 @@ export default function App() {
     setCopyPanelOpen(false);
     setSelIntake([]);
     setIntakeDate(copyDate);
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     const mealLabel = MEAL_ORDER.find((x) => x.id === copyMealSel)?.label || '';
     showToast(`已复制 ${copies.length} 笔到 ${dateLabel(copyDate)} · ${mealLabel}`);
   };
@@ -10192,7 +10222,7 @@ export default function App() {
     setCopyPanelOpen(false);
     setSelIntake([]);
     setIntakeDate(copyDate);
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
     const names = MEAL_ORDER.filter((m) => mealSet.has(m.id)).map((m) => m.label).join(' / ');
     showToast(`已整餐复刻 ${copies.length} 笔到 ${dateLabel(copyDate)}（${names}）`);
   };
@@ -10294,7 +10324,7 @@ export default function App() {
     setCatalogSort('added');
     setCatalogSortDir('desc');
     setTab('catalog');
-    window.scrollTo({ top: 0 });
+    scrollMainToTop();
   };
 
   return (
@@ -10305,7 +10335,7 @@ export default function App() {
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none',
       }}
-      className="min-h-screen text-[#0F172A] font-sans antialiased transition-colors duration-200 select-none"
+      className="app-shell overflow-hidden text-[#0F172A] font-sans antialiased transition-colors duration-200 select-none"
     >
       <style>{IOS_RANGE_CSS}</style>
       {/* ---------------- SCROLL-DOWN STICKY TOP SUMMARY BAR ---------------- */}
@@ -10358,12 +10388,19 @@ export default function App() {
         style={{
           backgroundColor: theme.pageBg,
           paddingTop: 'env(safe-area-inset-top, 0px)',
-          paddingBottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))',
         }}
-        className="mx-auto flex min-h-screen max-w-xl flex-col transition-colors duration-200"
+        className="mx-auto flex h-full max-w-xl flex-col overflow-hidden transition-colors duration-200"
       >
-        {/* Scrollable Content */}
-        <main ref={mainRef} className="flex-1 space-y-2.5 p-2.5">
+        {/* Scrollable Content：整页唯一的滚动容器，window 不再滚动 */}
+        <main
+          ref={mainRef}
+          className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-none p-2.5"
+          style={{
+            paddingBottom: pickerStage
+              ? 'calc(0.75rem + env(safe-area-inset-bottom, 0px))'
+              : 'calc(5rem + env(safe-area-inset-bottom, 0px))',
+          }}
+        >
           {/* ---------------- 配方页二级头：配方 / 热量 分段 + 模式胶囊 ---------------- */}
           {tab === 'recipe' && (
             <div className="flex items-center gap-2">
@@ -10381,7 +10418,7 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setRecipeSub(id);
-                        window.scrollTo({ top: 0 });
+                        scrollMainToTop();
                       }}
                       className={`rounded-[10px] px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                         on ? 'bg-[#1D4ED8] text-white' : 'text-[#475569]'
@@ -11803,12 +11840,12 @@ export default function App() {
             };
             const shownList: any[] = (mode === 'cn' ? shownCn : shownToast).slice().sort(sorter);
             return (
-              <div className="space-y-3">
-                {/* 固定头部：中餐/烘焙 + 搜索 + 新建配方，滚列表时钉在顶部 */}
+              <div className="flex h-full flex-col">
+                {/* 头部：中餐/烘焙 + 搜索 + 新建配方。不再 sticky —— 只有右侧列表滚动 */}
                 <div
                   ref={recipeHeadRef}
-                  className="sticky z-30 -mx-2.5 -mt-2.5 space-y-3 px-2.5 pb-2 pt-2.5"
-                  style={{ backgroundColor: theme.pageBg, top: 'env(safe-area-inset-top, 0px)' }}
+                  className="-mx-2.5 -mt-2.5 shrink-0 space-y-3 px-2.5 pb-2 pt-2.5"
+                  style={{ backgroundColor: theme.pageBg }}
                 >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#475569]">配方</span>
@@ -11820,7 +11857,7 @@ export default function App() {
                       key={k}
                       type="button"
                       onClick={() => {
-                        if (k !== mode) window.scrollTo({ top: 0 });
+                        if (k !== mode) catalogListRef.current?.scrollTo({ top: 0 });
                         setMode(k);
                         setCatalogFilter('全部');
                       }}
@@ -11852,11 +11889,10 @@ export default function App() {
                   新建{mode === 'cn' ? '中餐配方' : '烘焙配方'}
                 </button>
                 </div>
-                <div className="flex items-start gap-2" style={{ marginTop: 0 }}>
-                  <div
-                    className="sticky w-[68px] shrink-0 space-y-0.5"
-                    style={{ top: `calc(env(safe-area-inset-top, 0px) + ${recipeHeadH}px)` }}
-                  >
+                <div className="flex min-h-0 flex-1 items-stretch gap-2 pt-3">
+                  {/* 左：分类竖栏，固定，自己滚 */}
+                  <div className="flex w-[68px] shrink-0 flex-col">
+                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-none">
                     {railList.map((it) => {
                       const on = it.id === activeCat;
                       return (
@@ -11865,7 +11901,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setCatalogFilter(it.id);
-                            if (it.id !== activeCat) window.scrollTo({ top: 0 });
+                            if (it.id !== activeCat) catalogListRef.current?.scrollTo({ top: 0 });
                           }}
                           className={`relative w-full truncate rounded-md py-2 pl-2.5 pr-1.5 text-left text-[11.5px] font-semibold transition-colors cursor-pointer ${
                             on ? 'bg-white text-[#1D4ED8]' : 'text-[#475569]'
@@ -11876,11 +11912,13 @@ export default function App() {
                         </button>
                       );
                     })}
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
+                  {/* 右：标题行固定 + 配方列表滚动 */}
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <div
-                      className="sticky z-20 -mx-1 flex items-center justify-between gap-1 px-1 py-1"
-                      style={{ backgroundColor: theme.pageBg, top: `calc(env(safe-area-inset-top, 0px) + ${recipeHeadH}px)` }}
+                      className="-mx-1 flex shrink-0 items-center justify-between gap-1 px-1 py-1"
+                      style={{ backgroundColor: theme.pageBg }}
                     >
                       <span className="truncate text-[11px] font-bold text-[#1D4ED8]">
                         {activeCat === '全部' ? (mode === 'cn' ? '全部中餐配方' : '全部烘焙配方') : activeCat === '自建' ? '自建配方' : activeCat}
@@ -11888,6 +11926,7 @@ export default function App() {
                       </span>
                       <SortPills value={catalogSort} onChange={setCatalogSort} />
                     </div>
+                    <div ref={catalogListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-none pb-1">
                     {shownList.length === 0 ? (
                       <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
                         <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的配方' : '这个分类下还没配方'}</p>
@@ -11947,10 +11986,11 @@ export default function App() {
                         )}
                       </div>
                     )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-center gap-1.5 pt-1 text-[10px] text-[#CBD5E1]">
+                <div className="flex shrink-0 items-center justify-center gap-1.5 pt-1 text-[10px] text-[#CBD5E1]">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       syncState.kind === 'ok' ? 'bg-[#3E7B5A]' : syncState.kind === 'err' ? 'bg-[#DC2626]' : 'bg-[#CBD5E1]'
@@ -12700,13 +12740,13 @@ export default function App() {
                             tabIndex={0}
                             onClick={() => {
                               setBodySub('records');
-                              window.scrollTo({ top: 0 });
+                              scrollMainToTop();
                             }}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
                                 setBodySub('records');
-                                window.scrollTo({ top: 0 });
+                                scrollMainToTop();
                               }
                             }}
                             className="flex h-12 w-full cursor-pointer items-center justify-center rounded-2xl bg-white text-[13px] font-semibold text-slate-900 transition hover:bg-slate-50/70 active:scale-[0.997]"
@@ -14335,7 +14375,7 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setBodySub('overview');
-                        window.scrollTo({ top: 0 });
+                        scrollMainToTop();
                       }}
                       aria-label="返回概览"
                       className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
@@ -15004,7 +15044,7 @@ export default function App() {
                     }}
                   />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   {!groups.length && (
                     <div className="pt-16">
                       <button
@@ -15227,7 +15267,7 @@ export default function App() {
                     <ArrowLeftRight className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   <div className="rounded-2xl bg-white p-3">
                     <div className="grid grid-cols-2 gap-2">
                       {(['A', 'B'] as const).map((k) => {
@@ -15358,7 +15398,7 @@ export default function App() {
                     恢复默认
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2.5">
+                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-none px-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2.5">
                   {/* 计划用量 */}
                   <div className="rounded-2xl bg-white p-3.5">
                     <div className="mb-2.5 flex items-center gap-1.5">
@@ -16613,12 +16653,12 @@ export default function App() {
 
           {/* ---------------- TAB: PANTRY（食材库，一级页签） ---------------- */}
           {tab === 'pantry' && (
-            <div className="space-y-3">
-              {/* 固定头部：子页签（食材/烘焙）+ 搜索框 + 创建材料，滚列表时钉在顶部 */}
+            <div className="flex h-full flex-col">
+              {/* 头部：子页签（食材/烘焙）+ 搜索框 + 创建材料。不再 sticky —— 只有右侧列表滚动 */}
               <div
                 ref={pantryHeadRef}
-                className="sticky z-30 -mx-2.5 -mt-2.5 space-y-3 px-2.5 pb-2 pt-2.5"
-                style={{ backgroundColor: theme.pageBg, top: 'env(safe-area-inset-top, 0px)' }}
+                className="-mx-2.5 -mt-2.5 shrink-0 space-y-3 px-2.5 pb-2 pt-2.5"
+                style={{ backgroundColor: theme.pageBg }}
               >
               {pickerStage ? (
                 <div className="flex items-center justify-between gap-2">
@@ -16660,7 +16700,7 @@ export default function App() {
                       key={c.id}
                       type="button"
                       onClick={() => {
-                        if (c.id !== pantrySub) window.scrollTo({ top: 0 });
+                        if (c.id !== pantrySub) pantryListRef.current?.scrollTo({ top: 0 });
                         setPantrySub(c.id);
                         setMode(c.id === 'toast' ? 'toast' : 'cn');
                       }}
@@ -16699,7 +16739,7 @@ export default function App() {
               </div>
 
               {pantrySub === 'dish' ? (
-                <>
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-none pt-3">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -16767,9 +16807,9 @@ export default function App() {
                       )
                     );
                   })()}
-                </>
+                </div>
               ) : (
-                <>
+                <div className="flex min-h-0 flex-1 items-stretch gap-2 pt-3">
                   {(() => {
                     const q = pantrySearch.trim().toLowerCase();
                     const cur: 'cn' | 'toast' = pantrySub === 'toast' ? 'toast' : 'cn';
@@ -16832,12 +16872,10 @@ export default function App() {
                         return a.u.ord - b.u.ord;
                       });
                     return (
-                      <div className="flex items-start gap-2" style={{ marginTop: 0 }}>
-                        {/* 左：分类竖栏（中餐用粗分类，烘焙用它自己的细分类）；粘在固定头部下沿 */}
-                        <div
-                          className="sticky w-[68px] shrink-0 space-y-0.5"
-                          style={{ top: `calc(env(safe-area-inset-top, 0px) + ${pantryHeadH}px)` }}
-                        >
+                      <div className="flex min-h-0 w-full items-stretch gap-2">
+                        {/* 左：分类竖栏（中餐用粗分类，烘焙用它自己的细分类）；固定，自己滚 */}
+                        <div className="flex w-[68px] shrink-0 flex-col">
+                          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-none">
                           {[{ id: 'all', label: '全部' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {
                             const on = it.id === activeCat;
                             return (
@@ -16846,7 +16884,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => {
                                   setPantryCat(it.id);
-                                  if (it.id !== activeCat) window.scrollTo({ top: 0 });
+                                  if (it.id !== activeCat) pantryListRef.current?.scrollTo({ top: 0 });
                                 }}
                                 title={it.id === DISH_ING_CAT ? '成品熟重 · 按每 100g 熟重计' : it.label}
                                 className={`relative w-full truncate rounded-md py-2 pl-2.5 pr-1.5 text-left text-[11.5px] font-semibold transition-colors cursor-pointer ${
@@ -16860,12 +16898,13 @@ export default function App() {
                               </button>
                             );
                           })}
+                          </div>
                         </div>
-                        {/* 右：食材列表（点按加克重 · 长按改营养） */}
-                        <div className="min-w-0 flex-1">
+                        {/* 右：标题行固定 + 食材列表滚动（点按加克重 · 长按改营养） */}
+                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                           <div
-                            className="sticky z-20 -mx-1 flex items-center justify-between gap-1 px-1 py-1"
-                            style={{ backgroundColor: theme.pageBg, top: `calc(env(safe-area-inset-top, 0px) + ${pantryHeadH}px)` }}
+                            className="-mx-1 flex shrink-0 items-center justify-between gap-1 px-1 py-1"
+                            style={{ backgroundColor: theme.pageBg }}
                           >
                             <span className="truncate text-[11px] font-bold text-[#1D4ED8]">
                               {activeCat === 'all' ? '全部食材' : activeCat === DISH_ING_CAT ? '成品熟重' : activeCat}
@@ -16873,6 +16912,10 @@ export default function App() {
                             </span>
                             <SortPills value={pantrySort} onChange={setPantrySort} />
                           </div>
+                          <div
+                            ref={pantryListRef}
+                            className="min-h-0 flex-1 overflow-y-auto overscroll-none pb-1"
+                          >
                           {shown.length === 0 ? (
                             <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
                               <p className="text-xs font-semibold text-[#475569]">这个分类下还没食材</p>
@@ -16951,11 +16994,12 @@ export default function App() {
                               ))}
                             </div>
                           )}
+                          </div>
                         </div>
                       </div>
                     );
                   })()}
-                </>
+                </div>
               )}
             </div>
           )}
@@ -18153,7 +18197,7 @@ export default function App() {
                     if (id === 'recipe') setRecipeSub('recipe');
                     // 进食材库默认落在当前模式的食材表（成品熟重仍可手动切）
                     if (id === 'pantry') setPantrySub(mode === 'toast' ? 'toast' : 'cn');
-                    window.scrollTo({ top: 0 });
+                    scrollMainToTop();
                   }}
                   onContextMenu={(e) => e.preventDefault()}
                   style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
@@ -18724,7 +18768,7 @@ export default function App() {
                   />
                 </div>
               </div>
-              <div ref={pickListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
+              <div ref={pickListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-none px-2.5 pb-4">
                 <div className="flex items-start gap-2">
                   <div className="sticky top-0 w-[68px] shrink-0 space-y-0.5">
                     {[{ id: 'all', label: '全部' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {

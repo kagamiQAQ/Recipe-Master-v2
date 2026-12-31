@@ -5,7 +5,46 @@ html, body, #root {
   padding: 0;
   background-color: #FAF7F2;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+}
+
+/* 外壳固定高度、滚动只发生在 <main> 内部：
+   页面一旦靠 window 滚动，多层 sticky 头在 WebView 里会出现合成层不同步
+   （滚动的列表内容从固定头部下面透出来、左栏与标题行错开一行），
+   把滚动收进容器后头部/左栏/标题行都是普通流元素，不再跟着重绘。 */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#root {
+  height: 100%;
+}
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh; /* 动态视口：键盘弹出/收起时不出错位 */
+}
+
+/* 滚动条不占位：桌面浏览器 scrollbar 会吃掉 15px 宽度，导致主界面比全屏 overlay 窄一截；
+   WebView 里本来就是 overlay 滚动条，统一隐藏后两边宽度一致，也不影响滚动。 */
+html {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* 旧 Edge */
+}
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 滚到边界就不再「拉扯」：Android WebView 的边缘拉伸/回弹、iOS 橡皮筋、
+   以及底栏上方列表拖到底还会带着整页一起弹，全部关掉。
+   contain 只挡滚动链，仍允许本地回弹，所以统一用 none。 */
+*,
+*::before,
+*::after {
+  overscroll-behavior: none !important;
 }
 
 /* Global disable of native long-press text selection / copy-paste callout */
