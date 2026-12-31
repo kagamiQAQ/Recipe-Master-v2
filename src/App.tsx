@@ -2087,7 +2087,7 @@ function GramPad(props: {
   ];
   return (
     <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <button
           type="button"
           onClick={onCancel}
@@ -2311,7 +2311,7 @@ function WeightPad(props: {
   };
   return (
     <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <button
           type="button"
           onClick={onCancel}
@@ -2614,7 +2614,7 @@ function BodyFieldPad(props: {
   };
   return (
     <div className="rm-full-overlay fixed inset-0 z-[72] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <button
           type="button"
           onClick={onClose}
@@ -2804,7 +2804,7 @@ function ExtraGoalPad(props: {
   };
   return (
     <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
         <button
           type="button"
           onClick={onCancel}
@@ -9911,7 +9911,9 @@ export default function App() {
 
   // Sync status bar / theme-color with active page background & dark scroll-down sticky bar
   useEffect(() => {
-    const topColor = showStickyBar ? theme.heroBg : theme.pageBg;
+    const darkTopBar =
+      (tab === 'recipe' && showStickyBar) || (tab === 'intake' && intakeFloat);
+    const topColor = darkTopBar ? theme.heroBg : theme.pageBg;
     document.documentElement.style.backgroundColor = theme.pageBg;
     document.body.style.backgroundColor = theme.pageBg;
     let meta = document.querySelector('meta[name="theme-color"]');
@@ -9928,12 +9930,12 @@ export default function App() {
     ).AndroidSystemBars;
     if (bridge?.setLightBars) {
       try {
-        bridge.setLightBars(!showStickyBar);
+        bridge.setLightBars(!darkTopBar);
       } catch {
         // ignore native bridge errors
       }
     }
-  }, [showStickyBar, theme.heroBg, theme.pageBg]);
+  }, [tab, showStickyBar, intakeFloat, theme.heroBg, theme.pageBg]);
 
   // 中餐 / 烘焙 切换（原来在底栏第 6 格，现收进二级页头部，逻辑不变）
   const switchMode = () => {
@@ -15034,7 +15036,7 @@ export default function App() {
             const draft = bodyPhotoDraft;
             return (
               <div className="rm-full-overlay fixed inset-0 z-[76] flex flex-col bg-[#F8FAFC]" data-body-photo-edit="1" onContextMenu={(e) => e.preventDefault()}>
-                <div className="flex shrink-0 items-center gap-1.5 bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <div className="flex shrink-0 items-center gap-1.5 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
                     onClick={() => closeBodyPhotoDraft()}
@@ -15577,7 +15579,7 @@ export default function App() {
           {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
           {bodyParamDraft && bodyParamPage && (
             <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#EDF1F5]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1.5  bg-[#EDF1F5] px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1.5  bg-[#EDF1F5] px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={() => {
@@ -18317,7 +18319,7 @@ export default function App() {
             ];
             return (
               <div className="rm-full-overlay fixed inset-0 z-[68] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-                <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                   <button
                     type="button"
                     onClick={closeDraft}
@@ -19616,7 +19618,7 @@ export default function App() {
           const closeCreate = () => setCreateIngTarget(null);
           return (
             <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={closeCreate}
@@ -19874,7 +19876,7 @@ export default function App() {
           ];
           return (
             <div className="rm-full-overlay fixed inset-0 z-[68] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={closeEdit}
@@ -20413,7 +20415,7 @@ export default function App() {
           };
           return (
             <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#EDF1F5]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={closeAll}
@@ -20652,7 +20654,7 @@ export default function App() {
               {/* 选料：在本页上层铺一屏食材库（不跳走页面，回来还在编辑态） */}
               {catPick && catPick.kind === 'cn' && (
                 <div className="absolute inset-0 z-10 flex flex-col bg-[#F8FAFC]">
-                  <div className="flex shrink-0 items-center gap-1 bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <div className="flex shrink-0 items-center gap-1 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                     <button
                       type="button"
                       onClick={() => setCatPick(null)}
@@ -20786,7 +20788,7 @@ export default function App() {
           };
           return (
             <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#EDF1F5]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+              <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={closeAll}
@@ -20993,7 +20995,7 @@ export default function App() {
 
               {catPick && catPick.kind === 'toast' && (
                 <div className="absolute inset-0 z-10 flex flex-col bg-[#F8FAFC]">
-                  <div className="flex shrink-0 items-center gap-1 bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+                  <div className="flex shrink-0 items-center gap-1 bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                     <button
                       type="button"
                       onClick={() => setCatPick(null)}
