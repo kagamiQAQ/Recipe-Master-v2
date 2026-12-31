@@ -33,6 +33,7 @@ import {
   Activity,
   ChevronRight,
   ChevronLeft,
+  ChevronUp,
   ChevronDown,
   Ruler,
   AlertCircle,
@@ -44,6 +45,7 @@ import {
   Camera,
   Crop,
   TrendingDown,
+  CalendarDays,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -2146,11 +2148,6 @@ function GramPad(props: {
               </span>
             )}
           </div>
-          <div className="mt-2 text-center text-[10px] text-[#94A3B8]">
-            {expr
-              ? hasRhs ? `= ${fmt01(calc)} 克 · 再点一次「完成」提交` : '输入要加减的克数 · ⌫ 可退出加减'
-              : hint || '自带键盘 · 可精确到 0.1g'}
-          </div>
           {presets && presets.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
               {presets.map((p) => (
@@ -2198,43 +2195,6 @@ function GramPad(props: {
     </div>
   );
 }
-
-// 身体页概览底部四格围度（腰/胸/手臂/腿）默认折叠，只留一行「围度」标题，点了才展开
-function CircFold(props: { open: boolean; onToggle: () => void; label: string }) {
-  const { open, onToggle, label } = props;
-  if (open) {
-    return (
-      <div className="col-span-2 flex items-center justify-end border-t border-slate-100 px-3.5 pt-2">
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label="收起围度"
-          className="rounded px-1 text-[10px] font-semibold text-slate-400 cursor-pointer active:text-slate-600"
-        >
-          收起
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="col-span-2 border-t border-slate-100 p-3.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label="展开围度"
-        className="flex w-full items-center justify-between gap-2 cursor-pointer"
-      >
-        <span className="text-xs text-slate-500">{label}</span>
-        <span className="flex items-center gap-0.5 text-[11px] font-semibold text-blue-600">
-          展开
-          <ChevronDown className="h-3.5 w-3.5" />
-        </span>
-      </button>
-    </div>
-  );
-}
-
-
 
 // 图表/表格的「左右滑动 + 双指缩放 + 长按划定区域」容器：窄屏挤在一起时双指放大把数据宽度拉开，
 // 放大后单指左右滑动看另一段；长按 0.42s 后横拖框出区间，松手只显示那一段；双击回到原宽度并清掉区间。
@@ -2537,32 +2497,22 @@ function WeightPad(props: {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-2.5 pt-2.5">
-        <div className="shrink-0 rounded-2xl bg-white p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#64748B]">体重</span>
-            <span className="text-[11px] font-semibold text-[#94A3B8]">{dateLabel}</span>
-          </div>
-          <div className="mt-1 flex items-end justify-center gap-1.5">
-            <span className="text-4xl font-bold leading-none tabular-nums text-[#0F172A]">{value === '' ? '0' : value}</span>
-            <span className="pb-0.5 text-sm font-semibold text-[#94A3B8]">kg</span>
+        <div className="shrink-0 rounded-2xl bg-white p-3">
+          <div className="truncate text-[13px] font-bold text-[#0F172A]">体重</div>
+          <div className="mt-0.5 truncate text-[10px] font-semibold text-[#94A3B8]">{dateLabel}</div>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-white px-3 pb-4 pt-4">
+          <div className="flex items-end justify-center gap-1.5">
+            <span className="max-w-full truncate text-[44px] font-bold leading-none tabular-nums text-[#0F172A]">{value === '' ? '0' : value}</span>
+            <span className="pb-1.5 text-sm font-semibold text-[#64748B]">kg</span>
             {expr && (
-              <span className="pb-0.5 pl-0.5 text-xl font-bold leading-none tabular-nums text-[#2563EB]">
+              <span className="pb-1 pl-0.5 text-[28px] font-bold leading-none tabular-nums text-[#2563EB]">
                 {expr.op} {expr.rhs}
               </span>
             )}
           </div>
-          <div className="mt-1.5 text-center text-[10px] font-semibold text-[#94A3B8]">
-            {expr
-              ? hasRhs
-                ? `= ${calc} kg · 再点一次「完成」提交`
-                : '输入要加减的公斤数 · ⌫ 可退出加减'
-              : lastWeight !== null
-                ? `上次 ${lastWeight.toFixed(2)} kg${lastDate ? ` · ${lastDate.slice(5)}` : ''}`
-                : '还没有历史体重记录'}
-          </div>
         </div>
-
-        <div className="min-h-0 flex-1" />
       </div>
 
       <div className="shrink-0 bg-white pb-[env(safe-area-inset-bottom,0px)]">
@@ -2578,6 +2528,308 @@ function WeightPad(props: {
                   disabled={!canFinish}
                   onClick={finish}
                   className={`${base} text-base font-bold text-white active:brightness-95 ${canFinish ? 'bg-[#2563EB] cursor-pointer' : 'bg-[#94A3B8] cursor-not-allowed'}`}
+                >
+                  完成
+                </button>
+              );
+            }
+            if (k === 'blank') return <div key={i} className={`${base}`} />;
+            if (k === 'del' || k === '+' || k === '-') {
+              const on = expr && (k === '+' || k === '-') && expr.op === k;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => press(k)}
+                  className={`${base} text-xl font-bold text-[#475569] active:bg-[#F1F5F9] cursor-pointer ${on ? 'bg-[#E2E8F0]' : ''}`}
+                >
+                  {k === 'del' ? '⌫' : k}
+                </button>
+              );
+            }
+            return (
+              <button key={i} type="button" onClick={() => press(k)} className={`${base} text-xl font-bold text-[#0F172A] active:bg-[#F1F5F9] cursor-pointer`}>
+                {k}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 单指标录入整页：点数据页某个卡（体重/体脂率/各围度）进来，只录这一项。
+// 上方是这一项的历史记录，下方固定录入区：修改日期胶囊 + 指标名和大数值 + 3 列大圆角键盘 + 通栏「完成」
+function BodyMetricPad(props: {
+  label: string;
+  unit: string;
+  decimals: number;
+  date: string;
+  value: string;
+  history: { date: string; value: number }[];
+  onChangeDate: (d: string) => void;
+  onChangeValue: (v: string) => void;
+  onPickRow: (date: string, value: number) => void;
+  onDeleteRow: (date: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { label, unit, decimals, date, value, history, onChangeDate, onChangeValue, onPickRow, onDeleteRow, onCancel, onConfirm } = props;
+  const today = localDateKey();
+  const cnDate = (dt: string) => {
+    const [y, m, dd] = dt.split('-');
+    return `${y}年${Number(m)}月${Number(dd)}日`;
+  };
+  const prefix = date === today ? '今天 · ' : '';
+  const numVal = parseFloat(value);
+  const canFinish = value !== '' && Number.isFinite(numVal) && numVal > 0;
+  // 指标页的键盘回到纯数字样式：3 列大圆角键 + 通栏「完成」，不带 +/-
+  const NUM_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'];
+  const press = (k: string) => {
+    if (k === 'del') {
+      onChangeValue(value.slice(0, -1));
+      return;
+    }
+    if (k === '.') {
+      if (decimals === 0 || value.includes('.')) return;
+      onChangeValue(value === '' ? '0.' : `${value}.`);
+      return;
+    }
+    if (value.includes('.')) {
+      if (decimals === 0 || value.split('.')[1].length >= decimals) return;
+    } else if (value.length >= 4) {
+      return;
+    }
+    if (value === '0') {
+      onChangeValue(k);
+      return;
+    }
+    onChangeValue(value + k);
+  };
+  const shown = value !== '' ? value : decimals > 0 ? `0.${'0'.repeat(decimals)}` : '0';
+  return (
+    <div className="rm-full-overlay fixed inset-0 z-[70] flex flex-col bg-white" style={{ marginTop: 0 }}>
+      <div className="flex shrink-0 items-center gap-2 bg-white px-4 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top,0px))]">
+        <span className="truncate text-[20px] font-bold text-[#0F172A]">{label}</span>
+        <span className="shrink-0 text-[13px] font-semibold text-[#94A3B8]">{history.length} 天</span>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#F1F5F9] text-[#0F172A] transition-transform active:scale-95"
+          aria-label="关闭"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        {history.length === 0 ? (
+          <div className="pt-4 text-[14px] font-medium text-[#0F172A]">暂无记录</div>
+        ) : (
+          history.map((h) => (
+            <div key={h.date} className="flex items-center gap-3 border-b border-[#E2E8F0] py-3.5">
+              <button
+                type="button"
+                onClick={() => onPickRow(h.date, h.value)}
+                className="flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-2 text-left active:opacity-60"
+              >
+                <span className="text-[15px] tabular-nums text-[#0F172A]">{cnDate(h.date)}</span>
+                <span className="flex items-baseline gap-1 whitespace-nowrap">
+                  <span className="text-[20px] font-bold leading-none tabular-nums text-[#0F172A]">{bFmt(h.value, decimals)}</span>
+                  <span className="text-[13px] font-medium text-[#64748B]">{unit}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteRow(h.date)}
+                className="shrink-0 cursor-pointer rounded-lg p-1 text-[#94A3B8] active:scale-95"
+                aria-label={`删除 ${h.date} 的${label}`}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="shrink-0 bg-[#F2F3F5] px-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3">
+        {/* 修改日期：整条胶囊就是日期选择入口，右边常显「修改日期」 */}
+        <label className="relative flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#C7DBFB] bg-[#EAF2FE] px-3 py-2.5">
+          <span className="pointer-events-none flex min-w-0 items-center gap-1.5">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[#2563EB]" />
+            <span className="truncate text-[14px] font-semibold tabular-nums text-[#0F172A]">
+              {prefix}
+              {cnDate(date)}
+            </span>
+          </span>
+          <span className="pointer-events-none flex shrink-0 items-center gap-0.5 text-[13px] font-semibold text-[#2563EB]">
+            修改日期
+            <ChevronDown className="h-3.5 w-3.5" />
+          </span>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => onChangeDate(e.target.value)}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            aria-label="记录日期"
+          />
+        </label>
+
+        <div className="mt-3 flex items-end justify-between gap-3">
+          <span className="truncate text-[17px] font-bold text-[#0F172A]">{label}</span>
+          <div className="flex shrink-0 items-end gap-1">
+            <span className={`text-[40px] font-bold leading-none tabular-nums ${value === '' ? 'text-[#9AA3AF]' : 'text-[#0F172A]'}`}>{shown}</span>
+            <span className="mb-1 h-8 w-[2px] rounded bg-[#2563EB]" />
+            <span className="pb-1 text-[13px] font-semibold text-[#64748B]">{unit}</span>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          {NUM_KEYS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => press(k)}
+              className="flex h-[54px] cursor-pointer items-center justify-center rounded-xl bg-white text-[22px] font-semibold text-[#0F172A] active:bg-[#E2E8F0]"
+            >
+              {k === 'del' ? <span className="text-[20px]">⌫</span> : k}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={!canFinish}
+          onClick={onConfirm}
+          className={`mt-3 h-[46px] w-full rounded-xl text-[15px] font-bold transition-colors ${
+            canFinish ? 'cursor-pointer bg-[#2563EB] text-white active:brightness-95' : 'cursor-not-allowed bg-[#DEE9FB] text-[#3B82F6]/70'
+          }`}
+        >
+          完成
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// 单字段录入整页：「记录身体数据」里点某一格（体重 / 体脂率 / 各围度 / 皮褶 / 热量）进来，
+// 输入区与键盘统一成摄入页克重键盘（GRAM_KEYS 4×4、大字数值、+/- 两段式「完成」），值即改即写回草稿
+function BodyFieldPad(props: {
+  label: string;
+  unit: string;
+  decimals: number;
+  value: string;
+  onChange: (v: string) => void;
+  onClose: () => void;
+}) {
+  const { label, unit, decimals, value, onChange, onClose } = props;
+  const [expr, setExpr] = useState<{ op: '+' | '-'; rhs: string } | null>(null);
+  const roundFor = (n: number) => {
+    const f = Math.pow(10, decimals);
+    return Math.round(n * f) / f;
+  };
+  const curNum = parseFloat(value);
+  const baseNum = Number.isFinite(curNum) ? curNum : 0;
+  const rhsNum = expr ? parseFloat(expr.rhs) : NaN;
+  const hasRhs = !!expr && expr.rhs !== '' && Number.isFinite(rhsNum);
+  const calc = expr && hasRhs ? Math.max(0, roundFor(expr.op === '+' ? baseNum + rhsNum : baseNum - rhsNum)) : baseNum;
+  const press = (k: string) => {
+    if (k === 'del') {
+      if (expr) {
+        if (expr.rhs.length > 0) setExpr({ ...expr, rhs: expr.rhs.slice(0, -1) });
+        else setExpr(null);
+        return;
+      }
+      onChange(value.slice(0, -1));
+      return;
+    }
+    if (k === '+' || k === '-') {
+      if (expr && hasRhs) onChange(String(roundFor(calc)));
+      setExpr({ op: k, rhs: '' });
+      return;
+    }
+    if (k === '.') {
+      if (expr) {
+        if (expr.rhs.includes('.')) return;
+        setExpr({ ...expr, rhs: expr.rhs === '' ? '0.' : `${expr.rhs}.` });
+        return;
+      }
+      if (decimals === 0 || value.includes('.')) return;
+      onChange(value === '' ? '0.' : `${value}.`);
+      return;
+    }
+    if (expr) {
+      if (expr.rhs.length >= 4) return;
+      setExpr({ ...expr, rhs: expr.rhs === '0' ? k : expr.rhs + k });
+      return;
+    }
+    if (value.includes('.')) {
+      if (decimals === 0 || value.split('.')[1].length >= decimals) return;
+    } else if (value.length >= 6) {
+      return;
+    }
+    if (value === '0') {
+      onChange(k);
+      return;
+    }
+    onChange(value + k);
+  };
+  // 「完成」两段式：有临时算式先结算成新数值，再点一次才退出这一页
+  const finish = () => {
+    if (expr) {
+      if (hasRhs) onChange(String(roundFor(calc)));
+      setExpr(null);
+      return;
+    }
+    onClose();
+  };
+  return (
+    <div className="rm-full-overlay fixed inset-0 z-[72] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+      <div className="flex shrink-0 items-center gap-1 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
+          aria-label="返回"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <div className="min-w-0 flex-1 truncate text-sm font-bold text-[#0F172A]">{label}</div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-2.5 pt-2.5">
+        <div className="shrink-0 rounded-2xl bg-white p-3">
+          <div className="truncate text-[13px] font-bold text-[#0F172A]">{label}</div>
+          <div className="mt-0.5 truncate text-[10px] font-semibold text-[#94A3B8]">单位 {unit}</div>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-white px-3 pb-4 pt-4">
+          <div className="flex items-end justify-center gap-1.5">
+            <span className="max-w-full truncate text-[44px] font-bold leading-none tabular-nums text-[#0F172A]">{value === '' ? '0' : value}</span>
+            <span className="pb-1.5 text-sm font-semibold text-[#64748B]">{unit}</span>
+            {expr && (
+              <span className="pb-1 pl-0.5 text-[28px] font-bold leading-none tabular-nums text-[#2563EB]">
+                {expr.op} {expr.rhs}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="shrink-0 bg-white pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="grid grid-cols-4 border-t border-[#E2E8F0] bg-white">
+          {GRAM_KEYS.map((k, i) => {
+            const bcls = `${i % 4 === 3 ? '' : 'border-r'} ${i >= 12 ? '' : 'border-b'} border-[#E2E8F0]`;
+            const base = `flex h-14 items-center justify-center ${bcls}`;
+            if (k === 'ok') {
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={finish}
+                  className={`${base} bg-[#2563EB] text-base font-bold text-white active:brightness-95 cursor-pointer`}
                 >
                   完成
                 </button>
@@ -2969,6 +3221,7 @@ interface BodyRecord {
   hip?: number | null;
   shoulder?: number | null;
   calf?: number | null;
+  forearm?: number | null;
   sfChest?: number | null;
   sfAbdomen?: number | null;
   sfThigh?: number | null;
@@ -2980,6 +3233,84 @@ interface BodyRecord {
   phaseMarker?: 'bulk_start' | 'bulk_end' | 'cut_start' | 'cut_end' | 'cheat' | null;
   updatedAt?: number;
 }
+
+// 部位维度（数据页人体图上的 8 个围度卡）：单维度录入页只用这几项
+type BodyDimKey = 'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'forearm' | 'thigh' | 'calf';
+const BODY_DIM_LABEL: Record<BodyDimKey, string> = {
+  shoulder: '肩宽',
+  chest: '胸围',
+  waist: '腰围',
+  hip: '臀围',
+  arm: '臂围',
+  forearm: '小臂',
+  thigh: '腿围',
+  calf: '小腿',
+};
+// 单指标录入页能录的三类：体重 / 体脂率 / 8 个围度
+type BodyMetricKey = 'weight' | 'bodyFat' | BodyDimKey;
+const BODY_METRIC_META: Record<BodyMetricKey, { label: string; unit: string; decimals: number }> = {
+  weight: { label: '体重', unit: 'kg', decimals: 2 },
+  bodyFat: { label: '体脂率', unit: '%', decimals: 1 },
+  shoulder: { label: '肩宽', unit: 'cm', decimals: 1 },
+  chest: { label: '胸围', unit: 'cm', decimals: 1 },
+  waist: { label: '腰围', unit: 'cm', decimals: 1 },
+  hip: { label: '臀围', unit: 'cm', decimals: 1 },
+  arm: { label: '臂围', unit: 'cm', decimals: 1 },
+  forearm: { label: '小臂围', unit: 'cm', decimals: 1 },
+  thigh: { label: '腿围', unit: 'cm', decimals: 1 },
+  calf: { label: '小腿', unit: 'cm', decimals: 1 },
+};
+// 一条记录是否已经没有任何身体数据（用于删某个指标后顺手清掉空记录）
+const bodyRecordIsEmpty = (r: BodyRecord): boolean => {
+  const fields: (keyof BodyRecord)[] = [
+    'weight',
+    'waist',
+    'chest',
+    'arm',
+    'forearm',
+    'thigh',
+    'hip',
+    'shoulder',
+    'calf',
+    'sfChest',
+    'sfAbdomen',
+    'sfThigh',
+    'skinfold',
+    'customBf',
+    'intake',
+    'exercise',
+    'note',
+    'phaseMarker',
+  ];
+  return fields.every((k) => {
+    const v = r[k];
+    return v === null || v === undefined || v === '';
+  });
+};
+
+// 一条空记录：只在某一项上取值时用它兜底（其它字段留 null，不动既有数据）
+const bodyEmptyRecord = (date: string): BodyRecord => ({
+  date,
+  weight: null,
+  waist: null,
+  chest: null,
+  arm: null,
+  forearm: null,
+  thigh: null,
+  hip: null,
+  shoulder: null,
+  calf: null,
+  sfChest: null,
+  sfAbdomen: null,
+  sfThigh: null,
+  skinfold: null,
+  customBf: null,
+  intake: null,
+  exercise: null,
+  note: null,
+  phaseMarker: null,
+  updatedAt: Date.now(),
+});
 
 interface BodyParams {
   height: number;
@@ -3274,6 +3605,10 @@ const rangeStyle = (v: number, min: number, max: number): React.CSSProperties =>
 
 
 /** 三点皮褶总和（mm）→ 体脂率查表，20~80 mm 逐毫米 */
+// 男性人体剪影（按参考版式 1:1 描摹的 alpha 蒙版，用作 CSS mask）
+const BODY_SILHOUETTE_MASK =
+  'data:image/png;base64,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';
+
 const BODY_SKINFOLD_TABLE: [number, number, string][] = [
   [20, 10.7, '外推'], [21, 10.9, '外推'], [22, 11.1, '外推'], [23, 11.3, '外推'], [24, 11.5, '外推'],
   [25, 11.7, '外推'], [26, 11.9, '外推'], [27, 12.1, '外推'], [28, 12.3, '外推'], [29, 12.5, '外推'],
@@ -3588,6 +3923,7 @@ interface BodyDraft {
   hip: string;
   shoulder: string;
   calf: string;
+  forearm: string;
   note: string;
   phaseMarker: '' | 'cut_start' | 'bulk_start' | 'cheat';
 }
@@ -3610,6 +3946,7 @@ const emptyBodyDraft = (date: string, weight = ''): BodyDraft => ({
   hip: '',
   shoulder: '',
   calf: '',
+  forearm: '',
   note: '',
   phaseMarker: '',
 });
@@ -3631,6 +3968,7 @@ const bodyDraftFromRecord = (r: BodyRecord): BodyDraft => ({
   hip: r.hip !== null && r.hip !== undefined ? String(r.hip) : '',
   shoulder: r.shoulder !== null && r.shoulder !== undefined ? String(r.shoulder) : '',
   calf: r.calf !== null && r.calf !== undefined ? String(r.calf) : '',
+  forearm: r.forearm !== null && r.forearm !== undefined ? String(r.forearm) : '',
   note: r.note ? String(r.note) : '',
   phaseMarker:
     r.phaseMarker === 'cut_start' || r.phaseMarker === 'bulk_start' || r.phaseMarker === 'cheat'
@@ -4740,55 +5078,9 @@ export default function App() {
   };
   const goBackRef = useRef<() => void>(() => {});
   goBackRef.current = () => {
-    // 登记过的浮层 / 弹窗（克重键盘、选料、确认框…）压在最上面时，先关它
+    // 所有整页浮层 / 浮窗 / 键盘都登记在返回栈里：先关最上面那一层（唯一口径，不再按页面逐个兜底）
     if (rmBackLayers.length > 0) {
       rmBackLayers[rmBackLayers.length - 1]();
-      return;
-    }
-    // 摄入日历整页（含安卓系统边缘返回手势 / 返回键）：先关这一页，别直接跳回配方
-    if (intakeCalOpenRef.current) {
-      setIntakeCalOpen(false);
-      return;
-    }
-    // 摄入页「记进这一餐」里再开的选料整页：先关它，退回上一页
-    if (pickTabRef.current) {
-      setPickTab(null);
-      setIngPickQuery('');
-      return;
-    }
-    // 摄入页「给这一餐加一样」整页：先关这一页
-    if (intakeAddMealRef.current) {
-      setIntakeAddMeal(null);
-      setPickMeal(null);
-      setPickTab(null);
-      return;
-    }
-    // 身体参数整页：先关这一页（同「我的」那种子页返回）
-    if (tab === 'body' && bodyParamPageRef.current) {
-      setBodyParamPage(false);
-      setBodyParamDraft(null);
-      return;
-    }
-    // 目录编辑页 / 食材库创建页整页：先关这一页
-    if (editingCatalogCnRef.current) {
-      setEditingCatalogCn(null);
-      setCatAddKey('');
-      return;
-    }
-    if (editingCatalogToastRef.current) {
-      setEditingCatalogToast(null);
-      setCatAddKey('');
-      return;
-    }
-    if (createIngRef.current) {
-      setCreateIngTarget(null);
-      return;
-    }
-    // 成品熟重（手动添加 / 编辑营养）整页
-    if (dishDraftRef.current) {
-      setDishDraft(null);
-      setTab('pantry');
-      setPantrySub('dish');
       return;
     }
     if (tab === 'body' && bodySub !== 'overview') {
@@ -5088,29 +5380,13 @@ export default function App() {
         }
         return;
       }
-      // 整页子页：左右随便哪个方向滑一下都返回上一层
+      // 整页子页：左右随便哪个方向滑一下都返回上一层（走统一返回栈，不再按页面逐个关）
       if (wasSubPage) {
         if (Math.abs(dx) >= 44) {
           blockClickUntil = performance.now() + 400;
           if (rmBackLayers.length > 0) {
             rmBackLayers[rmBackLayers.length - 1]();
           }
-          if (intakeCalOpenRef.current) {
-            setIntakeCalOpen(false);
-          }
-          if (bodyParamPageRef.current) {
-            setBodyParamPage(false);
-            setBodyParamDraft(null);
-          }
-          if (editingCatalogCnRef.current) setEditingCatalogCn(null);
-          if (editingCatalogToastRef.current) setEditingCatalogToast(null);
-          if (createIngRef.current) setCreateIngTarget(null);
-          if (dishDraftRef.current) {
-            setDishDraft(null);
-            setTab('pantry');
-            setPantrySub('dish');
-          }
-          setCatAddKey('');
           applySwipeShift((dx < 0 ? -1 : 1) * 44, false);
           window.setTimeout(() => applySwipeShift(0, true), 0);
         } else {
@@ -5389,6 +5665,16 @@ export default function App() {
     } catch {}
   }, [bodySyncOn]);
   const [bodyRecDraft, setBodyRecDraft] = useState<BodyDraft | null>(null);
+  // 「记录身体数据」里某一格（体重 / 体脂率 / 围度 / 皮褶 / 热量）点开的内置键盘整页
+  const [bodyFieldPad, setBodyFieldPad] = useState<{ key: keyof BodyDraft; label: string; unit: string; decimals: number } | null>(null);
+  // 单指标录入整页（点数据页的体重 / 体脂率 / 各围度卡进入）：只录这一项的历史 + 数值
+  const [bodyMetricKey, setBodyMetricKey] = useState<BodyMetricKey | null>(null);
+  const [bodyMetricDate, setBodyMetricDate] = useState<string>(localDateKey());
+  const [bodyMetricVal, setBodyMetricVal] = useState<string>('');
+  // 数据录入页只留两个页签：数据（人体图 + 各部位）/ 日历（按月看体重、体脂并点日期录入）
+  const [bodyRecTab, setBodyRecTab] = useState<'data' | 'calendar'>('data');
+  const [bodyCalMonth, setBodyCalMonth] = useState<string>(localDateKey().slice(0, 7));
+  const [bodyCalMetric, setBodyCalMetric] = useState<'weight' | 'bodyFat'>('weight');
   // 录入页「记录更多身体数据」展开状态（默认收起，只留日期/照片/体重）
   const [bodyMoreOpen, setBodyMoreOpen] = useState(false);
   // 最近一次更新的体重（按日期取最新一条有体重的记录），新记录默认带出来
@@ -5400,7 +5686,113 @@ export default function App() {
     return bodyProfile.weight > 0 ? String(bodyProfile.weight) : '';
   })();
   const newBodyDraft = (date: string): BodyDraft => emptyBodyDraft(date, latestBodyWeight);
+  // 单指标录入页：体重 / 体脂率（派生口径：手填优先，否则 3 点皮褶换算）/ 7 个围度
+  type BodyNumField = 'weight' | 'waist' | 'chest' | 'arm' | 'forearm' | 'thigh' | 'hip' | 'shoulder' | 'calf' | 'customBf';
+  const bodyMetricField = (k: BodyMetricKey): BodyNumField => (k === 'bodyFat' ? 'customBf' : k);
+  const bodyMetricRound = (k: BodyMetricKey, v: number) => {
+    const p = Math.pow(10, BODY_METRIC_META[k].decimals);
+    return Math.round(v * p) / p;
+  };
+  const bodyMetricHistory = (k: BodyMetricKey) => {
+    if (k === 'bodyFat') {
+      return bodyData.rows
+        .filter((r) => r.bodyFat !== null && r.bodyFat !== undefined)
+        .slice()
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((r) => ({ date: r.date, value: bodyMetricRound(k, Number(r.bodyFat)) }));
+    }
+    const field = bodyMetricField(k);
+    return bodyRecords
+      .filter((r) => r[field] !== null && r[field] !== undefined)
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map((r) => ({ date: r.date, value: bodyMetricRound(k, Number(r[field])) }));
+  };
+  const bodyMetricPick = (k: BodyMetricKey, date: string) => {
+    if (k === 'bodyFat') {
+      const row = bodyData.rows.find((x) => x.date === date);
+      return row && row.bodyFat !== null && row.bodyFat !== undefined ? String(bodyMetricRound(k, row.bodyFat)) : '';
+    }
+    const rec = bodyRecords.find((r) => r.date === date);
+    const v = rec ? rec[bodyMetricField(k)] : null;
+    return typeof v === 'number' ? String(bodyMetricRound(k, v)) : '';
+  };
+  const bodyMetricLatest = (k: BodyMetricKey) => {
+    const h = bodyMetricHistory(k);
+    return h.length > 0 ? String(h[0].value) : '';
+  };
+  // 打开时先带出这一天原有的值；这一天没录过就带最近一次的，方便直接改
+  const bodyMetricFill = (k: BodyMetricKey, date: string) => {
+    const v = bodyMetricPick(k, date);
+    return v !== '' ? v : bodyMetricLatest(k);
+  };
+  const openBodyMetric = (k: BodyMetricKey, date?: string) => {
+    const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : localDateKey();
+    setBodyMetricKey(k);
+    setBodyMetricDate(d);
+    setBodyMetricVal(bodyMetricFill(k, d));
+  };
+  const bodyMetricChangeDate = (nd: string) => {
+    if (!bodyMetricKey) return;
+    setBodyMetricDate(nd);
+    setBodyMetricVal(bodyMetricFill(bodyMetricKey, nd));
+  };
+  const saveBodyMetric = () => {
+    if (!bodyMetricKey) return;
+    const num = bodyNumOrNull(bodyMetricVal);
+    if (num === null) return;
+    const k = bodyMetricKey;
+    const field = bodyMetricField(k);
+    const d = bodyMetricDate;
+    setBodyRecords((prev) => {
+      const existing = prev.find((r) => r.date === d);
+      const next: BodyRecord = existing ? { ...existing } : bodyEmptyRecord(d);
+      next[field] = num;
+      next.updatedAt = Date.now();
+      const rest = prev.filter((r) => r.date !== d);
+      return [...rest, next].sort((a, b) => a.date.localeCompare(b.date));
+    });
+    setBodyMetricKey(null);
+    showToast(`${d} 的${BODY_METRIC_META[k].label}已保存`);
+  };
+  // 历史行删除只清这一项（体脂率连 3 点皮褶一起清，否则换算值会把这行顶回来）；
+  // 清完这条记录一个字段都不剩就把空记录一起丢掉
+  const removeBodyMetricValue = (d: string) => {
+    if (!bodyMetricKey) return;
+    const k = bodyMetricKey;
+    if (k === 'bodyFat') {
+      setBodyRecords((prev) =>
+        prev.flatMap((r) => {
+          if (r.date !== d) return [r];
+          const next: BodyRecord = {
+            ...r,
+            customBf: null,
+            skinfold: null,
+            sfChest: null,
+            sfAbdomen: null,
+            sfThigh: null,
+            updatedAt: Date.now(),
+          };
+          return bodyRecordIsEmpty(next) ? [] : [next];
+        }),
+      );
+    } else {
+      setBodyRecords((prev) =>
+        prev.flatMap((r) => {
+          if (r.date !== d) return [r];
+          const next: BodyRecord = { ...r };
+          next[bodyMetricField(k)] = null;
+          next.updatedAt = Date.now();
+          return bodyRecordIsEmpty(next) ? [] : [next];
+        }),
+      );
+    }
+    if (d === bodyMetricDate) setBodyMetricVal('');
+    showToast(`已删除 ${d} 的${BODY_METRIC_META[k].label}`);
+  };
   const [bodyParamDraft, setBodyParamDraft] = useState<BodyParams | null>(null);
+  // 参数页最下方「基准身体」折叠状态（身高 / 年龄 / 默认运动，默认收起）
+  const [bodyBaseOpen, setBodyBaseOpen] = useState(false);
   // 记录页工具条：周次筛选 / 排序 / 只看有测量 / 只看未录摄入 / 显示列
   const [bodyRecWeek, setBodyRecWeek] = useState<number | 'all'>('all');
   // 周次筛选收成「周次」下拉：全部 / W1 / W2… 都进它的子菜单
@@ -5474,8 +5866,6 @@ export default function App() {
   // 概览页：图表时间区间 / 能量图模式（体重图固定双线：7 日均主曲线 + 实际体重虚线）
   // 时间区间胶囊点一下就落盘，重进沿用上次选的（默认 30 天）
   const [bodyChartRange, setBodyChartRange] = useState<BodyChartRange>(() => readBodyViewPrefs().chartRange ?? '30');
-  // 概览底部四格围度（腰/胸/手臂/腿）默认折叠，点了才展开
-  const [bodyCircOpen, setBodyCircOpen] = useState(false);
   // 图表全屏大视图：null = 关闭；weight/bf/circ = 当前看的页签（点哪张卡进来就默认哪一页）
   const [chartFull, setChartFull] = useState<null | 'weight' | 'bf' | 'circ'>(null);
   // 图上全屏页的横竖屏：优先真正让系统转屏（Capacitor 原生插件 → Screen Orientation API），
@@ -5625,16 +6015,21 @@ export default function App() {
   // 体脂图主线选择（像体重卡一样）：实际体脂 / 体脂 14 日均；去脂体重：实际 / 30 日均
   const [bfMain, setBfMain] = useState<'actual' | 'avg'>('avg');
   const [leanMain, setLeanMain] = useState<'actual' | 'avg'>('avg');
-  const [circShow, setCircShow] = useState<{ waist: boolean; hip: boolean; chest: boolean; shoulder: boolean; thigh: boolean; arm: boolean; calf: boolean }>({
+  const [circShow, setCircShow] = useState<{ waist: boolean; hip: boolean; chest: boolean; shoulder: boolean; thigh: boolean; arm: boolean; forearm: boolean; calf: boolean }>({
     waist: true,
     hip: true,
     chest: true,
     shoulder: true,
     thigh: true,
     arm: true,
+    forearm: true,
     calf: true,
   });
   // 围度七条曲线各自的主线选择：avg = 14 日均为主（默认），actual = 实测为主
+  // 体脂页同样一次只画一条：体脂率 / 去脂体重各自独立选中
+  const [bfPick, setBfPick] = useState<'bodyFat' | 'leanMass'>('bodyFat');
+  // 围度曲线一次只显示一条：选中哪个维度就只画那个（不再多条叠在一张图里）
+  const [circPick, setCircPick] = useState<'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'forearm' | 'thigh' | 'calf'>('waist');
   const [circMain, setCircMain] = useState<{
     waist: 'avg' | 'actual';
     hip: 'avg' | 'actual';
@@ -5642,6 +6037,7 @@ export default function App() {
     shoulder: 'avg' | 'actual';
     thigh: 'avg' | 'actual';
     arm: 'avg' | 'actual';
+    forearm: 'avg' | 'actual';
     calf: 'avg' | 'actual';
   }>({
     waist: 'avg',
@@ -5650,13 +6046,12 @@ export default function App() {
     shoulder: 'avg',
     thigh: 'avg',
     arm: 'avg',
+    forearm: 'avg',
     calf: 'avg',
   });
   const [bodyEnergyMode, setBodyEnergyMode] = useState<'deficit' | 'intake'>('deficit');
   // 体重趋势图主线：ma7 = 7 日均为主（默认），actual = 实际体重为主；副线一律灰虚线
   const [bodyWeightMain, setBodyWeightMain] = useState<'ma7' | 'actual'>('ma7');
-  // 概览：起始基准日编辑态
-  const [bodyBaseEdit, setBodyBaseEdit] = useState(false);
   // 规划页 · 目标模拟器（只做推演，不写回参数/目标；滑块值自动保存，退出重进沿用）
   const [simTargetBf, setSimTargetBf] = useState<number>(() =>
     clampSim(readSimPrefs().targetBf, 7, 22, 10, 0.5),
@@ -5664,8 +6059,6 @@ export default function App() {
   const [simWeeklyRate, setSimWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().weeklyRate, 0.4, 1.9, 0.9, 0.01));
   const [simBulkGainKg, setSimBulkGainKg] = useState<number>(() => clampSim(readSimPrefs().bulkGainKg, 1, 8, 3));
   const [simBulkWeeklyRate, setSimBulkWeeklyRate] = useState<number>(() => clampSim(readSimPrefs().bulkWeeklyRate, 0.1, 1, 0.3));
-  // 目标模拟器默认折叠（只留标题行，点标题展开），不进存储、每次进页面都是收起
-  const [simOpen, setSimOpen] = useState(false);
   // 模拟器滑块值随拖随存：任何一次改动立刻落盘（隐私模式写失败则静默忽略）
   useEffect(() => {
     try {
@@ -5701,6 +6094,9 @@ export default function App() {
     }
   }, [bodyChartRange, cheatCycle, bandMode, bodyChartSpan, bodyChartBrush]);
   const bodyData = useMemo(() => bodyCompute(bodyRecords, bodyParams), [bodyRecords, bodyParams]);
+  // 每周统计汇总：按页翻（右上角两个上下角标翻页），不再靠卡内上下滑动看全部周
+  const [weekPageIdx, setWeekPageIdx] = useState(0);
+  const WEEK_PAGE_SIZE = 4;
 
   // 框选区间自检：起止颠倒、或区间里凑不满 2 条记录（切库/换数据后常见）就直接清掉，
   // 不允许出现「标题写着几天窗口、图里却是全量数据」的错位渲染
@@ -5822,6 +6218,7 @@ export default function App() {
       hip: bodyNumOrNull(d.hip),
       shoulder: bodyNumOrNull(d.shoulder),
       calf: bodyNumOrNull(d.calf),
+      forearm: bodyNumOrNull(d.forearm),
       sfChest: bodyNumOrNull(d.sfChest),
       sfAbdomen: bodyNumOrNull(d.sfAbdomen),
       sfThigh: bodyNumOrNull(d.sfThigh),
@@ -6365,8 +6762,66 @@ export default function App() {
   useBackLayer(Boolean(sweetBlendOpen), () => setSweetBlendOpen(false));
   // 身体记录录入整页也进返回栈：克重键盘之外的老整页同样吃系统返回
   useBackLayer(Boolean(bodyRecDraft), () => setBodyRecDraft(null));
+  useBackLayer(Boolean(bodyFieldPad), () => setBodyFieldPad(null));
+  useBackLayer(Boolean(bodyMetricKey), () => setBodyMetricKey(null));
   // 体重趋势 / 体脂率 / 围度 的整页展开图：返回或边缘滑动先关这一页
   useBackLayer(chartFull !== null, () => setChartFull(null));
+  // ---- 以下几页此前只在 goBack / 横滑里靠 ref 手动兜底，现在统一进返回栈（唯一口径） ----
+  // 摄入页「给这一餐加一样」整页
+  useBackLayer(Boolean(intakeAddMeal), () => {
+    setIntakeAddMeal(null);
+    setIntakeAddQuery('');
+    setPickMeal(null);
+    setPickTab(null);
+    setIngPickQuery('');
+  });
+  // 摄入页选料整页（成品熟重 / 配方 / 食材 三页签）
+  useBackLayer(Boolean(pickTab), () => {
+    setPickTab(null);
+    setPickMeal(null);
+    setIngPickQuery('');
+  });
+  // 摄入日历整页
+  useBackLayer(Boolean(intakeCalOpen), () => setIntakeCalOpen(false));
+  // 身体参数整页
+  useBackLayer(Boolean(bodyParamPage), () => {
+    setBodyParamPage(false);
+    setBodyParamDraft(null);
+  });
+  // 目录「中餐 / 烘焙」配方编辑整页
+  useBackLayer(Boolean(editingCatalogCn), () => {
+    setEditingCatalogCn(null);
+    setCatAddKey('');
+  });
+  useBackLayer(Boolean(editingCatalogToast), () => {
+    setEditingCatalogToast(null);
+    setCatAddKey('');
+  });
+  // 食材库新建食材 / 改食材整页
+  useBackLayer(Boolean(createIngTarget), () => setCreateIngTarget(null));
+  useBackLayer(Boolean(editIngTarget), () => setEditIngTarget(null));
+  // 成品熟重（手动添加 / 编辑营养）整页：关掉后回到食材库-成品熟重
+  useBackLayer(Boolean(dishDraft), () => {
+    setDishDraft(null);
+    setTab('pantry');
+    setPantrySub('dish');
+  });
+  // 身体页「当前体重」键盘 / 摄入页「额外目标」键盘
+  useBackLayer(weightPad !== null, () => setWeightPad(null));
+  useBackLayer(Boolean(extraGoalDraft), () => setExtraGoalDraft(null));
+  // ---- 主页面内部的「整页子屏」也进同一份返回栈：返回只退一层，不会把整个 tab 一起退掉 ----
+  // 配方页「热量」分段
+  useBackLayer(recipeSub !== 'recipe', () => {
+    setRecipeSub('recipe');
+    window.scrollTo({ top: 0 });
+  });
+  // 身体页「详细数据」（点概览「当前体重」进入的表格页）
+  useBackLayer(bodySub !== 'overview', () => {
+    setBodySub('overview');
+    window.scrollTo({ top: 0 });
+  });
+  // 「我的」里再打开的食材库子屏
+  useBackLayer(meSub !== 'menu', () => setMeSub('menu'));
   useEffect(() => {
     saveState({ cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams });
   }, [cnCustom, toastCustom, cnOverrides, toastOverrides, cnPresetEdits, toastPresetEdits, cnLibCustom, toastLibCustom, intakeLog, intakeGoal, bodyProfile, dishes, bodyRecords, bodyParams]);
@@ -6503,122 +6958,6 @@ export default function App() {
       peak,
     };
   }, [intakeLog, intakeGoal, intakeRange]);
-
-  // ---- 摄入记录导出（明细 CSV / 日汇总文本） ----
-  const handleExportIntakeCsv = () => {
-    const inRange = new Set(intakeTrend.days.map((d) => d.date));
-    const rows = intakeLog
-      .filter((e) => inRange.has(e.date))
-      .slice()
-      .sort((a, b) => (a.date === b.date ? a.ts - b.ts : a.date < b.date ? -1 : 1));
-    if (rows.length === 0) {
-      showToast('这几天还没有记录');
-      return;
-    }
-    const head = ['日期', '时间', '名称', '克数g', '热量kcal', '碳水g', '蛋白g', '脂肪g', '膳食纤维g', '添加糖g', '钠mg', '钙mg', '铁mg', '锌mg', '钾mg', '镁mg', '维Cmg', '来源'];
-    const lines = [head.join(',')];
-    rows.forEach((e) => {
-      const t = new Date(e.ts);
-      const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-      const src = e.src === 'dish' ? '成品' : e.src === 'recipe' ? '配方' : e.src === 'ing' ? '食材' : '手动';
-      const cells = [
-        e.date, hhmm, e.name,
-        fmt01(e.g), String(Math.round(e.kcal)), fmt01(e.c), fmt01(e.p), fmt01(e.f),
-        e.fb ? fmt01(e.fb) : '', e.sg ? fmt01(e.sg) : '', e.na ? String(fmtInt(e.na)) : '',
-        e.ca ? String(fmtInt(e.ca)) : '', e.fe ? fmt01(e.fe) : '', e.zn ? fmt01(e.zn) : '',
-        e.k ? String(fmtInt(e.k)) : '', e.mgo ? String(fmtInt(e.mgo)) : '', e.vc ? fmt01(e.vc) : '',
-        src,
-      ];
-      lines.push(cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
-    });
-    const csv = '\uFEFF' + lines.join('\r\n');
-    const fileName = `摄入明细_近${intakeRange}天_${localDateKey()}.csv`;
-    try {
-      const fileBridge = (
-        window as unknown as { AndroidFileIO?: { saveJson?: (name: string, content: string) => string } }
-      ).AndroidFileIO;
-      if (fileBridge?.saveJson) {
-        const res = String(fileBridge.saveJson(fileName, csv) || '');
-        if (res.startsWith('OK:')) { showToast(`已导出到下载目录：${fileName}`); return; }
-      }
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast(`已导出：${fileName}`);
-    } catch {
-      showToast('导出失败，请重试');
-    }
-  };
-
-  // ---- 身体记录导出（记录页用） ----
-  const handleExportBodyCsv = () => {
-    if (!bodyData.rows.length) {
-      showToast('还没有身体记录');
-      return;
-    }
-    const head = ['日期', '星期', '周次', '体重kg', '较上次kg', 'BMI', '体脂率%', '去脂体重kg', '皮褶mm', '腰围cm', '胸围cm', '手臂cm', '大腿cm', '摄入kcal', '缺口盈余kcal', '阶段', '备注'];
-    const lines = [head.join(',')];
-    bodyData.rows.forEach((r) => {
-      const cells = [
-        r.date,
-        r.weekday,
-        String(r.weekNum),
-        r.weight !== null ? bFmt(r.weight, 2) : '',
-        r.deltaPrevKg !== null ? bFmtSigned(r.deltaPrevKg, 2) : '',
-        r.bmi !== null ? bFmt(r.bmi, 1) : '',
-        r.bodyFat !== null ? bFmt(r.bodyFat, 1) : '',
-        r.leanMass !== null ? bFmt(r.leanMass, 2) : '',
-        r.skinfold !== null && r.skinfold !== undefined ? String(r.skinfold) : '',
-        r.waist !== null ? bFmt(r.waist, 1) : '',
-        r.chest !== null ? bFmt(r.chest, 1) : '',
-        r.arm !== null ? bFmt(r.arm, 1) : '',
-        r.thigh !== null ? bFmt(r.thigh, 1) : '',
-        r.intake !== null ? bFmt(r.intake, 0) : '',
-        r.deficit !== null ? bFmtSigned(r.deficit, 0) : '',
-        r.phaseMarker === 'bulk_start'
-          ? '增肌开始'
-          : r.phaseMarker === 'cut_start'
-            ? '减脂开始'
-            : r.phaseMarker === 'cheat'
-              ? '放纵餐'
-              : '',
-        r.note ? String(r.note) : '',
-      ];
-      lines.push(cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
-    });
-    const csv = '\uFEFF' + lines.join('\r\n');
-    const fileName = `身体记录_${localDateKey()}.csv`;
-    try {
-      const fileBridge = (
-        window as unknown as { AndroidFileIO?: { saveJson?: (name: string, content: string) => string } }
-      ).AndroidFileIO;
-      if (fileBridge?.saveJson) {
-        const res = String(fileBridge.saveJson(fileName, csv) || '');
-        if (res.startsWith('OK:')) {
-          showToast(`已导出到下载目录：${fileName}`);
-          return;
-        }
-      }
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast(`已导出：${fileName}`);
-    } catch {
-      showToast('导出失败，请重试');
-    }
-  };
 
   // Listen to scroll for sticky top summary bar
   useEffect(() => {
@@ -11838,6 +12177,7 @@ export default function App() {
                           (grid[i] as any).thighAvg14 = rollAvg('thigh', i, 14);
                           (grid[i] as any).armAvg14 = rollAvg('arm', i, 14);
                           (grid[i] as any).calfAvg14 = rollAvg('calf', i, 14);
+                          (grid[i] as any).forearmAvg14 = rollAvg('forearm', i, 14);
                         }
                         return grid;
                       })();
@@ -11854,8 +12194,27 @@ export default function App() {
                         { key: 'shoulder', avgKey: 'shoulderAvg14', name: '肩宽', short: '肩', color: '#06B6D4' },
                         { key: 'thigh', avgKey: 'thighAvg14', name: '大腿', short: '腿', color: '#8B5CF6' },
                         { key: 'arm', avgKey: 'armAvg14', name: '手臂', short: '臂', color: '#10B981' },
+                        { key: 'forearm', avgKey: 'forearmAvg14', name: '小臂', short: '前', color: '#F97316' },
                         { key: 'calf', avgKey: 'calfAvg14', name: '小腿', short: '小', color: '#84CC16' },
                       ];
+                      // 曲线最近一个非空值（左侧切换列显示当前值用）
+                      const seriesLast = (keys: string[]): number | null => {
+                        for (let i = lineData.length - 1; i >= 0; i -= 1) {
+                          for (const k of keys) {
+                            const v = (lineData[i] as any)?.[k];
+                            if (typeof v === 'number' && !Number.isNaN(v)) return v;
+                          }
+                        }
+                        return null;
+                      };
+                      // 列表行右侧显示的「最近一次测量值」
+                      const circLatest = (k: string): number | null => {
+                        for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
+                          const v = (bodyRecords[i] as any)?.[k];
+                          if (typeof v === 'number' && v > 0) return v;
+                        }
+                        return null;
+                      };
                       // 围度单条曲线的主/副两线：主线满色加粗（实测为主时才点实测点），副线同色淡虚线
                       const renderCircLines = (cfg: any, main: 'avg' | 'actual', wMain: number) => {
                         const mainKey = main === 'actual' ? cfg.key : cfg.avgKey;
@@ -12067,21 +12426,17 @@ export default function App() {
 
                       return (
                         <>
-                          {/* 体重那一格可点：进入详细表格 / 图表页 */}
+                          {/* 体重 / 体脂率两格都可点：点开即进单指标录入页直接改 */}
                           <div className="overflow-hidden rounded-2xl  bg-white">
                             <div className="grid grid-cols-2">
                               <div
                                 role="button"
                                 tabIndex={0}
-                                onClick={() => {
-                                  setBodySub('records');
-                                  window.scrollTo({ top: 0 });
-                                }}
+                                onClick={() => openBodyMetric('weight')}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    setBodySub('records');
-                                    window.scrollTo({ top: 0 });
+                                    openBodyMetric('weight');
                                   }
                                 }}
                                 className="cursor-pointer p-3.5 transition hover:bg-slate-50/70 active:scale-[0.997]"
@@ -12089,7 +12444,7 @@ export default function App() {
                                 <div className="mb-1 flex items-center justify-between">
                                   {/* 与「当前体脂率」保持同一行高：两侧都只放 12px 文字，不再放胶囊 */}
                                   <span className="text-xs text-slate-500">当前体重</span>
-                                  <span className="text-[11px] leading-none text-slate-400">详细 ›</span>
+                                  <span className="text-[11px] leading-none text-slate-400">修改 ›</span>
                                 </div>
                                 <div className="flex items-baseline gap-1.5">
                                   <span className="text-xl font-bold tabular-nums text-slate-900">{bFmt(s.curWeight, 2)}</span>
@@ -12105,47 +12460,23 @@ export default function App() {
                                   </span>
                                   <span className="text-slate-400">{bFmt(Math.abs(s.totalLossPct), 1)}%</span>
                                 </div>
-                                <div
-                                  className="mt-1.5 text-[11px] leading-none text-slate-400"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  {bodyBaseEdit ? (
-                                    <span className="inline-flex flex-wrap items-center gap-1">
-                                      <input
-                                        type="date"
-                                        value={bodyParams.baseDate || ''}
-                                        onChange={(e) => setBodyParams({ ...bodyParams, baseDate: e.target.value })}
-                                        className="w-[108px] rounded-md  bg-[#F1F5F9] px-1.5 py-1 text-[10px] tabular-nums text-slate-700 outline-none"
-                                      />
-                                      <button type="button" onClick={() => setBodyBaseEdit(false)} className="font-medium text-blue-600 cursor-pointer">
-                                        完成
-                                      </button>
-                                      {bodyParams.baseDate ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => setBodyParams({ ...bodyParams, baseDate: '' })}
-                                          className="text-slate-400 underline decoration-dotted cursor-pointer"
-                                        >
-                                          默认
-                                        </button>
-                                      ) : null}
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setBodyBaseEdit(true)}
-                                      className="cursor-pointer tabular-nums hover:text-blue-600"
-                                    >
-                                      基准 {s.startDate.replace(/-/g, '/')}
-                                      {bodyParams.baseDate ? ' · 自定义' : ''} · 改
-                                    </button>
-                                  )}
-                                </div>
                               </div>
 
-                              <div className=" p-3.5">
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => openBodyMetric('bodyFat')}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    openBodyMetric('bodyFat');
+                                  }
+                                }}
+                                className="cursor-pointer p-3.5 transition hover:bg-slate-50/70 active:scale-[0.997]"
+                              >
                                 <div className="mb-1 flex items-center justify-between">
                                   <span className="text-xs text-slate-500">当前体脂率</span>
+                                  <span className="text-[11px] leading-none text-slate-400">修改 ›</span>
                                 </div>
                                 <div className="flex items-baseline gap-1.5">
                                   <span className="text-xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
@@ -12264,75 +12595,27 @@ export default function App() {
                                   );
                                 })()}
                               </div>
-
-                            {/* 围度七项：默认折叠成一行，点「展开」才显示（皮褶总和已并入上方「当前体脂率」格） */}
-                            {bodyCircOpen && [
-                              { key: 'waist' as const, label: '腰围', unit: 'cm', d: 1 },
-                                { key: 'hip' as const, label: '臀围', unit: 'cm', d: 1 },
-                                { key: 'chest' as const, label: '胸围', unit: 'cm', d: 1 },
-                                { key: 'shoulder' as const, label: '肩宽', unit: 'cm', d: 1 },
-                                { key: 'arm' as const, label: '手臂围', unit: 'cm', d: 1 },
-                                { key: 'thigh' as const, label: '大腿围', unit: 'cm', d: 1 },
-                                { key: 'calf' as const, label: '小腿围', unit: 'cm', d: 1 },
-                              ].map((mf, mIdx, mArr) => {
-                                // 7 项在 2 列网格里是奇数，最后一项占满整行，避免右下留半格空白
-                                const wide = mIdx === mArr.length - 1 && mArr.length % 2 === 1 ? ' col-span-2' : '';
-                                const vals = rows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined);
-                                if (vals.length === 0) {
-                                  return (
-                                    <div key={mf.key} className={`p-3.5${wide}`}>
-                                      <div className="text-xs text-slate-500">{mf.label}</div>
-                                      <div className="mt-1 text-[11px] text-slate-400">暂无数据</div>
-                                    </div>
-                                  );
-                                }
-                                const first = Number((baseRows.filter((r) => r[mf.key] !== null && r[mf.key] !== undefined)[0] ?? vals[0])[mf.key]);
-                                const last = Number(vals[vals.length - 1][mf.key]);
-                                const diff = last - first;
-                                return (
-                                  <div key={mf.key} className={`p-3.5 tabular-nums${wide}`}>
-                                    <div className="mb-1 text-xs text-slate-500">{mf.label}</div>
-                                    <div className="flex items-baseline gap-1.5">
-                                      <span className="text-xl font-bold text-slate-900">{bFmt(last, mf.d)}</span>
-                                      <span className="text-xs text-slate-400">{mf.unit}</span>
-                                    </div>
-                                    <div className={`mt-2 text-[11px] font-medium ${diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
-                                      {bFmtSigned(diff, mf.d)} {mf.unit}
-                                      <span className="font-normal text-slate-400">
-                                        （{baseDateKey ? '基准' : '首条'} {bFmt(first, mf.d)}）
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            <CircFold open={bodyCircOpen} onToggle={() => setBodyCircOpen((v) => !v)} label="围度（腰围 · 臀围 · 胸围 · 肩宽 · 手臂围 · 大腿围 · 小腿围）" />
                             </div>
                           </div>
 
-                          {/* 本周 vs 上周 */}
-                          <div className="rounded-2xl  bg-white p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-xs font-semibold text-slate-900">本周 vs 上周</div>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                                  woWDelta === null ? 'bg-slate-100 text-slate-500' : woWDelta <= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                                }`}
-                              >
-                                {woWDelta === null ? '暂无对比' : `${bFmtSigned(woWDelta, 2)} kg`}
-                              </span>
-                            </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-slate-500">
-                              <span>
-                                本周均重 <b className="text-slate-800">{bFmt(curWk.avgWeight, 2)}</b>
-                                {prevWk && <> · 上周 <b className="text-slate-800">{bFmt(prevWk.avgWeight, 2)}</b></>}
-                              </span>
-                              <span>周均摄入 <b className="text-slate-800">{bFmt(curWk.avgIntake, 0)}</b></span>
-                              <span>
-                                周均{isBulk ? '盈余' : '缺口'}{' '}
-                                <b className={(curWk.avgDeficit ?? 0) <= 0 ? 'text-emerald-600' : 'text-amber-600'}>{bFmtSigned(curWk.avgDeficit, 0)}</b>
-                              </span>
-                              {missingIntakeDays > 0 && <span className="text-amber-600">缺 {missingIntakeDays} 天摄入</span>}
-                            </div>
+                          {/* 身体数据：一枚独立按钮，点进记录页 */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setBodySub('records');
+                              window.scrollTo({ top: 0 });
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setBodySub('records');
+                                window.scrollTo({ top: 0 });
+                              }
+                            }}
+                            className="flex h-12 w-full cursor-pointer items-center justify-center rounded-2xl bg-white text-[13px] font-semibold text-slate-900 transition hover:bg-slate-50/70 active:scale-[0.997]"
+                          >
+                            身体数据
                           </div>
 
                           {/* 建议每日摄入区间：实心条 + 每日/周均落点 + 放纵日额度 */}
@@ -12760,73 +13043,186 @@ export default function App() {
                                 </div>
                               </div>
 
-                              {/* 下周区间体重：区间条 + 蓝点（今日体重） */}
+                              {/* 本周区间体重：单独一条，满宽 */}
                               {(() => {
                                 const nw = bodyData.nextWeek;
                                 const lossMode = bodyParams.mode !== 'bulk';
-                                const wA = nw.baseWeight - nw.targetLossMinKg;
-                                const wB = nw.baseWeight - nw.targetLossMaxKg;
-                                const bandMin = Math.min(wA, wB);
-                                const bandMax = Math.max(wA, wB);
-                                const curW = bodyData.summary?.curWeight ?? nw.baseWeight;
-                                const pad = Math.max(0.12, (bandMax - bandMin) * 0.8);
-                                const lo = Math.min(bandMin, curW) - pad;
-                                const hi = Math.max(bandMax, curW) + pad;
-                                const pct = (v: number) => ((v - lo) / (hi - lo)) * 100;
-                                const bandL = pct(bandMin);
-                                const bandW = Math.max(1.5, pct(bandMax) - bandL);
-                                const curPct = Math.max(1, Math.min(99, pct(curW)));
-                                const labelShift = curPct < 18 ? '0%' : curPct > 82 ? '-100%' : '-50%';
+                                const pMinPct = lossMode ? bodyParams.weeklyLossMinPct : bodyParams.weeklyGainMinPct;
+                                const pMaxPct = lossMode ? bodyParams.weeklyLossMaxPct : bodyParams.weeklyGainMaxPct;
+                                const wks = bodyData.weekly ?? [];
+                                const last = wks[wks.length - 1];
+                                const prevWk = wks[wks.length - 2];
+                                const baseW = Number(prevWk?.sundayWeight ?? prevWk?.avgWeight ?? last?.avgWeight ?? nw.baseWeight);
+                                const aKg = (baseW * pMinPct) / 100;
+                                const bKg = (baseW * pMaxPct) / 100;
+                                const band = lossMode ? { lo: baseW - bKg, hi: baseW - aKg } : { lo: baseW + aKg, hi: baseW + bKg };
+                                const avgW = last?.avgWeight ?? bodyData.summary?.curWeight ?? nw.baseWeight;
+                                const padW = Math.max(0.01, (band.hi - band.lo) * 0.35);
+                                const loW = band.lo - padW;
+                                const hiW = band.hi + padW;
+                                const pctW = (v: number) => Math.max(0, Math.min(100, ((v - loW) / (hiW - loW)) * 100));
+                                const bandL = pctW(band.lo);
+                                const bandWp = Math.max(2, pctW(band.hi) - bandL);
                                 return (
                                   <div className="mt-2 rounded-xl  bg-slate-50 p-3">
                                     <div className="flex items-baseline justify-between gap-2">
-                                      <span className="text-[11px] text-slate-500">下周区间体重</span>
+                                      <span className="text-[11px] text-slate-500">本周区间体重</span>
                                       <span className="text-base font-bold tabular-nums text-blue-700">
-                                        {bFmt(bandMin, 2)}~{bFmt(bandMax, 2)}{' '}
+                                        本周均 {bFmt(avgW, 2)}{' '}
                                         <span className="text-xs font-normal text-slate-400">kg</span>
                                       </span>
                                     </div>
                                     <div className="relative mt-4 h-3.5 rounded-full bg-[#E7EDF3]">
                                       <div
                                         className="absolute inset-y-0 rounded-[3px] bg-blue-300"
-                                        style={{ left: `${bandL}%`, width: `${bandW}%` }}
+                                        style={{ left: `${bandL}%`, width: `${bandWp}%` }}
                                       />
-                                      <span
-                                        className="absolute -bottom-[2px] -top-[2px] w-[2px] rounded-full bg-blue-600"
-                                        style={{ left: `${bandL}%` }}
-                                      />
+                                      <span className="absolute -bottom-[2px] -top-[2px] w-[2px] rounded-full bg-blue-600" style={{ left: `${bandL}%` }} />
                                       <span
                                         className="absolute -bottom-[2px] -top-[2px] w-[2px] -translate-x-full rounded-full bg-blue-600"
-                                        style={{ left: `${bandL + bandW}%` }}
+                                        style={{ left: `${bandL + bandWp}%` }}
                                       />
-                                      {/* 蓝点 = 当日体重 */}
                                       <span
                                         className="absolute -top-[5px] h-[11px] w-[11px] -translate-x-1/2 rounded-full bg-blue-600"
-                                        style={{ left: `${curPct}%`, boxShadow: '0 0 0 2px #fff' }}
+                                        style={{ left: `${pctW(avgW)}%`, boxShadow: '0 0 0 2px #fff' }}
                                       />
-                                      <span
-                                        className="pointer-events-none absolute -top-[19px] whitespace-nowrap text-[10px] font-semibold tabular-nums text-blue-700"
-                                        style={{ left: `${curPct}%`, transform: `translateX(${labelShift})` }}
-                                      >
-                                        今日 {bFmt(curW, 2)}
-                                      </span>
                                     </div>
-                                    <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-slate-400">
-                                      <span>{bFmt(lo, 1)}</span>
-                                      <span className="font-medium text-blue-700">
-                                        区间 {bFmt(bandMin, 2)}–{bFmt(bandMax, 2)} kg
+                                    <div className="mt-2 flex items-baseline justify-between gap-2 text-[10px] tabular-nums text-slate-400">
+                                      <span>
+                                        {bFmt(band.lo, 2)}~{bFmt(band.hi, 2)} kg
                                       </span>
-                                      <span>{bFmt(hi, 1)}</span>
-                                    </div>
-                                    <div className="mt-1 text-[10px] tabular-nums text-slate-400">
-                                      {lossMode
-                                        ? `周减 ${bFmt(nw.targetLossMinKg, 2)}~${bFmt(nw.targetLossMaxKg, 2)} kg`
-                                        : `周增 ${bFmt(Math.abs(nw.targetLossMaxKg), 2)}~${bFmt(Math.abs(nw.targetLossMinKg), 2)} kg`}
+                                      <span>
+                                        {lossMode
+                                          ? `周减 ${bFmt(nw.targetLossMinKg, 2)}~${bFmt(nw.targetLossMaxKg, 2)} kg`
+                                          : `周增 ${bFmt(Math.abs(nw.targetLossMaxKg), 2)}~${bFmt(Math.abs(nw.targetLossMinKg), 2)} kg`}
+                                      </span>
                                     </div>
                                   </div>
                                 );
                               })()}
-                              <div className="mt-3 flex flex-wrap items-center gap-2  pt-2.5 text-[11px] text-slate-500 tabular-nums">
+
+                              {/* 近四周区间体重：一行一周（浅色区间条 + 该周日均圆点），共一条刻度 */}
+                              {(() => {
+                                const nw = bodyData.nextWeek;
+                                const lossMode = bodyParams.mode !== 'bulk';
+                                const pMinPct = lossMode ? bodyParams.weeklyLossMinPct : bodyParams.weeklyGainMinPct;
+                                const pMaxPct = lossMode ? bodyParams.weeklyLossMaxPct : bodyParams.weeklyGainMaxPct;
+                                const bandOf = (base: number, mul = 1) => {
+                                  const a = (base * pMinPct * mul) / 100;
+                                  const b = (base * pMaxPct * mul) / 100;
+                                  return lossMode ? { lo: base - b, hi: base - a } : { lo: base + a, hi: base + b };
+                                };
+                                const wks = bodyData.weekly ?? [];
+                                const lastWeeks = wks.slice(-4);
+                                const weekRows = lastWeeks.map((w, idx) => {
+                                  const prev = lastWeeks[idx - 1];
+                                  const base = Number(prev?.sundayWeight ?? prev?.avgWeight ?? w.avgWeight ?? nw.baseWeight);
+                                  const palette = [
+                                    { band: '#9EC7F3', dot: '#2F74D0' },
+                                    { band: '#9FDCC6', dot: '#12946A' },
+                                    { band: '#C9B7F5', dot: '#7451D6' },
+                                    { band: '#F8CB88', dot: '#C77C11' },
+                                  ];
+                                  const color = palette[idx % palette.length];
+                                  return {
+                                    key: w.startDate,
+                                    label: `W${w.weekNum}`,
+                                    base,
+                                    band: bandOf(base),
+                                    avg: w.avgWeight,
+                                    bandColor: color.band,
+                                    dotColor: color.dot,
+                                  };
+                                });
+                                const weekRowsShown = weekRows.slice(0, -1);
+                                // 近四周：以最早一周（如 W85）的起点体重为基准，四周累计区间 + 这四周的实际日均体重
+                                const rowsNorm = (bodyData.rows ?? []).filter(
+                                  (r) => r.weight !== null && r.weight !== undefined && !isNaN(Number(r.weight)) && Number(r.weight) > 0
+                                );
+                                const spanStartKey = weekRows[0]?.key ?? '';
+                                const mRows = spanStartKey ? rowsNorm.filter((r) => r.date >= spanStartKey) : [];
+                                const weekVals = weekRows.map((r) => r.avg).filter((v): v is number => v !== null && v !== undefined);
+                                const mAvg = mRows.length
+                                  ? mRows.reduce((a, r) => a + Number(r.weight), 0) / mRows.length
+                                  : weekVals.length
+                                    ? weekVals.reduce((a, b) => a + b, 0) / weekVals.length
+                                    : null;
+                                const mBase = Number(weekRows[0]?.base ?? nw.baseWeight);
+                                const mBand = bandOf(mBase, 4);                                const allVals: number[] = [];
+                                weekRowsShown.forEach((r) => {
+                                  allVals.push(r.band.lo, r.band.hi);
+                                  if (r.avg !== null && r.avg !== undefined) allVals.push(r.avg);
+                                });
+                                allVals.push(mBand.lo, mBand.hi);
+                                if (mAvg !== null) allVals.push(mAvg);
+                                const vMin = Math.min(...allVals);
+                                const vMax = Math.max(...allVals);
+                                const pad = Math.max(0.02, (vMax - vMin) * 0.06);
+                                const lo = vMin - pad;
+                                const hi = vMax + pad;
+                                const pct = (v: number) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+                                const dotStyle = (v: number, color: string) => ({
+                                  left: `${pct(v)}%`,
+                                  background: color,
+                                  boxShadow: '0 0 0 1.5px #fff',
+                                });
+                                return (
+                                  <div className="mt-2 rounded-xl  bg-slate-50 p-3">
+                                    <div className="flex items-baseline justify-between gap-2">
+                                      <span className="text-[11px] text-slate-500">近四周区间体重</span>
+                                      {mAvg !== null && (
+                                        <span className="text-[11px] font-semibold tabular-nums text-slate-500">
+                                          近四周均 <b className="text-[13px] text-blue-700">{bFmt(mAvg, 2)}</b> kg
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-2.5 space-y-2">
+                                      {weekRowsShown.map((r) => (
+                                        <div key={r.key} className="flex items-center gap-1.5">
+                                          <span className="w-[26px] shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">{r.label}</span>
+                                          <div className="relative h-2.5 flex-1 rounded-full bg-[#EDF1F5]">
+                                            <div
+                                              className="absolute inset-y-0 rounded-[3px]"
+                                              style={{
+                                                left: `${pct(r.band.lo)}%`,
+                                                width: `${Math.max(2, pct(r.band.hi) - pct(r.band.lo))}%`,
+                                                background: r.bandColor,
+                                              }}
+                                            />
+                                            {r.avg !== null && r.avg !== undefined && (
+                                              <span className="absolute -top-[3px] h-[9px] w-[9px] -translate-x-1/2 rounded-full" style={dotStyle(r.avg, r.dotColor)} />
+                                            )}
+                                          </div>
+                                          <span className="w-[62px] shrink-0 text-right text-[10px] font-semibold tabular-nums text-slate-500">
+                                            {bFmt(r.band.lo, 1)}~{bFmt(r.band.hi, 1)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                      {/* 近四周：累计区间（浅条）+ 实际日均（圆点） */}
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="w-[26px] shrink-0 text-[10px] font-semibold text-slate-500">近四周</span>
+                                        <div className="relative h-2.5 flex-1 rounded-full bg-[#EDF1F5]">
+                                          <div
+                                            className="absolute inset-y-0 rounded-[3px]"
+                                            style={{
+                                              left: `${pct(mBand.lo)}%`,
+                                              width: `${Math.max(2, pct(mBand.hi) - pct(mBand.lo))}%`,
+                                              background: '#F5D3A0',
+                                            }}
+                                          />
+                                          {mAvg !== null && (
+                                            <span className="absolute -top-[3px] h-[9px] w-[9px] -translate-x-1/2 rounded-full" style={dotStyle(mAvg, '#C77C11')} />
+                                          )}
+                                        </div>
+                                        <span className="w-[62px] shrink-0 text-right text-[10px] font-semibold tabular-nums text-slate-500">
+                                          {bFmt(mBand.lo, 1)}~{bFmt(mBand.hi, 1)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+
+                              })()}                              <div className="mt-3 flex flex-wrap items-center gap-2  pt-2.5 text-[11px] text-slate-500 tabular-nums">
                                 <span>
                                   {bodyParams.mode === 'bulk' ? '目标增重' : '目标掉重'}{' '}
                                   <b className="text-slate-800">
@@ -13004,7 +13400,9 @@ export default function App() {
                               onClick={() => setChartFull('bf')}
                             >
                               <div className="flex items-start justify-between gap-1">
-                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">体脂率 (%) 与 去脂体重 (kg)</h3>
+                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">
+                                  {bfPick === 'bodyFat' ? '体脂率 (%)' : '去脂体重 (kg)'}
+                                </h3>
                                 <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                               </div>
                               <ChartPanZoom
@@ -13014,6 +13412,12 @@ export default function App() {
                                 {(xd) => (
                                 <ResponsiveContainer width="100%" height="100%">
                                   <ComposedChart data={lineData} margin={{ top: 8, right: 2, left: 0, bottom: 0 }}>
+                                    <defs>
+                                      <linearGradient id="rmBfFill" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor={bfPick === 'bodyFat' ? '#6366F1' : '#10B981'} stopOpacity={0.16} />
+                                        <stop offset="100%" stopColor={bfPick === 'bodyFat' ? '#6366F1' : '#10B981'} stopOpacity={0.01} />
+                                      </linearGradient>
+                                    </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
@@ -13027,21 +13431,22 @@ export default function App() {
                                       tickCount={4}
                                       minTickGap={26}
                                     />
-                                    {bfShow.bodyFat && <YAxis yAxisId="l" tick={{ fontSize: 9, fill: '#6366f1' }} tickLine={false} axisLine={false} width={26} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(1)} />}
-                                    {bfShow.leanMass && <YAxis yAxisId="r" orientation={bfShow.bodyFat ? 'right' : 'left'} tick={{ fontSize: 9, fill: '#10b981' }} tickLine={false} axisLine={false} width={32} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(2)} />}
+                                    <YAxis tick={{ fontSize: 9, fill: '#64748b' }} tickLine={false} axisLine={false} width={26} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(bfPick === 'bodyFat' ? 1 : 2)} />
                                     <Tooltip
                                       contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 11 }}
                                       labelFormatter={(v: any) => tsFull(v)}
                                       formatter={(v: any, n: any, item: any) => {
                                         const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
                                         if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
-                                        return String(n).includes('去脂体重') ? [`${Number(v).toFixed(2)} kg`, n] : [`${Number(v).toFixed(1)} %`, n];
+                                        return bfPick === 'bodyFat' ? [`${Number(v).toFixed(1)} %`, n] : [`${Number(v).toFixed(2)} kg`, n];
                                       }}
                                     />
-                                    {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均' : '体脂实测'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
-                                    {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.4} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
-                                    {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均' : '去脂体重 实测'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
-                                    {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.4} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                    {bfPick === 'bodyFat' && <Area type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name="体脂面积" stroke="none" fill="url(#rmBfFill)" isAnimationActive={false} tooltipType="none" />}
+                                    {bfPick === 'leanMass' && <Area type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name="去脂体重面积" stroke="none" fill="url(#rmBfFill)" isAnimationActive={false} tooltipType="none" />}
+                                    {bfPick === 'bodyFat' && <Line type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均（副线）' : '体脂实测（副线）'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                    {bfPick === 'bodyFat' && <Line type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.4} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                    {bfPick === 'leanMass' && <Line type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均（副线）' : '去脂体重 实测（副线）'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.3} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                    {bfPick === 'leanMass' && <Line type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.4} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={2.5} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
                                   </ComposedChart>
                                 </ResponsiveContainer>
                                 )}
@@ -13054,7 +13459,9 @@ export default function App() {
                               onClick={() => setChartFull('circ')}
                             >
                               <div className="flex items-start justify-between gap-1">
-                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">围度变化 (cm)</h3>
+                                <h3 className="text-[13px] font-semibold leading-snug text-slate-900 sm:text-sm">
+                                  围度 · {CIRC_SERIES.find((s) => s.key === circPick)?.name ?? '腰围'} (cm)
+                                </h3>
                                 <Maximize2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                               </div>
                               <ChartPanZoom
@@ -13064,6 +13471,12 @@ export default function App() {
                                 {(xd) => (
                                 <ResponsiveContainer width="100%" height="100%">
                                   <ComposedChart data={lineData} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
+                                    <defs>
+                                      <linearGradient id="rmCircFill" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor={CIRC_SERIES.find((s) => s.key === circPick)?.color ?? '#0F172A'} stopOpacity={0.16} />
+                                        <stop offset="100%" stopColor={CIRC_SERIES.find((s) => s.key === circPick)?.color ?? '#0F172A'} stopOpacity={0.01} />
+                                      </linearGradient>
+                                    </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                     <XAxis
                                       dataKey="ts"
@@ -13087,7 +13500,13 @@ export default function App() {
                                         return [`${Number(v).toFixed(1)} cm`, n];
                                       }}
                                     />
-                                    {CIRC_SERIES.map((s) => circShow[s.key as keyof typeof circShow] && <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2)}</React.Fragment>)}
+                                    {(() => {
+                                      const s = CIRC_SERIES.find((x) => x.key === circPick);
+                                      if (!s) return null;
+                                      const m = circMain[s.key as keyof typeof circMain];
+                                      return <Area type="monotone" dataKey={m === 'actual' ? s.key : s.avgKey} name={`${s.name}面积`} stroke="none" fill="url(#rmCircFill)" isAnimationActive={false} tooltipType="none" />;
+                                    })()}
+                                    {CIRC_SERIES.filter((s) => s.key === circPick).map((s) => <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2)}</React.Fragment>)}
                                   </ComposedChart>
                                 </ResponsiveContainer>
                                 )}
@@ -13134,8 +13553,8 @@ export default function App() {
                                     {chartFull === 'weight'
                                       ? `当前 ${bFmt(s.curWeight, 2)} kg${s.targetWeight !== null ? ` · 目标 ${bFmt(s.targetWeight, 1)} kg` : ''}`
                                       : chartFull === 'bf'
-                                        ? `体脂率 % · 去脂体重 kg · ${chartRangeLabel}`
-                                        : `腰围 · 臀围 · 胸围 · 肩宽 · 大腿 · 手臂 · 小腿（cm）`}
+                                        ? `${bfPick === 'bodyFat' ? '体脂率 %' : '去脂体重 kg'} · ${chartRangeLabel}`
+                                        : `${CIRC_SERIES.find((s) => s.key === circPick)?.name ?? '围度'} · ${circMain[circPick] === 'avg' ? '14 日均' : '实测'}（cm）`}
                                   </div>
                                 </div>
                                 <button
@@ -13181,31 +13600,23 @@ export default function App() {
                                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 py-2">
                                   {chartFull === 'weight' && (
                                     <>
-                                      <div className="mb-2 flex items-center justify-between gap-2">
-                                        <div className="truncate text-[11px] text-slate-500">
-                                          蓝实线 = {bodyWeightMain === 'ma7' ? '7 日均' : '实际体重'} · 灰虚线 = {bodyWeightMain === 'ma7' ? '实际体重' : '7 日均'} · 绿虚线 = 目标
+                                      <div className="flex min-h-0 w-full flex-1 gap-2">
+                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                          <div className="shrink-0 rounded-lg bg-[#EFF5FF] px-1.5 py-1">
+                                            <div className="flex w-full items-center gap-1">
+                                              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: '#2563EB' }} />
+                                              <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[#0F172A]">体重</span>
+                                              <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">
+                                                {seriesLast(['weight', 'weightMA7']) === null ? '—' : (seriesLast(['weight', 'weightMA7']) as number).toFixed(1)}
+                                              </span>
+                                            </div>
+                                            <div className="mt-0.5">
+                                              {renderSegToggle([{ id: 'ma7', label: '日均' }, { id: 'actual', label: '实测' }], bodyWeightMain, (v: any) => setBodyWeightMain(v), 9, '#2563EB', true)}
+                                            </div>
+                                          </div>
                                         </div>
-                                        <div className="shrink-0 inline-flex rounded-lg bg-[#F1F5F9] p-0.5">
-                                          {([
-                                            { id: 'ma7', label: '7 日均' },
-                                            { id: 'actual', label: '实际体重' },
-                                          ] as const).map((m) => (
-                                            <button
-                                              key={m.id}
-                                              type="button"
-                                              onClick={() => setBodyWeightMain(m.id)}
-                                              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                                                bodyWeightMain === m.id ? 'text-white' : 'text-slate-500 hover:bg-slate-100'
-                                              }`}
-                                              style={bodyWeightMain === m.id ? { background: '#2563EB' } : undefined}
-                                            >
-                                              {m.label}
-                                            </button>
-                                          ))}
-                                        </div>
-                                      </div>
-                                      <div
-                                        className="relative min-h-0 w-full flex-1"
+                                        <div
+                                          className="relative min-h-0 min-w-0 flex-1"
                                         style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
                                         onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
@@ -13302,27 +13713,40 @@ export default function App() {
                                           </ComposedChart>
                                         </ResponsiveContainer>
                                       </div>
+                                      </div>
                                     </>
                                   )}
                                   {chartFull === 'bf' && (
                                     <>
-                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                        <div className="min-w-0 truncate text-[11px] text-slate-500">
-                                          实线 = 主线（体脂率 % 左轴 / 去脂体重 kg 右轴）· 淡色虚线 = 同指标另一口径
-                                        </div>
-                                        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                          <div className="inline-flex items-center gap-1">
-                                            {renderSeriesChip(BF_SERIES[0], bfShow.bodyFat, () => toggleSeriesShow(bfShow, setBfShow, 'bodyFat'), 11)}
-                                            {renderSegToggle([{ id: 'avg', label: '14 日均' }, { id: 'actual', label: '实际' }], bfMain, setBfMain, 11, '#6366F1')}
+                                      <div className="flex min-h-0 w-full flex-1 gap-2">
+                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                          <div className={`shrink-0 rounded-lg px-1.5 py-1 ${bfPick === 'bodyFat' ? 'bg-[#EFF5FF]' : ''}`}>
+                                            <button type="button" onClick={() => setBfPick('bodyFat')} className="flex w-full cursor-pointer items-center gap-1 text-left">
+                                              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: bfPick === 'bodyFat' ? '#6366F1' : '#CBD5E1' }} />
+                                              <span className={`min-w-0 flex-1 truncate text-[11px] ${bfPick === 'bodyFat' ? 'font-bold text-[#0F172A]' : 'font-semibold text-slate-500'}`}>体脂率</span>
+                                              <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">
+                                                {seriesLast(['bodyFat', 'bfTrend14']) === null ? '—' : `${(seriesLast(['bodyFat', 'bfTrend14']) as number).toFixed(1)}%`}
+                                              </span>
+                                            </button>
+                                            <div className="mt-0.5">
+                                              {renderSegToggle([{ id: 'avg', label: '日均' }, { id: 'actual', label: '实测' }], bfMain, (v: any) => setBfMain(v), 9, '#6366F1', true)}
+                                            </div>
                                           </div>
-                                          <div className="inline-flex items-center gap-1">
-                                            {renderSeriesChip(BF_SERIES[1], bfShow.leanMass, () => toggleSeriesShow(bfShow, setBfShow, 'leanMass'), 11)}
-                                            {renderSegToggle([{ id: 'avg', label: '30 日均' }, { id: 'actual', label: '实际' }], leanMain, setLeanMain, 11, '#10B981')}
+                                          <div className={`shrink-0 rounded-lg px-1.5 py-1 ${bfPick === 'leanMass' ? 'bg-[#EFF5FF]' : ''}`}>
+                                            <button type="button" onClick={() => setBfPick('leanMass')} className="flex w-full cursor-pointer items-center gap-1 text-left">
+                                              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: bfPick === 'leanMass' ? '#10B981' : '#CBD5E1' }} />
+                                              <span className={`min-w-0 flex-1 truncate text-[11px] ${bfPick === 'leanMass' ? 'font-bold text-[#0F172A]' : 'font-semibold text-slate-500'}`}>去脂体重</span>
+                                              <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">
+                                                {seriesLast(['leanMass', 'leanAvg30']) === null ? '—' : (seriesLast(['leanMass', 'leanAvg30']) as number).toFixed(2)}
+                                              </span>
+                                            </button>
+                                            <div className="mt-0.5">
+                                              {renderSegToggle([{ id: 'avg', label: '日均' }, { id: 'actual', label: '实测' }], leanMain, (v: any) => setLeanMain(v), 9, '#10B981', true)}
+                                            </div>
                                           </div>
                                         </div>
-                                      </div>
-                                      <div
-                                        className="relative min-h-0 w-full flex-1"
+                                        <div
+                                          className="relative min-h-0 min-w-0 flex-1"
                                         style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
                                         onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
@@ -13347,6 +13771,12 @@ export default function App() {
                                         )}
                                         <ResponsiveContainer width="100%" height="100%">
                                           <ComposedChart data={lineData} margin={{ top: 10, right: 6, left: 0, bottom: 0 }}>
+                                            <defs>
+                                              <linearGradient id="rmBfFillBig" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0%" stopColor={bfPick === 'bodyFat' ? '#6366F1' : '#10B981'} stopOpacity={0.16} />
+                                                <stop offset="100%" stopColor={bfPick === 'bodyFat' ? '#6366F1' : '#10B981'} stopOpacity={0.01} />
+                                              </linearGradient>
+                                            </defs>
                                             <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                             <XAxis
                                               dataKey="ts"
@@ -13359,41 +13789,56 @@ export default function App() {
                                               ticks={xTicks}
                                               minTickGap={6}
                                             />
-                                            {bfShow.bodyFat && <YAxis yAxisId="l" tick={{ fontSize: 11, fill: '#6366f1' }} tickLine={false} axisLine={false} width={40} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(1)} />}
-                                            {bfShow.leanMass && <YAxis yAxisId="r" orientation={bfShow.bodyFat ? 'right' : 'left'} tick={{ fontSize: 11, fill: '#10b981' }} tickLine={false} axisLine={false} width={48} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(2)} />}
+                                            <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={46} domain={['auto', 'auto']} tickFormatter={(v: any) => Number(v).toFixed(bfPick === 'bodyFat' ? 1 : 2)} />
                                             <Tooltip
                                               contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
                                               labelFormatter={(v: any) => tsFull(v)}
                                               formatter={(v: any, n: any, item: any) => {
                                                 const syn = Array.isArray(item?.payload?._synKeys) && item.payload._synKeys.includes(item?.dataKey);
                                                 if (syn || v === null || v === undefined || Number.isNaN(Number(v))) return ['—', n];
-                                                return String(n).includes('去脂体重') ? [`${Number(v).toFixed(2)} kg`, n] : [`${Number(v).toFixed(1)} %`, n];
+                                                return bfPick === 'bodyFat' ? [`${Number(v).toFixed(1)} %`, n] : [`${Number(v).toFixed(2)} kg`, n];
                                               }}
                                             />
-                                            {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均' : '体脂实测'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
-                                            {bfShow.bodyFat && <Line yAxisId="l" type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.8} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
-                                            {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均' : '去脂体重 实测'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
-                                            {bfShow.leanMass && <Line yAxisId="r" type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.8} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                            {bfPick === 'bodyFat' && <Area type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name="体脂面积" stroke="none" fill="url(#rmBfFillBig)" isAnimationActive={false} tooltipType="none" />}
+                                            {bfPick === 'leanMass' && <Area type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name="去脂体重面积" stroke="none" fill="url(#rmBfFillBig)" isAnimationActive={false} tooltipType="none" />}
+                                            {bfPick === 'bodyFat' && <Line type="monotone" dataKey={bfMain === 'actual' ? 'bfTrend14' : 'bodyFat'} name={bfMain === 'actual' ? '体脂 14 日均（副线）' : '体脂实测（副线）'} stroke="#6366F1" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                            {bfPick === 'bodyFat' && <Line type="monotone" dataKey={bfMain === 'actual' ? 'bodyFat' : 'bfTrend14'} name={bfMain === 'actual' ? '体脂率 %' : '体脂率 14 日均'} stroke="#6366F1" strokeWidth={2.8} dot={(p: any) => (bfMain === 'actual' && p.payload?.chg?.bodyFat ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#6366F1" /> : <g key={p.key} />)} isAnimationActive={false} />}
+                                            {bfPick === 'leanMass' && <Line type="monotone" dataKey={leanMain === 'actual' ? 'leanAvg30' : 'leanMass'} name={leanMain === 'actual' ? '去脂体重 30 日均（副线）' : '去脂体重 实测（副线）'} stroke="#10B981" strokeOpacity={0.4} strokeWidth={1.6} strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
+                                            {bfPick === 'leanMass' && <Line type="monotone" dataKey={leanMain === 'actual' ? 'leanMass' : 'leanAvg30'} name={leanMain === 'actual' ? '去脂体重 kg' : '去脂体重 30 日均'} stroke="#10B981" strokeWidth={2.8} dot={(p: any) => (leanMain === 'actual' && p.payload?.chg?.leanMass ? <circle key={p.key} cx={p.cx} cy={p.cy} r={3.2} fill="#10B981" /> : <g key={p.key} />)} isAnimationActive={false} />}
                                           </ComposedChart>
                                         </ResponsiveContainer>
+                                      </div>
                                       </div>
                                     </>
                                   )}
                                   {chartFull === 'circ' && (
                                     <>
-                                      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                                        <div className="min-w-0 truncate text-[11px] text-slate-500">实线 = 主线（各自曲线的 14 日均或实测）· 淡色虚线 = 同指标另一口径</div>
-                                        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                          {CIRC_SERIES.map((s) => (
-                                            <div key={s.key} className="inline-flex items-center gap-1">
-                                              {renderSeriesChip(s, circShow[s.key as keyof typeof circShow], () => toggleSeriesShow(circShow, setCircShow, s.key), 11)}
-                                              {renderSegToggle([{ id: 'avg', label: '14 日均' }, { id: 'actual', label: '实际' }], circMain[s.key as keyof typeof circMain], (v: any) => setCircMain((m) => ({ ...m, [s.key]: v })), 10, s.color)}
-                                            </div>
-                                          ))}
+                                      <div className="flex min-h-0 w-full flex-1 gap-2">
+                                        {/* 左：维度表（与图同一行），行内右边是「日均 / 实测」切换 */}
+                                        <div className="flex w-[30%] min-w-[104px] max-w-[150px] shrink-0 flex-col overflow-y-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                          {CIRC_SERIES.map((s) => {
+                                            const on = circPick === s.key;
+                                            const cur = circLatest(s.key);
+                                            return (
+                                              <div key={s.key} className={`shrink-0 rounded-lg px-1.5 py-1 ${on ? 'bg-[#EFF5FF]' : ''}`}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setCircPick(s.key as any)}
+                                                  className="flex w-full cursor-pointer items-center gap-1 text-left"
+                                                >
+                                                  <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: on ? s.color : '#CBD5E1' }} />
+                                                  <span className={`min-w-0 flex-1 truncate text-[11px] ${on ? 'font-bold text-[#0F172A]' : 'font-semibold text-slate-500'}`}>{s.name}</span>
+                                                  <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-500">{cur === null ? '—' : cur.toFixed(1)}</span>
+                                                </button>
+                                                <div className="mt-0.5">
+                                                  {renderSegToggle([{ id: 'avg', label: '日均' }, { id: 'actual', label: '实测' }], circMain[s.key as keyof typeof circMain], (v2: any) => setCircMain((m) => ({ ...m, [s.key]: v2 })), 9, s.color, true)}
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
                                         </div>
-                                      </div>
-                                      <div
-                                        className="relative min-h-0 w-full flex-1"
+                                        <div
+                                          className="relative min-h-0 min-w-0 flex-1"
                                         style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as unknown as React.CSSProperties}
                                         onContextMenu={(e) => e.preventDefault()}
                                         title="双指缩放时间跨度 · 长按拖出观测区间"
@@ -13418,6 +13863,12 @@ export default function App() {
                                         )}
                                         <ResponsiveContainer width="100%" height="100%">
                                           <ComposedChart data={lineData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                                            <defs>
+                                              <linearGradient id="rmCircFillBig" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0%" stopColor={CIRC_SERIES.find((s) => s.key === circPick)?.color ?? '#0F172A'} stopOpacity={0.16} />
+                                                <stop offset="100%" stopColor={CIRC_SERIES.find((s) => s.key === circPick)?.color ?? '#0F172A'} stopOpacity={0.01} />
+                                              </linearGradient>
+                                            </defs>
                                             <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                                             <XAxis
                                               dataKey="ts"
@@ -13440,9 +13891,16 @@ export default function App() {
                                                 return [`${Number(v).toFixed(1)} cm`, n];
                                               }}
                                             />
-                                            {CIRC_SERIES.map((s) => circShow[s.key as keyof typeof circShow] && <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2.6)}</React.Fragment>)}
+                                            {(() => {
+                                              const s = CIRC_SERIES.find((x) => x.key === circPick);
+                                              if (!s) return null;
+                                              const m = circMain[s.key as keyof typeof circMain];
+                                              return <Area type="monotone" dataKey={m === 'actual' ? s.key : s.avgKey} name={`${s.name}面积`} stroke="none" fill="url(#rmCircFillBig)" isAnimationActive={false} tooltipType="none" />;
+                                            })()}
+                                            {CIRC_SERIES.filter((s) => s.key === circPick).map((s) => <React.Fragment key={s.key}>{renderCircLines(s, circMain[s.key as keyof typeof circMain], 2.6)}</React.Fragment>)}
                                           </ComposedChart>
                                         </ResponsiveContainer>
+                                      </div>
                                       </div>
                                     </>
                                   )}
@@ -13628,16 +14086,43 @@ export default function App() {
                             </button>
                           </div>
 
-                          {/* 每周统计汇总：卡内上下滑动看全部周（表头吸顶）；点卡不再跳记录页（记录页从「当前体重」进） */}
+                          {/* 每周统计汇总：右上角两个上下角标翻页（一页 4 周），卡内不再上下滑动 */}
                           <div className="rounded-2xl  bg-white p-4">
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                              <h3 className="text-sm font-semibold text-slate-900">每周统计汇总</h3>
-                              <span className="text-[10px] text-slate-500">共 {bodyData.weekly.length} 周</span>
-                            </div>
-                            <ChartPanZoom
-                              fill={false}
-                              boxClassName="max-h-[176px] overflow-y-auto overflow-x-auto overscroll-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-                            >
+                            {(() => {
+                              const allWeeks = [...bodyData.weekly].reverse();
+                              const pageCount = Math.max(1, Math.ceil(allWeeks.length / WEEK_PAGE_SIZE));
+                              const page = Math.min(Math.max(weekPageIdx, 0), pageCount - 1);
+                              const pageWeeks = allWeeks.slice(page * WEEK_PAGE_SIZE, page * WEEK_PAGE_SIZE + WEEK_PAGE_SIZE);
+                              return (
+                                <>
+                                  <div className="mb-2 flex items-center justify-between gap-2">
+                                    <h3 className="text-sm font-semibold text-slate-900">每周统计汇总</h3>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        aria-label="上一页"
+                                        disabled={page === 0}
+                                        onClick={() => setWeekPageIdx(page - 1)}
+                                        className={`grid h-6 w-6 place-items-center rounded-md border border-[#E2E8F0] transition active:scale-95 ${
+                                          page === 0 ? 'text-[#CBD5E1]' : 'bg-white text-[#0F172A] cursor-pointer'
+                                        }`}
+                                      >
+                                        <ChevronUp className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label="下一页"
+                                        disabled={page >= pageCount - 1}
+                                        onClick={() => setWeekPageIdx(page + 1)}
+                                        className={`grid h-6 w-6 place-items-center rounded-md border border-[#E2E8F0] transition active:scale-95 ${
+                                          page >= pageCount - 1 ? 'text-[#CBD5E1]' : 'bg-white text-[#0F172A] cursor-pointer'
+                                        }`}
+                                      >
+                                        <ChevronDown className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                            <div className="overflow-x-auto [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                               <table className="w-full border-collapse text-left text-[11px] tabular-nums">
                                 <thead>
                                   <tr className=" bg-slate-50 font-semibold text-slate-600">
@@ -13651,7 +14136,7 @@ export default function App() {
                                   </tr>
                                 </thead>
                                 <tbody className="">
-                                  {[...bodyData.weekly].reverse().map((w) => {
+                                  {pageWeeks.map((w) => {
                                     const wkRows = rows.filter((r) => r.weekNum === w.weekNum);
                                     const missing = wkRows.filter((r) => r.intake === null).length;
                                     return (
@@ -13683,7 +14168,10 @@ export default function App() {
                                   })}
                                 </tbody>
                               </table>
-                            </ChartPanZoom>
+                            </div>
+                                </>
+                              );
+                            })()}
                           </div>
 
                           {/* 三块明细 */}
@@ -13755,7 +14243,7 @@ export default function App() {
                   )}
                           {/* 规划内容（原「规划」子页整体搬到概览底部） */}
                 <div className="space-y-4">
-                  {/* 身体参数（从「我的」搬来）：身高、年龄、活动系数、目标体脂、周掉重区间 */}
+                  {/* 参数设置（原「身体参数」）：身高、年龄、活动系数、目标体脂、周掉重区间、基准日、目标模拟器 */}
                   <button
                     type="button"
                     onClick={() => {
@@ -13766,649 +14254,348 @@ export default function App() {
                   >
                     <Activity className="h-4 w-4 shrink-0 text-blue-600" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-slate-900">身体参数</div>
+                      <div className="text-sm font-semibold text-slate-900">参数设置</div>
                     </div>
                     <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
                   </button>
 
 
-                  {/* 目标模拟器（只做推演，不写回参数） */}
-                  {(() => {
-                    const nw = bodyData.nextWeek;
-                    if (!nw) return null;
-                    const isBulkP = bodyParams.mode === 'bulk';
-                    const kcalPerKg = Number(bodyParams.kcalPerKgFat) || 7700;
-                    const curLean = bodyData.summary?.curLean ?? null;
-                    const etaOf = (weeks: number) =>
-                      bodyFmtDate(new Date(bodyParseDate(nw.baseDate).getTime() + Math.round(weeks * 7) * 86400000));
-                    let targetW = nw.baseWeight;
-                    let targetNote = '';
-                    let intake = nw.tdee;
-                    let intakeNote = '';
-                    let etaText = '—';
-                    let etaNote = '';
-                    if (isBulkP) {
-                      const weeklyGainKg = (nw.baseWeight * Number(simBulkWeeklyRate || 0)) / 100;
-                      const dailySurplus = (weeklyGainKg * kcalPerKg) / 7;
-                      targetW = nw.baseWeight + Number(simBulkGainKg || 0);
-                      targetNote = `计划增重 +${bFmt(simBulkGainKg, 1)} kg`;
-                      intake = nw.tdee + dailySurplus;
-                      intakeNote = `日盈余 +${bFmt(dailySurplus, 0)} kcal`;
-                      const weeks = weeklyGainKg > 0 ? Number(simBulkGainKg || 0) / weeklyGainKg : 0;
-                      etaText = weeks > 0 ? etaOf(weeks) : '—';
-                      etaNote = weeks > 0 ? `约 ${bFmt(weeks, 1)} 周` : '把增肌速率调大一点才有周期';
-                    } else {
-                      const weeklyLossKg = (nw.baseWeight * Number(simWeeklyRate || 0)) / 100;
-                      const dailyDeficit = (weeklyLossKg * kcalPerKg) / 7;
-                      const tW = curLean !== null ? curLean / (1 - Number(simTargetBf || 0) / 100) : nw.baseWeight;
-                      targetW = tW;
-                      const lossNeeded = nw.baseWeight - tW;
-                      targetNote =
-                        lossNeeded > 0
-                          ? `还需减 ${bFmt(lossNeeded, 2)} kg`
-                          : `已低于目标体重 ${bFmt(Math.abs(lossNeeded), 2)} kg`;
-                      intake = nw.tdee - dailyDeficit;
-                      intakeNote = `日缺口 −${bFmt(dailyDeficit, 0)} kcal`;
-                      const weeks = lossNeeded > 0 && weeklyLossKg > 0 ? lossNeeded / weeklyLossKg : 0;
-                      if (weeks > 0) {
-                        etaText = etaOf(weeks);
-                        etaNote = `约 ${bFmt(weeks, 0)} 周`;
-                      } else {
-                        etaText = '已达成';
-                        etaNote = lossNeeded <= 0 ? '目标体脂率已经达到或低于当前' : '把减重速率调大一点才有周期';
-                      }
-                    }
-                    const simCards = [
-                      {
-                        label: `计算基准（最新周日 ${nw.baseDate.replace(/-/g, '/')}）`,
-                        value: `${bFmt(nw.baseWeight, 2)} kg`,
-                        note: `含运动总消耗 ${bFmt(nw.tdee, 0)} kcal`,
-                        blue: false,
-                      },
-                      { label: isBulkP ? '预计目标体重' : '预计目标体重', value: `${bFmt(targetW, 2)} kg`, note: targetNote, blue: true },
-                      { label: '模拟每日摄入', value: `${bFmt(intake, 0)} kcal`, note: intakeNote, blue: true },
-                      { label: '预计达标时间', value: etaText, note: etaNote, blue: false },
-                    ];
-                    return (
-                      <div className="rounded-2xl  bg-white p-4">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSimOpen((v) => !v)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSimOpen((v) => !v);
-                            }
-                          }}
-                          className="flex cursor-pointer flex-wrap items-start justify-between gap-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <h3 className="text-sm font-semibold text-slate-900">
-                              {isBulkP ? '增肌目标模拟器' : '目标模拟器'}（基于最新周日体重）
-                            </h3>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {simOpen && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (isBulkP) {
-                                    setSimBulkGainKg(3);
-                                    setSimBulkWeeklyRate(0.3);
-                                  } else {
-                                    setSimTargetBf(10);
-                                    setSimWeeklyRate(0.9);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
-                              >
-                                <RotateCcw className="h-3 w-3" />
-                                复位滑块
-                              </button>
-                            )}
-                            <ChevronRight
-                              className={`h-4 w-4 text-slate-300 transition-transform ${simOpen ? 'rotate-90' : ''}`}
-                            />
-                          </div>
-                        </div>
 
-                        {simOpen && (
-                          <>
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                          {isBulkP ? (
-                            <>
-                              <label className="rounded-xl  bg-slate-50 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] text-slate-500">本轮目标增重</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-900">+{bFmt(simBulkGainKg, 1)} kg</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="1"
-                                  max="8"
-                                  step="0.5"
-                                  value={simBulkGainKg}
-                                  onChange={(e) => setSimBulkGainKg(Number(e.target.value))}
-                                  style={rangeStyle(simBulkGainKg, 1, 8)}
-                                  className="rm-ios-range mt-2 w-full"
-                                />
-                                <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
-                                  <span>1</span>
-                                  <span>8 kg</span>
-                                </div>
-                              </label>
-                              <label className="rounded-xl  bg-slate-50 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] text-slate-500">每周增肌速率</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simBulkWeeklyRate, 2)} %/周</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="0.1"
-                                  max="1"
-                                  step="0.01"
-                                  value={simBulkWeeklyRate}
-                                  onChange={(e) => setSimBulkWeeklyRate(Number(e.target.value))}
-                                  style={rangeStyle(simBulkWeeklyRate, 0.1, 1)}
-                                  className="rm-ios-range mt-2 w-full"
-                                />
-                                <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
-                                  <span>0.1</span>
-                                  <span>1.0 %/周</span>
-                                </div>
-                              </label>
-                            </>
-                          ) : (
-                            <>
-                              <label className="rounded-xl  bg-slate-50 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] text-slate-500">目标体脂率</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simTargetBf, 1)} %</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="7"
-                                  max="22"
-                                  step="0.5"
-                                  value={simTargetBf}
-                                  onChange={(e) => setSimTargetBf(Number(e.target.value))}
-                                  style={rangeStyle(simTargetBf, 7, 22)}
-                                  className="rm-ios-range mt-2 w-full"
-                                />
-                                <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
-                                  <span>7%</span>
-                                  <span>22%</span>
-                                </div>
-                              </label>
-                              <label className="rounded-xl  bg-slate-50 p-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] text-slate-500">每周减重速率</span>
-                                  <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simWeeklyRate, 2)} %/周</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="0.4"
-                                  max="1.9"
-                                  step="0.01"
-                                  value={simWeeklyRate}
-                                  onChange={(e) => setSimWeeklyRate(Number(e.target.value))}
-                                  style={rangeStyle(simWeeklyRate, 0.4, 1.9)}
-                                  className="rm-ios-range mt-2 w-full"
-                                />
-                                <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
-                                  <span>0.4</span>
-                                  <span>1.9 %/周</span>
-                                </div>
-                              </label>
-                            </>
-                          )}
-                        </div>
-
-                        <div className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
-                          {simCards.map((it) => (
-                            <div key={it.label} className="rounded-xl  bg-slate-50 p-3">
-                              <div className="text-[11px] text-slate-500">{it.label}</div>
-                              <div className={`mt-0.5 text-base font-bold ${it.blue ? 'text-blue-700' : 'text-slate-900'}`}>{it.value}</div>
-                              <div className="mt-1 text-[10px] leading-relaxed text-slate-400">{it.note}</div>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
-                          模拟器只做推演：不会改动上面的每周比例，也不会覆盖「摄入 → 改目标」里的手填目标。
-                        </p>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
                 </div>
               )}
 
               {bodySub === 'records' && (
                 <div className="space-y-2">
-                  {/* 数据录入移到卡片外面，卡内头部只留统计与导出 */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                  {/* 数据录入页：只保留「数据 / 日历」两个页签，不再有表格 */}
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setBodySub('overview');
                         window.scrollTo({ top: 0 });
                       }}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg  bg-[#F1F5F9] px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                      aria-label="返回概览"
+                      className="inline-flex shrink-0 items-center rounded-lg px-1.5 py-1 text-[#0F172A] active:scale-95 transition-transform cursor-pointer"
                     >
-                      <ChevronRight className="h-3.5 w-3.5 rotate-180" />
-                      概览
+                      <ChevronLeft className="h-5 w-5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setBodyRecDraft(newBodyDraft(localDateKey()))}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      数据录入
-                    </button>
-                    </div>
-                    <span className="text-[11px] text-slate-500 tabular-nums">
-                      共 {bodyRecords.length} 条
-                      {bodyRecView.length !== bodyRecords.length ? ` · 筛出 ${bodyRecView.length} 条` : ''}
-                    </span>
-                  </div>
-                <div className="rounded-2xl  bg-white p-3">
-                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 tabular-nums">已记录 {bodyData.summary?.trackDays ?? 0} 天</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleExportBodyCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
-                      >
-                        <Download className="h-3 w-3" />
-                        身体 CSV
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleExportIntakeCsv}
-                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg  bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
-                      >
-                        <Download className="h-3 w-3" />
-                        摄入 CSV
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mb-2 space-y-1.5">
-                    <div className="relative flex flex-wrap items-center gap-1.5">
-                      <div className="relative inline-flex">
-                      <button
-                        type="button"
-                        onClick={() => setBodyRecWeekOpen(!bodyRecWeekOpen)}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                          bodyRecWeekOpen ? 'bg-slate-900 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        周次
-                        <span
-                          className={`tabular-nums ${
-                            bodyRecWeekOpen
-                              ? 'text-white'
-                              : bodyRecWeek === 'all'
-                                ? 'font-semibold text-slate-800'
-                                : 'font-semibold text-blue-600'
+                    <div className="inline-flex items-center rounded-xl bg-[#EDF1F6] p-1">
+                      {([
+                        ['data', '数据'],
+                        ['calendar', '日历'],
+                      ] as const).map(([k, label]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setBodyRecTab(k)}
+                          className={`min-w-[72px] rounded-lg px-3 py-1.5 text-[13px] font-semibold transition ${
+                            bodyRecTab === k ? 'bg-white text-[#0F172A] shadow-sm' : 'text-slate-500'
                           }`}
                         >
-                          {bodyRecWeek === 'all' ? '全部' : `W${bodyRecWeek}`}
-                        </span>
-                        <ChevronRight
-                          className={`h-3 w-3 rotate-90 transition ${bodyRecWeekOpen ? 'text-white' : 'text-slate-400'}`}
-                        />
-                      </button>
-                      {bodyRecWeekOpen && (
-                        <div className="absolute left-0 top-full z-30 mt-1 w-24 rounded-xl  bg-[#F1F5F9] p-1 shadow-xl">
-                          {(['all', ...bodyWeekNums] as (number | 'all')[]).map((w) => (
-                            <button
-                              key={String(w)}
-                              type="button"
-                              onClick={() => {
-                                setBodyRecWeek(w);
-                                setBodyRecWeekOpen(false);
-                              }}
-                              className={`flex w-full items-center rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums transition ${
-                                bodyRecWeek === w ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-white'
-                              }`}
-                            >
-                              {w === 'all' ? '全部' : `W${w}`}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <span className="mx-0.5 h-3.5 w-px bg-slate-200" />
-                    <button
-                      type="button"
-                      onClick={() => setBodyRecSort(bodyRecSort === 'desc' ? 'asc' : 'desc')}
-                      className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
-                    >
-                      <ArrowUpDown className="h-3 w-3" />
-                      {bodyRecSort === 'desc' ? '最新在前' : '最早在前'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBodyRecOnlyMeasured(!bodyRecOnlyMeasured)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecOnlyMeasured ? 'bg-indigo-600 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Ruler className="h-3 w-3" />
-                      只看有测量
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBodyRecOnlyMissing(!bodyRecOnlyMissing)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecOnlyMissing ? 'bg-amber-500 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <AlertCircle className="h-3 w-3" />
-                      只看未录摄入
-                    </button>
-                    </div>
-                    {/* 显示列 + 两个视图预设单独一行，别和筛选挤在一起 */}
-                    <div className="relative flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setBodyRecColsOpen(!bodyRecColsOpen)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                        bodyRecColsOpen ? 'bg-slate-900 text-white' : ' bg-[#F1F5F9] text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Columns3 className="h-3 w-3" />
-                      显示列
-                    </button>
-                    <span className="mx-0.5 h-3.5 w-px bg-slate-200" />
-                    <button
-                      type="button"
-                      onClick={() => applyBodyRecPreset('compact')}
-                      className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
-                    >
-                      精简视图
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyBodyRecPreset('detail')}
-                      className="inline-flex items-center gap-1 rounded-lg  bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
-                    >
-                      详细视图
-                    </button>
-                    {bodyRecColsOpen && (
-                      <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl  bg-[#F1F5F9] p-2.5 shadow-xl">
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <span className="text-[11px] font-semibold text-slate-700">显示列</span>
-                          <button type="button" onClick={() => setBodyRecColsOpen(false)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100">
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                        {([
-                          { key: 'weekday', label: '星期' },
-                          { key: 'weekNo', label: '周序' },
-                          { key: 'waist', label: '腰围' },
-                          { key: 'hip', label: '臀围' },
-                          { key: 'shoulder', label: '肩宽' },
-                          { key: 'calf', label: '小腿围' },
-                          { key: 'skinfold', label: '皮褶' },
-                          { key: 'bf', label: '体脂率' },
-                          { key: 'thigh', label: '大腿' },
-                          { key: 'lean', label: '去脂体重' },
-                          { key: 'intake', label: '摄入' },
-                          {key: 'deficit', label: '缺口/盈余' },
-                        ] as const).map((c) => (
-                          <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                            <input
-                              type="checkbox"
-                              checked={bodyRecCols[c.key]}
-                              onChange={(e) => changeBodyRecCols({ ...bodyRecCols, [c.key]: e.target.checked })}
-                              className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-600"
-                            />
-                            {c.label}
-                          </label>
-                        ))}
-                        <p className="mt-1  pt-1 text-[10px] leading-relaxed text-slate-400">
-                          列开多了表格会横向滚动，默认只留最常用的几列
-                        </p>
-                      </div>
-                    )}
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  {/* 表头（日期行）钉住不随行滚动；日期列黏左；表格内部纵向滚动 */}
-                  <div ref={bodyRecTableRef} className="max-h-[calc(100vh-14rem)] overflow-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                    <table className="rm-sticky-table w-full border-collapse text-left text-xs tabular-nums">
-                      <thead>
-                        <tr className="font-semibold text-slate-600">
-                          <th className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-slate-50 px-1.5 py-2.5 shadow-[inset_-1px_0_0_0_#E2E8F0]">
-                            日期
-                            <br />
-                            <span className="font-normal tabular-nums text-slate-400">{bodyRecHeadYear}</span>
-                          </th>
-                          {bodyRecCols.weekday && <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5">星期</th>}
-                          {bodyRecCols.weekNo && <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-center">周序</th>}
-                          <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                            体重
-                            <br />
-                            <span className="font-normal text-slate-400">(kg)</span>
-                          </th>
-                          <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                            较上次
-                            <br />
-                            <span className="font-normal text-slate-400">(kg)</span>
-                          </th>
-                          {bodyRecCols.waist && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              腰围
-                              <br />
-                              <span className="font-normal text-slate-400">(cm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.hip && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              臀围
-                              <br />
-                              <span className="font-normal text-slate-400">(cm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.shoulder && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              肩宽
-                              <br />
-                              <span className="font-normal text-slate-400">(cm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.calf && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              小腿围
-                              <br />
-                              <span className="font-normal text-slate-400">(cm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.skinfold && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              皮褶
-                              <br />
-                              <span className="font-normal text-slate-400">(mm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.bf && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              体脂率
-                              <br />
-                              <span className="font-normal text-slate-400">(%)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.thigh && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              大腿
-                              <br />
-                              <span className="font-normal text-slate-400">(cm)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.lean && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              去脂
-                              <br />
-                              <span className="font-normal text-slate-400">(kg)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.intake && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              摄入
-                              <br />
-                              <span className="font-normal text-slate-400">(kcal)</span>
-                            </th>
-                          )}
-                          {bodyRecCols.deficit && (
-                            <th className=" whitespace-nowrap bg-slate-50 px-2 py-2.5 text-right">
-                              缺口/盈余
-                              <br />
-                              <span className="font-normal text-slate-400">(kcal)</span>
-                            </th>
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody className="">
-                        {bodyRecView.length === 0 && (
-                          <tr>
-                            <td
-                              colSpan={
-                                3 +
-                                [
-                                  bodyRecCols.weekday,
-                                  bodyRecCols.weekNo,
-                                  bodyRecCols.waist,
-                                  bodyRecCols.hip,
-                                  bodyRecCols.shoulder,
-                                  bodyRecCols.calf,
-                                  bodyRecCols.skinfold,
-                                  bodyRecCols.bf,
-                                  bodyRecCols.thigh,
-                                  bodyRecCols.lean,
-                                  bodyRecCols.intake,
-                                  bodyRecCols.deficit,
-                                ].filter(Boolean).length
-                              }
-                              className="py-10 text-center text-slate-400"
+                  {bodyRecTab === 'data' &&
+                    (() => {
+                      const pick = (k: 'waist' | 'hip' | 'chest' | 'shoulder' | 'arm' | 'forearm' | 'thigh' | 'calf'): number | null => {
+                        for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
+                          const v = bodyRecords[i][k];
+                          if (v !== null && v !== undefined) return v;
+                        }
+                        return null;
+                      };
+                      const pickDate = (k: 'weight' | 'customBf'): string => {
+                        for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
+                          const v = bodyRecords[i][k];
+                          if (v !== null && v !== undefined) return bodyRecords[i].date;
+                        }
+                        return '';
+                      };
+                      // 体脂取派生口径：手填体脂优先，否则用 3 点皮褶换算值
+                      const bfRows = bodyData.rows.filter((r) => r.bodyFat !== null && r.bodyFat !== undefined);
+                      const bfLast = bfRows.length ? bfRows[bfRows.length - 1] : null;
+                      const openToday = () => setBodyRecDraft(newBodyDraft(localDateKey()));
+                      const s = bodyData.summary;
+                      const meta: { key: 'shoulder' | 'chest' | 'waist' | 'hip' | 'arm' | 'forearm' | 'thigh' | 'calf'; name: string; side: 'l' | 'r'; top: string }[] = [
+                        { key: 'shoulder', name: '肩宽', side: 'r', top: '12%' },
+                        { key: 'chest', name: '胸围', side: 'r', top: '25%' },
+                        { key: 'waist', name: '腰围', side: 'r', top: '40%' },
+                        { key: 'thigh', name: '腿围', side: 'r', top: '61%' },
+                        { key: 'arm', name: '臂围', side: 'l', top: '26.5%' },
+                        { key: 'forearm', name: '小臂', side: 'l', top: '39.5%' },
+                        { key: 'hip', name: '臀围', side: 'l', top: '53%' },
+                        { key: 'calf', name: '小腿', side: 'l', top: '70.5%' },
+                      ];
+                      // 剪影按人体自身比例定位：居中、占宽 47.58%（左起 26.21%）
+                      const figX = (f: number) => 26.21 + f * 47.58;
+                      const figY = (f: number) => f * 100;
+                      // 连线落点取参考图 8 个部位圆点实测位置（人体包围盒内归一化坐标；小臂沿用左臂同一走向）
+                      const dots: Record<string, [number, number]> = {
+                        shoulder: [figX(0.7042), figY(0.1713)],
+                        chest: [figX(0.5092), figY(0.2357)],
+                        waist: [figX(0.7043), figY(0.4183)],
+                        thigh: [figX(0.6469), figY(0.6347)],
+                        arm: [figX(0.1271), figY(0.2628)],
+                        forearm: [figX(0.148), figY(0.362)],
+                        hip: [figX(0.2104), figY(0.5093)],
+                        calf: [figX(0.2972), figY(0.8393)],
+                      };
+                      return (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openBodyMetric('weight')}
+                              className="rounded-2xl bg-white px-1.5 py-3 text-center active:opacity-70"
                             >
-                              {bodyRecords.length === 0 ? '无记录，点「数据录入」开始' : '当前筛选条件下没有记录'}
-                            </td>
-                          </tr>
-                        )}
-                        {bodyRecView.map((r) => (
-                          <tr
-                            key={r.date}
-                            data-date={r.date}
-                            onClick={() => {
-                              const src = bodyRecords.find((x) => x.date === r.date);
-                              setBodyRecDraft(src ? bodyDraftFromRecord(src) : newBodyDraft(r.date));
-                            }}
-                            className={`group cursor-pointer transition-colors ${r.isSunday ? 'bg-blue-50 hover:bg-blue-100/70' : 'hover:bg-slate-50'}`}
-                          >
-                            <td
-                              className={`sticky left-0 z-10 w-[72px] min-w-[72px] whitespace-nowrap px-1.5 py-2 font-medium text-slate-900 shadow-[inset_-1px_0_0_0_#E2E8F0] ${
-                                r.isSunday ? 'bg-blue-50 group-hover:bg-blue-100/70' : 'bg-white group-hover:bg-slate-50'
-                              }`}
+                              <p className="text-[12px] font-semibold text-slate-800">当前体重</p>
+                              <p className="mt-1 text-[10px] tabular-nums text-slate-400">
+                                {pickDate('weight') ? pickDate('weight').replace(/-/g, '.') : '—'}
+                              </p>
+                              <p className="mt-1 flex items-baseline justify-center gap-0.5">
+                                <span className="text-[24px] font-semibold leading-none tabular-nums text-[#2563EB]">
+                                  {s.curWeight !== null ? bFmt(s.curWeight, 2) : '—'}
+                                </span>
+                                <span className="text-[11px] text-slate-400">kg</span>
+                              </p>
+                            </button>
+                            <div className="rounded-2xl bg-white px-1.5 py-3 text-center">
+                              <p className="text-[12px] font-semibold text-slate-800">目标体重</p>
+                              <p className="mt-1 text-[10px] tabular-nums text-slate-400">
+                                {s.estDate ? s.estDate.replace(/-/g, '.') : '—'}
+                              </p>
+                              <p className="mt-1 flex items-baseline justify-center gap-0.5">
+                                <span className="text-[24px] font-semibold leading-none tabular-nums text-[#2563EB]">
+                                  {s.targetWeight !== null ? bFmt(s.targetWeight, 2) : '—'}
+                                </span>
+                                <span className="text-[11px] text-slate-400">kg</span>
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openBodyMetric('bodyFat')}
+                              className="rounded-2xl bg-white px-1.5 py-3 text-center active:opacity-70"
                             >
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-[11px]">{r.date.slice(5)}</span>
-                                {r.phaseMarker === 'cut_start' && (
-                                  <span className="rounded  bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-blue-700">减脂开始</span>
-                                )}
-                                {r.phaseMarker === 'bulk_start' && (
-                                  <span className="rounded  bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-amber-700">增肌开始</span>
-                                )}
-                                {r.phaseMarker === 'cheat' && (
-                                  <span className="rounded  bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-rose-700">放纵餐</span>
-                                )}
-                                {(bodyPhotos[r.date]?.length ?? 0) > 0 && (
-                                  <span
-                                    className="inline-flex items-center gap-0.5 rounded  bg-violet-100 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-violet-700"
-                                    title={`${bodyPhotos[r.date].length} 张照片`}
-                                  >
-                                    <Camera className="h-2.5 w-2.5" />
-                                    {bodyPhotos[r.date].length}
-                                  </span>
-                                )}
-                              </div>
-                              {r.note && (
-                                <div className="mt-0.5 block w-full truncate rounded  bg-indigo-50 px-1.5 py-0.5 text-[10px] font-normal text-indigo-700">
-                                  {r.note}
-                                </div>
-                              )}
-                            </td>
-                            {bodyRecCols.weekday && (
-                              <td className={`whitespace-nowrap px-2 py-2 ${r.isSunday ? 'font-semibold text-blue-700' : 'text-slate-500'}`}>{r.weekday}</td>
-                            )}
-                            {bodyRecCols.weekNo && <td className="whitespace-nowrap px-2 py-2 text-center text-slate-500">W{r.weekNum}</td>}
-                            <td className="whitespace-nowrap px-2 py-2 text-right font-semibold text-slate-900">{bFmt(r.weight, 2)}</td>
-                            <td
-                              className={`whitespace-nowrap px-2 py-2 text-right ${
-                                r.deltaPrevKg === null ? 'text-slate-400' : r.deltaPrevKg <= 0 ? 'text-emerald-600' : 'text-rose-600'
-                              }`}
-                            >
-                              {bFmtSigned(r.deltaPrevKg, 2)}
-                            </td>
-                            {bodyRecCols.waist && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.waist !== null ? bFmt(r.waist, 1) : '—'}</td>}
-                            {bodyRecCols.hip && (
-                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
-                                {r.hip !== null && r.hip !== undefined ? bFmt(r.hip, 1) : '—'}
-                              </td>
-                            )}
-                            {bodyRecCols.shoulder && (
-                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
-                                {r.shoulder !== null && r.shoulder !== undefined ? bFmt(r.shoulder, 1) : '—'}
-                              </td>
-                            )}
-                            {bodyRecCols.calf && (
-                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">
-                                {r.calf !== null && r.calf !== undefined ? bFmt(r.calf, 1) : '—'}
-                              </td>
-                            )}
-                            {bodyRecCols.skinfold && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.skinfold !== null ? bFmt(r.skinfold, 0) : '—'}</td>}
-                            {bodyRecCols.bf && (
-                              <td className="whitespace-nowrap px-2 py-2 text-right font-medium text-indigo-700">
-                                {r.bodyFat !== null ? `${bFmt(r.bodyFat, 1)}${r.bfIsManual ? '*' : ''}` : '—'}
-                              </td>
-                            )}
-                            {bodyRecCols.thigh && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.thigh !== null ? bFmt(r.thigh, 1) : '—'}</td>}
-                            {bodyRecCols.lean && <td className="whitespace-nowrap px-2 py-2 text-right text-slate-700">{r.leanMass !== null ? bFmt(r.leanMass, 2) : '—'}</td>}
-                            {bodyRecCols.intake && (
-                              <td className="whitespace-nowrap px-2 py-2 text-right text-slate-800">
-                                {r.intake !== null ? (
-                                  bFmt(r.intake, 0)
-                                ) : (
-                                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-normal text-amber-600">未录</span>
-                                )}
-                              </td>
-                            )}
-                            {bodyRecCols.deficit && (
-                              <td
-                                className={`whitespace-nowrap px-2 py-2 text-right font-semibold ${
-                                  r.deficit === null ? 'text-slate-400' : r.deficit <= 0 ? 'text-emerald-600' : 'text-rose-600'
+                              <p className="text-[12px] font-semibold text-slate-800">体脂率</p>
+                              <p className="mt-1 text-[10px] tabular-nums text-slate-400">
+                                {bfLast ? bfLast.date.replace(/-/g, '.') : '—'}
+                              </p>
+                              <p className="mt-1 flex items-baseline justify-center gap-0.5">
+                                <span className="text-[24px] font-semibold leading-none tabular-nums text-[#2563EB]">
+                                  {s.curBf !== null ? bFmt(s.curBf, 1) : '—'}
+                                </span>
+                                <span className="text-[11px] text-slate-400">%</span>
+                              </p>
+                            </button>
+                          </div>
+
+                          <div className="relative mx-auto aspect-[2/3] w-full max-w-[430px]">
+                            <div
+                              className="pointer-events-none absolute inset-y-0 left-[26.21%] w-[47.58%] bg-[#DEE8F5]"
+                              style={{
+                                WebkitMaskImage: `url(${BODY_SILHOUETTE_MASK})`,
+                                maskImage: `url(${BODY_SILHOUETTE_MASK})`,
+                                WebkitMaskSize: '100% 100%',
+                                maskSize: '100% 100%',
+                                WebkitMaskRepeat: 'no-repeat',
+                                maskRepeat: 'no-repeat',
+                              }}
+                              aria-hidden
+                            />
+                            {/* 画布按容器 2:3 取 100×150，避免 x/y 被非等比拉伸（线条和圆点都会变形） */}
+                            <svg viewBox="0 0 100 150" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+                              {meta.map((m) => {
+                                const [dx, dy] = dots[m.key];
+                                const fromX = m.side === 'r' ? 68.5 : 31.5;
+                                const fromY = parseFloat(m.top) + 3.2;
+                                return <path key={m.key} d={`M${fromX} ${fromY * 1.5}L${dx} ${dy * 1.5}`} fill="none" stroke="#9AA9B9" strokeWidth="0.45" />;
+                              })}
+                            </svg>
+                            {/* 圆点用绝对定位的等宽高圆（SVG 里被拉伸会变椭圆） */}
+                            {meta.map((m) => {
+                              const [dx, dy] = dots[m.key];
+                              return (
+                                <span
+                                  key={m.key}
+                                  aria-hidden
+                                  className="pointer-events-none absolute flex h-[10px] w-[10px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white ring-1 ring-[#9AA9B9]/40"
+                                  style={{ left: `${dx}%`, top: `${dy}%` }}
+                                >
+                                  <span className="h-[6px] w-[6px] rounded-full bg-[#647F9B]" />
+                                </span>
+                              );
+                            })}
+                            {meta.map((m) => (
+                              <button
+                                key={m.key}
+                                type="button"
+                                onClick={() => openBodyMetric(m.key)}
+                                className={`absolute w-[30%] rounded-2xl bg-white px-3 py-2 text-left active:opacity-70 ${
+                                  m.side === 'r' ? 'right-[1.5%]' : 'left-[1.5%]'
                                 }`}
+                                style={{ top: m.top }}
                               >
-                                {r.deficit !== null ? bFmtSigned(r.deficit, 0) : '—'}
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                                <p className="text-[12px] font-semibold text-slate-800">{m.name}</p>
+                                <p className="mt-0.5 flex items-baseline gap-0.5 whitespace-nowrap">
+                                  <span className="text-[18px] font-semibold leading-none tabular-nums text-[#2563EB]">
+                                    {pick(m.key) !== null ? bFmt(pick(m.key) as number, 1) : '—'}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">cm</span>
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={openToday}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              数据录入
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                  {bodyRecTab === 'calendar' &&
+                    (() => {
+                      const [cy, cm] = bodyCalMonth.split('-').map((x) => parseInt(x, 10));
+                      const offset = (new Date(cy, cm - 1, 1).getDay() + 6) % 7;
+                      const dayCount = new Date(cy, cm, 0).getDate();
+                      const byDate = new Map(bodyRecords.map((r) => [r.date, r]));
+                      const bfDate = new Map(bodyData.rows.map((r) => [r.date, r]));
+                      const todayKey = localDateKey();
+                      const cells: (number | null)[] = [
+                        ...Array.from({ length: offset }, () => null),
+                        ...Array.from({ length: dayCount }, (_, i) => i + 1),
+                      ];
+                      while (cells.length % 7 !== 0) cells.push(null);
+                      const shiftMonth = (delta: number) => {
+                        const dt = new Date(cy, cm - 1 + delta, 1);
+                        setBodyCalMonth(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
+                      };
+                      // 点日历某一天：按当前页签（体重 / 体脂）打开对应的单指标录入页，
+                      // 和数据页那两张卡同一套控件；日期带着走，不再是旧的整页表单
+                      const openDate = (date: string) => openBodyMetric(bodyCalMetric, date);
+                      return (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[15px] font-semibold text-slate-900">
+                              {bodyCalMetric === 'weight' ? '体重日历' : '体脂日历'}
+                            </span>
+                            <div className="inline-flex items-center rounded-full bg-[#EDF1F6] p-1">
+                              {([
+                                ['weight', '体重'],
+                                ['bodyFat', '体脂'],
+                              ] as const).map(([k, label]) => (
+                                <button
+                                  key={k}
+                                  type="button"
+                                  onClick={() => setBodyCalMetric(k)}
+                                  className={`rounded-full px-3 py-1 text-[12px] font-semibold transition ${
+                                    bodyCalMetric === k ? 'bg-white text-[#2563EB] shadow-sm' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="rounded-2xl bg-white px-2 py-3">
+                            <div className="mb-2 flex items-center justify-between px-2">
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(-1)}
+                                className="grid h-8 w-8 place-items-center rounded-full bg-[#EDF1F6] text-slate-600 active:opacity-70"
+                              >
+                                <ChevronRight className="h-4 w-4 rotate-180" />
+                              </button>
+                              <span className="text-[15px] font-semibold tabular-nums text-slate-900">
+                                {cy} {cm}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(1)}
+                                className="grid h-8 w-8 place-items-center rounded-full bg-[#EDF1F6] text-slate-600 active:opacity-70"
+                              >
+                                <ChevronRight className="h-4 w-4" />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-7">
+                              {['一', '二', '三', '四', '五', '六', '日'].map((w) => (
+                                <span key={w} className="py-1 text-center text-[11px] font-medium text-slate-400">
+                                  {w}
+                                </span>
+                              ))}
+                              {cells.map((d, i) => {
+                                if (d === null) return <span key={`e${i}`} className="h-[56px]" />;
+                                const date = `${bodyCalMonth}-${String(d).padStart(2, '0')}`;
+                                const rec = byDate.get(date);
+                                const bfRow = bfDate.get(date);
+                                const raw = bodyCalMetric === 'weight'
+                                  ? (rec ? rec.weight : null)
+                                  : (bfRow && bfRow.bodyFat !== null && bfRow.bodyFat !== undefined ? bfRow.bodyFat : null);
+                                const val = raw === null || raw === undefined ? null : bFmt(raw, bodyCalMetric === 'weight' ? 2 : 1);
+                                const isToday = date === todayKey;
+                                return (
+                                  <button
+                                    key={date}
+                                    type="button"
+                                    onClick={() => openDate(date)}
+                                    className="flex h-[56px] flex-col items-center pt-1 active:opacity-60"
+                                  >
+                                    <span
+                                      className={
+                                        isToday
+                                          ? 'grid h-[22px] w-[22px] place-items-center rounded-full bg-[#2563EB] text-[12px] font-semibold text-white'
+                                          : 'grid h-[22px] w-[22px] place-items-center text-[15px] text-slate-800'
+                                      }
+                                    >
+                                      {d}
+                                    </span>
+                                    {val !== null && (
+                                      <span className="mt-0.5 text-[11px] font-semibold leading-none tabular-nums text-[#2563EB]">{val}</span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
               )}
             </div>
+          )}
+
+          {/* ---------------- 单指标录入整页（点数据页的体重 / 体脂率 / 围度卡进入） ---------------- */}
+          {bodyMetricKey && (
+            <BodyMetricPad
+              label={BODY_METRIC_META[bodyMetricKey].label}
+              unit={BODY_METRIC_META[bodyMetricKey].unit}
+              decimals={BODY_METRIC_META[bodyMetricKey].decimals}
+              date={bodyMetricDate}
+              value={bodyMetricVal}
+              history={bodyMetricHistory(bodyMetricKey)}
+              onChangeDate={bodyMetricChangeDate}
+              onChangeValue={setBodyMetricVal}
+              onPickRow={(d, v) => {
+                setBodyMetricDate(d);
+                setBodyMetricVal(String(v));
+              }}
+              onDeleteRow={removeBodyMetricValue}
+              onCancel={() => setBodyMetricKey(null)}
+              onConfirm={saveBodyMetric}
+            />
           )}
 
           {/* ---------------- 身体记录录入整页（版式参考「记录身体数据」） ---------------- */}
@@ -14420,31 +14607,29 @@ export default function App() {
             const threeFull = three.every((v) => String(v).trim() !== '');
             const sfSum = threeFull ? Number(d.sfChest) + Number(d.sfAbdomen) + Number(d.sfThigh) : null;
             const sfLook = bodyLookupSkinfold(sfSum);
-            const inputCls = 'w-[104px] rounded-lg bg-[#F2F3F5] px-3 py-2 text-right text-[13px] font-semibold tabular-nums text-[#0F172A] outline-none placeholder:font-normal placeholder:text-[#94A3B8]';
             const secTitle = (t: string) => (
               <div className="flex items-center gap-1.5">
                 <span className="h-3 w-[3px] rounded-full bg-[#2563EB]" />
                 <span className="text-[13px] font-bold text-[#0F172A]">{t}</span>
               </div>
             );
-            const numRow = (label: string, unit: string, value: string, onValue: (v: string) => void, prev: string) => (
+            // 每一格数字都点开内置键盘（和摄入页克重键盘同一套），不再用系统输入法
+            const numRow = (label: string, unit: string, value: string, key: keyof BodyDraft, prev: string, decimals = 1) => (
               <div className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold text-[#0F172A]">{label}</div>
                   <div className="mt-0.5 truncate text-[11px] tabular-nums text-[#64748B]">{prev}</div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <input
-                    type="number"
-                    step="0.1"
-                    inputMode="decimal"
-                    placeholder="输入"
-                    value={value}
-                    onChange={(e) => onValue(e.target.value)}
-                    className={inputCls}
-                  />
+                <button
+                  type="button"
+                  onClick={() => setBodyFieldPad({ key, label, unit, decimals })}
+                  className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#F2F3F5] px-3 py-2 active:opacity-70"
+                >
+                  <span className={`min-w-[56px] text-right text-[13px] font-semibold tabular-nums ${String(value).trim() === '' ? 'text-[#94A3B8]' : 'text-[#0F172A]'}`}>
+                    {String(value).trim() === '' ? '—' : value}
+                  </span>
                   <span className="w-5 text-[12px] font-medium text-[#64748B]">{unit}</span>
-                </div>
+                </button>
               </div>
             );
             const thumb = (src: string, i: number) => (
@@ -14500,33 +14685,33 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* 照片：三个角度分别一排，同一角度可挂多张 */}
+                  {/* 照片：三个角度的添加格横排一行，同一角度可挂多张 */}
                   <div className="rounded-xl bg-white px-4 py-3.5">
                     {secTitle('照片')}
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-3 flex items-start gap-2">
                       {[0, 1, 2].map((a) => {
                         const ats = photos.map((p, i) => ({ p, i })).filter((x) => x.p.angle === a);
                         return (
-                          <div key={a} className="flex items-center gap-2">
-                            <span className="w-11 shrink-0 text-[11px] font-medium text-[#64748B]">{bodyPhotoAngleName(a)}</span>
-                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                              {ats.map(({ p, i }) => (
-                                <div key={`${a}-${i}`} className="w-[60px]">
-                                  {thumb(p.src, i)}
-                                </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  bodyPhotoAngleTarget.current = a;
-                                  bodyPhotoInputRef.current?.click();
-                                }}
-                                aria-label={`${bodyPhotoAngleName(a)} 添加照片`}
-                                className="flex h-[60px] w-[60px] shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#F2F3F5] text-[#94A3B8] active:bg-[#E7ECF3]"
-                              >
-                                <Plus className="h-5 w-5" />
-                              </button>
-                            </div>
+                          <div key={a} className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                bodyPhotoAngleTarget.current = a;
+                                bodyPhotoInputRef.current?.click();
+                              }}
+                              aria-label={`${bodyPhotoAngleName(a)} 添加照片`}
+                              className="flex h-[72px] w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl bg-[#F2F3F5] text-[#94A3B8] active:bg-[#E7ECF3]"
+                            >
+                              <Plus className="h-5 w-5" />
+                              <span className="text-[11px] font-medium text-[#64748B]">{bodyPhotoAngleName(a)}</span>
+                            </button>
+                            {ats.length > 0 && (
+                              <div className="mt-1.5 grid grid-cols-2 gap-1">
+                                {ats.map(({ p, i }) => (
+                                  <div key={`${a}-${i}`}>{thumb(p.src, i)}</div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -14556,27 +14741,25 @@ export default function App() {
                   <div className="rounded-xl bg-white px-4 py-3.5">
                     {secTitle('体重与体脂率')}
                     <div className="mt-1 divide-y divide-[#EEF1F5]">
-                      {numRow('体重', 'kg', d.weight, (v) => setBodyRecDraft({ ...d, weight: v }), bodyFieldPrev('weight', ' kg'))}
+                      {numRow('体重', 'kg', d.weight, 'weight', bodyFieldPrev('weight', ' kg'), 2)}
                       {bodyMoreOpen &&
-                        numRow('体脂率', '%', d.customBf, (v) => setBodyRecDraft({ ...d, customBf: v }), bodyFieldPrev('customBf', ' %'))}
+                        numRow('体脂率', '%', d.customBf, 'customBf', bodyFieldPrev('customBf', ' %'), 1)}
                     </div>
                     {bodyMoreOpen && (
                       <div className="mt-1 border-t border-[#EEF1F5] pt-3">
                         {secTitle('三点皮褶')}
                         <div className="mt-3 grid grid-cols-4 gap-2">
                           {([['胸', 'sfChest'], ['腹', 'sfAbdomen'], ['腿', 'sfThigh']] as const).map(([label, key]) => (
-                            <label key={key} className="block">
+                            <div key={key}>
                               <span className="block text-[11px] font-medium text-[#64748B]">{label}</span>
-                              <input
-                                type="number"
-                                step="0.5"
-                                inputMode="decimal"
-                                placeholder="mm"
-                                value={d[key]}
-                                onChange={(e) => setBodyRecDraft({ ...d, [key]: e.target.value } as BodyDraft)}
-                                className="mt-1 w-full rounded-lg bg-[#F2F3F5] px-2 py-2 text-center text-[13px] font-semibold tabular-nums text-[#0F172A] outline-none placeholder:font-normal placeholder:text-[#94A3B8]"
-                              />
-                            </label>
+                              <button
+                                type="button"
+                                onClick={() => setBodyFieldPad({ key, label: `三点皮褶 · ${label}`, unit: 'mm', decimals: 1 })}
+                                className="mt-1 flex h-[38px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#F2F3F5] text-[13px] font-semibold tabular-nums text-[#0F172A] active:opacity-70"
+                              >
+                                {String(d[key]).trim() === '' ? '—' : d[key]}
+                              </button>
+                            </div>
                           ))}
                           <div>
                             <span className="block text-[11px] font-medium text-[#64748B]">合计</span>
@@ -14606,27 +14789,28 @@ export default function App() {
                       <div className="rounded-xl bg-white px-4 py-3.5">
                         {secTitle('身体围度')}
                         <div className="mt-1 divide-y divide-[#EEF1F5]">
-                          {numRow('腰围', 'cm', d.waist, (v) => setBodyRecDraft({ ...d, waist: v }), bodyFieldPrev('waist', ' cm'))}
-                          {numRow('臀围', 'cm', d.hip, (v) => setBodyRecDraft({ ...d, hip: v }), bodyFieldPrev('hip', ' cm'))}
-                          {numRow('胸围', 'cm', d.chest, (v) => setBodyRecDraft({ ...d, chest: v }), bodyFieldPrev('chest', ' cm'))}
-                          {numRow('肩宽', 'cm', d.shoulder, (v) => setBodyRecDraft({ ...d, shoulder: v }), bodyFieldPrev('shoulder', ' cm'))}
+                          {numRow('腰围', 'cm', d.waist, 'waist', bodyFieldPrev('waist', ' cm'), 1)}
+                          {numRow('臀围', 'cm', d.hip, 'hip', bodyFieldPrev('hip', ' cm'), 1)}
+                          {numRow('胸围', 'cm', d.chest, 'chest', bodyFieldPrev('chest', ' cm'), 1)}
+                          {numRow('肩宽', 'cm', d.shoulder, 'shoulder', bodyFieldPrev('shoulder', ' cm'), 1)}
                         </div>
                       </div>
 
                       <div className="rounded-xl bg-white px-4 py-3.5">
                         {secTitle('四肢围度')}
                         <div className="mt-1 divide-y divide-[#EEF1F5]">
-                          {numRow('手臂围', 'cm', d.arm, (v) => setBodyRecDraft({ ...d, arm: v }), bodyFieldPrev('arm', ' cm'))}
-                          {numRow('大腿围', 'cm', d.thigh, (v) => setBodyRecDraft({ ...d, thigh: v }), bodyFieldPrev('thigh', ' cm'))}
-                          {numRow('小腿围', 'cm', d.calf, (v) => setBodyRecDraft({ ...d, calf: v }), bodyFieldPrev('calf', ' cm'))}
+                          {numRow('手臂围', 'cm', d.arm, 'arm', bodyFieldPrev('arm', ' cm'), 1)}
+                          {numRow('小臂围', 'cm', d.forearm, 'forearm', bodyFieldPrev('forearm', ' cm'), 1)}
+                          {numRow('大腿围', 'cm', d.thigh, 'thigh', bodyFieldPrev('thigh', ' cm'), 1)}
+                          {numRow('小腿围', 'cm', d.calf, 'calf', bodyFieldPrev('calf', ' cm'), 1)}
                         </div>
                       </div>
 
                       <div className="rounded-xl bg-white px-4 py-3.5">
                         {secTitle('热量与消耗')}
                         <div className="mt-1 divide-y divide-[#EEF1F5]">
-                          {numRow('热量摄入', 'kcal', d.intake, (v) => setBodyRecDraft({ ...d, intake: v }), bodyFieldPrev('intake', ' kcal'))}
-                          {numRow('运动消耗', 'kcal', d.exercise, (v) => setBodyRecDraft({ ...d, exercise: v }), bodyFieldPrev('exercise', ' kcal'))}
+                          {numRow('热量摄入', 'kcal', d.intake, 'intake', bodyFieldPrev('intake', ' kcal'), 0)}
+                          {numRow('运动消耗', 'kcal', d.exercise, 'exercise', bodyFieldPrev('exercise', ' kcal'), 0)}
                         </div>
                       </div>
 
@@ -15371,44 +15555,54 @@ export default function App() {
                   <ChevronLeft className="h-5 w-5" />
                 </button>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-[#0F172A]">身体参数</div>
-                  <p className="mt-0.5 text-[10px] text-[#64748B]">改完实时重算全站 BMR、TDEE 与建议摄入区间，不影响每日目标</p>
+                  <div className="text-sm font-bold text-[#0F172A]">参数设置</div>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden bg-white px-4 pb-2 pt-3" data-param-noscroll="1">
-                <div className="mb-2 rounded-xl  bg-slate-50 p-2">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-5 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-param-noscroll="1">
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                    {([
+                      { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white' },
+                      { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white' },
+                    ]).map((o) => (
+                      <button
+                        key={o.v}
+                        type="button"
+                        onClick={() => setBodyParamDraft({ ...bodyParamDraft, mode: o.v })}
+                        className={`h-14 w-full cursor-pointer rounded-xl text-[14px] font-bold transition ${
+                          bodyParamDraft.mode === o.v ? o.on : 'bg-[#F1F5F9] text-slate-500'
+                        }`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                </div>
+                <div className="mb-2 rounded-xl bg-slate-50 p-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-700">训练周期</span>
-                    <div className="inline-flex gap-1 rounded-lg bg-white p-0.5">
-                      {([
-                        { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white' },
-                        { v: 'bulk' as const, label: '增肌期', on: 'bg-[#28255a] text-white' },
-                      ]).map((o) => (
+                    <span className="text-[11px] font-medium text-slate-700">基准日期</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={bodyParamDraft.baseDate || ''}
+                        onChange={(e) => setBodyParamDraft({ ...bodyParamDraft, baseDate: e.target.value })}
+                        className="rounded-md bg-white px-2 py-1 text-[11px] tabular-nums text-slate-700 outline-none"
+                        aria-label="基准日期"
+                      />
+                      {bodyParamDraft.baseDate ? (
                         <button
-                          key={o.v}
                           type="button"
-                          onClick={() => setBodyParamDraft({ ...bodyParamDraft, mode: o.v })}
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                            bodyParamDraft.mode === o.v ? o.on : 'text-slate-500 hover:bg-slate-100'
-                          }`}
+                          onClick={() => setBodyParamDraft({ ...bodyParamDraft, baseDate: '' })}
+                          className="cursor-pointer rounded-md bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600"
                         >
-                          {o.label}
+                          清除
                         </button>
-                      ))}
+                      ) : null}
                     </div>
                   </div>
-                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-                    保存后全站 BMR、TDEE、建议摄入与本周规划立刻按新周期重算 · {bodyParamDraft.mode === 'bulk' ? '建议摄入 = TDEE + 增重盈余' : '建议摄入 = TDEE − 减脂缺口'}
-                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-2">
                   {([
-                    { key: 'height', label: '身高 (m)', step: '0.01' },
-                    { key: 'age', label: '年龄 (岁)', step: '1' },
                     { key: 'activityFactor', label: '活动系数', step: '0.05' },
-                    { key: 'exerciseKcal', label: '默认运动 (kcal/日)', step: '10' },
                     { key: 'targetBf', label: '目标体脂率 (%)', step: '0.5' },
-                    { key: 'kcalPerKgFat', label: '每kg脂肪 (kcal)', step: '100' },
                     ...(bodyParamDraft.mode === 'bulk'
                       ? ([
                           { key: 'weeklyGainMinPct', label: '周增重下限 (%)', step: '0.05' },
@@ -15533,6 +15727,201 @@ export default function App() {
                     </div>
                   );
                 })()}
+
+                {/* 目标模拟器：从概览搬进来，常展开；只做推演，不写回参数 */}
+                {(() => {
+                  const nw = bodyData.nextWeek;
+                  if (!nw) return null;
+                  const p = bodyParamDraft;
+                  const isBulkSim = p.mode === 'bulk';
+                  const kcalPerKgSim = Number(p.kcalPerKgFat) || 7700;
+                  const curLeanSim = bodyData.summary?.curLean ?? null;
+                  const etaOfSim = (weeks: number) =>
+                    bodyFmtDate(new Date(bodyParseDate(nw.baseDate).getTime() + Math.round(weeks * 7) * 86400000));
+                  let simTargetW = nw.baseWeight;
+                  let simIntake = nw.tdee;
+                  let simEta = '—';
+                  if (isBulkSim) {
+                    const weeklyGainKg = (nw.baseWeight * Number(simBulkWeeklyRate || 0)) / 100;
+                    const dailySurplus = (weeklyGainKg * kcalPerKgSim) / 7;
+                    simTargetW = nw.baseWeight + Number(simBulkGainKg || 0);
+                    simIntake = nw.tdee + dailySurplus;
+                    const weeks = weeklyGainKg > 0 ? Number(simBulkGainKg || 0) / weeklyGainKg : 0;
+                    simEta = weeks > 0 ? etaOfSim(weeks) : '—';
+                  } else {
+                    const weeklyLossKg = (nw.baseWeight * Number(simWeeklyRate || 0)) / 100;
+                    const dailyDeficit = (weeklyLossKg * kcalPerKgSim) / 7;
+                    const tW = curLeanSim !== null ? curLeanSim / (1 - Number(simTargetBf || 0) / 100) : nw.baseWeight;
+                    simTargetW = tW;
+                    const lossNeeded = nw.baseWeight - tW;
+                    simIntake = nw.tdee - dailyDeficit;
+                    const weeks = lossNeeded > 0 && weeklyLossKg > 0 ? lossNeeded / weeklyLossKg : 0;
+                    simEta = weeks > 0 ? etaOfSim(weeks) : '已达成';
+                  }
+                  const simCards = [
+                    { label: `计算基准 ${nw.baseDate.replace(/-/g, '/')}`, value: `${bFmt(nw.baseWeight, 2)} kg`, blue: false },
+                    { label: '预计目标体重', value: `${bFmt(simTargetW, 2)} kg`, blue: true },
+                    { label: '模拟每日摄入', value: `${bFmt(simIntake, 0)} kcal`, blue: true },
+                    { label: '预计达标时间', value: simEta, blue: false },
+                  ];
+                  return (
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-700">{isBulkSim ? '增肌目标模拟器' : '目标模拟器'}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isBulkSim) {
+                              setSimBulkGainKg(3);
+                              setSimBulkWeeklyRate(0.3);
+                            } else {
+                              setSimTargetBf(10);
+                              setSimWeeklyRate(0.9);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#F1F5F9] px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          复位滑块
+                        </button>
+                      </div>
+                      <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                        {isBulkSim ? (
+                          <>
+                            <label className="rounded-xl bg-slate-50 p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] text-slate-600">本轮目标增重</span>
+                                <span className="text-xs font-bold tabular-nums text-slate-900">+{bFmt(simBulkGainKg, 1)} kg</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="1"
+                                max="8"
+                                step="0.5"
+                                value={simBulkGainKg}
+                                onChange={(e) => setSimBulkGainKg(Number(e.target.value))}
+                                style={rangeStyle(simBulkGainKg, 1, 8)}
+                                className="rm-ios-range mt-2 w-full"
+                              />
+                              <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
+                                <span>1</span>
+                                <span>8 kg</span>
+                              </div>
+                            </label>
+                            <label className="rounded-xl bg-slate-50 p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] text-slate-600">每周增肌速率</span>
+                                <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simBulkWeeklyRate, 2)} %/周</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="0.1"
+                                max="1"
+                                step="0.01"
+                                value={simBulkWeeklyRate}
+                                onChange={(e) => setSimBulkWeeklyRate(Number(e.target.value))}
+                                style={rangeStyle(simBulkWeeklyRate, 0.1, 1)}
+                                className="rm-ios-range mt-2 w-full"
+                              />
+                              <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
+                                <span>0.1</span>
+                                <span>1.0 %/周</span>
+                              </div>
+                            </label>
+                          </>
+                        ) : (
+                          <>
+                            <label className="rounded-xl bg-slate-50 p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] text-slate-600">目标体脂率</span>
+                                <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simTargetBf, 1)} %</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="7"
+                                max="22"
+                                step="0.5"
+                                value={simTargetBf}
+                                onChange={(e) => setSimTargetBf(Number(e.target.value))}
+                                style={rangeStyle(simTargetBf, 7, 22)}
+                                className="rm-ios-range mt-2 w-full"
+                              />
+                              <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
+                                <span>7%</span>
+                                <span>22%</span>
+                              </div>
+                            </label>
+                            <label className="rounded-xl bg-slate-50 p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] text-slate-600">每周减重速率</span>
+                                <span className="text-xs font-bold tabular-nums text-slate-900">{bFmt(simWeeklyRate, 2)} %/周</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="0.4"
+                                max="1.9"
+                                step="0.01"
+                                value={simWeeklyRate}
+                                onChange={(e) => setSimWeeklyRate(Number(e.target.value))}
+                                style={rangeStyle(simWeeklyRate, 0.4, 1.9)}
+                                className="rm-ios-range mt-2 w-full"
+                              />
+                              <div className="mt-1 flex justify-between text-[10px] tabular-nums text-slate-400">
+                                <span>0.4</span>
+                                <span>1.9 %/周</span>
+                              </div>
+                            </label>
+                          </>
+                        )}
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+                        {simCards.map((it) => (
+                          <div key={it.label} className="rounded-lg bg-slate-50 px-2 py-1.5">
+                            <div className="text-[11px] text-slate-600">{it.label}</div>
+                            <div className={`text-sm font-bold ${it.blue ? 'text-blue-700' : 'text-slate-900'}`}>{it.value}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+                {/* 基准身体：身高 / 年龄 / 默认运动 折成一行，平时不展开，放在最下方 */}
+                <div className="mt-2 rounded-xl bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => setBodyBaseOpen((v) => !v)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5"
+                  >
+                    <span className="text-[11px] font-medium text-slate-700">基准身体</span>
+                    <span className="flex items-center gap-1.5 text-[12px] font-semibold tabular-nums text-slate-900">
+                      <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${bodyBaseOpen ? 'rotate-180' : ''}`} />
+                    </span>
+                  </button>
+                  {bodyBaseOpen && (
+                    <div className="grid grid-cols-2 gap-2 px-3 pb-3">
+                      {([
+                        { key: 'height', label: '身高 (m)', step: '0.01' },
+                        { key: 'age', label: '年龄 (岁)', step: '1' },
+                        { key: 'exerciseKcal', label: '默认运动 (kcal/日)', step: '10' },
+                      ] as const).map((f) => (
+                        <label key={f.key} className="block">
+                          <span className="mb-1 block text-[11px] text-slate-600">{f.label}</span>
+                          <input
+                            type="number"
+                            step={f.step}
+                            value={String(bodyParamDraft[f.key as keyof BodyParams])}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setBodyParamDraft({ ...bodyParamDraft, [f.key]: isNaN(v) ? 0 : v } as BodyParams);
+                            }}
+                            className="w-full rounded-lg bg-white px-3 py-1.5 text-sm tabular-nums"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
               </div>
               <div className="flex shrink-0 items-center gap-2  bg-white px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                 <button type="button" onClick={saveBodyParams} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
@@ -15979,19 +16368,11 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void runBodyDiag(bSyncCfg)}
-                      title="检查令牌、仓库、分支与文件是否可读"
+                      title="按顺序检查令牌、仓库、分支与文件，把失败原因说清楚"
                       className="inline-flex items-center justify-center gap-0.5 rounded-lg  bg-[#F1F5F9] py-2 text-[10px] font-bold text-[#1D4ED8] cursor-pointer"
                     >
                       <Search className="h-3 w-3" />
-                      测试
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runBodyPush(bSyncCfg)}
-                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#2563EB] py-2 text-[10px] font-bold text-white cursor-pointer"
-                    >
-                      <CloudUpload className="h-3 w-3" />
-                      上传
+                      自检
                     </button>
                     <button
                       type="button"
@@ -16000,6 +16381,14 @@ export default function App() {
                     >
                       <CloudDownload className="h-3 w-3" />
                       拉取
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runBodyPush(bSyncCfg)}
+                      className="inline-flex items-center justify-center gap-0.5 rounded-lg bg-[#2563EB] py-2 text-[10px] font-bold text-white cursor-pointer"
+                    >
+                      <CloudUpload className="h-3 w-3" />
+                      上传
                     </button>
                   </div>
                   {bSyncDiag && (
@@ -16062,6 +16451,17 @@ export default function App() {
                           <Copy className="h-2.5 w-2.5" />
                           沿用上面的令牌
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBSyncDraft({ ...bSyncDraft, token: '', enabled: false });
+                            setBSyncState({ kind: 'idle', text: '已清空令牌草稿，点「保存配置」才生效', at: Date.now() });
+                          }}
+                          className="inline-flex items-center gap-0.5 rounded-md  bg-[#F1F5F9] px-1.5 py-0.5 text-[9px] font-bold text-[#475569] cursor-pointer"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                          清除令牌
+                        </button>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <input
@@ -16081,6 +16481,28 @@ export default function App() {
                           {showBodyToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           {showBodyToken ? '隐藏' : '显示'}
                         </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const tok = bSyncDraft.token.trim();
+                            if (!tok) {
+                              setBSyncState({ kind: 'err', text: '还没填令牌', at: Date.now() });
+                              return;
+                            }
+                            const ok = await copyTextToClipboard(tok);
+                            setBSyncState({
+                              kind: ok ? 'ok' : 'err',
+                              text: ok ? `令牌已复制（${tok.length} 字符）` : '复制失败，请点「显示」后手动选中复制',
+                              at: Date.now(),
+                            });
+                            if (ok) setShowBodyToken(true);
+                          }}
+                          title="复制令牌"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg  bg-[#F1F5F9] px-2 py-1.5 text-[10px] font-bold text-[#475569] cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          复制
+                        </button>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                         <button
@@ -16093,14 +16515,11 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setBSyncDraft({ ...bSyncDraft, token: '', enabled: false });
-                            setBSyncState({ kind: 'idle', text: '已清空令牌草稿，点「保存配置」才生效', at: Date.now() });
-                          }}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#EFF5FF] py-2 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
+                          onClick={() => setBSyncPanelOpen(false)}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg  bg-[#F8FAFC] py-2 text-[11px] font-bold text-[#475569] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
-                          清除令牌
+                          取消
                         </button>
                       </div>
                     </div>
@@ -19240,6 +19659,18 @@ export default function App() {
           );
         })()}
 
+
+        {/* ---------------- PAGE: 记录身体数据里的单格录入（和摄入页克重键盘同一套） ---------------- */}
+        {bodyFieldPad && bodyRecDraft && (
+          <BodyFieldPad
+            label={bodyFieldPad.label}
+            unit={bodyFieldPad.unit}
+            decimals={bodyFieldPad.decimals}
+            value={String(bodyRecDraft[bodyFieldPad.key] ?? '')}
+            onChange={(v) => setBodyRecDraft((cur) => (cur ? ({ ...cur, [bodyFieldPad.key]: v } as BodyDraft) : cur))}
+            onClose={() => setBodyFieldPad(null)}
+          />
+        )}
 
         {/* ---------------- PAGE: 记录体重（摄入页顶部卡点开，自带数字键盘；目标都在「其他营养素 · 编辑」） ---------------- */}
         {weightPad !== null && (
