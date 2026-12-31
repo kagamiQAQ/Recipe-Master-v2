@@ -2437,7 +2437,7 @@ function BodyMetricPad(props: {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
         {history.length === 0 ? (
           <div className="pt-4 text-[14px] font-medium text-[#0F172A]">暂无记录</div>
         ) : (
@@ -10347,8 +10347,9 @@ export default function App() {
           backgroundColor: theme.heroBg,
           color: theme.heroText,
           paddingTop: 'env(safe-area-inset-top, 0px)',
+          touchAction: 'none',
         }}
-        className={`fixed left-0 right-0 top-0 z-30  shadow-lg transition-transform duration-200 ${
+        className={`fixed left-0 right-0 top-0 z-30 overflow-hidden overscroll-none shadow-lg transition-transform duration-200 ${
           showStickyBar && tab === 'recipe' ? 'translate-y-0' : '-translate-y-full pointer-events-none'
         }`}
       >
@@ -10397,7 +10398,7 @@ export default function App() {
         {/* Scrollable Content：整页唯一的滚动容器，window 不再滚动 */}
         <main
           ref={mainRef}
-          className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-none p-2.5"
+          className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-2.5"
           style={{
             paddingBottom: pickerStage
               ? 'calc(0.75rem + env(safe-area-inset-bottom, 0px))'
@@ -11895,7 +11896,7 @@ export default function App() {
                 <div className="flex min-h-0 flex-1 items-stretch gap-2 pt-3">
                   {/* 左：分类竖栏，固定，自己滚 */}
                   <div className="flex w-[68px] shrink-0 flex-col">
-                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-none">
+                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
                     {railList.map((it) => {
                       const on = it.id === activeCat;
                       return (
@@ -11929,7 +11930,7 @@ export default function App() {
                       </span>
                       <SortPills value={catalogSort} onChange={setCatalogSort} />
                     </div>
-                    <div ref={catalogListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-none pb-1">
+                    <div ref={catalogListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1">
                     {shownList.length === 0 ? (
                       <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
                         <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的配方' : '这个分类下还没配方'}</p>
@@ -15047,7 +15048,7 @@ export default function App() {
                     }}
                   />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   {!groups.length && (
                     <div className="pt-16">
                       <button
@@ -15270,7 +15271,7 @@ export default function App() {
                     <ArrowLeftRight className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   <div className="rounded-2xl bg-white p-3">
                     <div className="grid grid-cols-2 gap-2">
                       {(['A', 'B'] as const).map((k) => {
@@ -15401,7 +15402,7 @@ export default function App() {
                     恢复默认
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-none px-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2.5">
+                <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] pt-2.5">
                   {/* 计划用量 */}
                   <div className="rounded-2xl bg-white p-3.5">
                     <div className="mb-2.5 flex items-center gap-1.5">
@@ -16742,7 +16743,7 @@ export default function App() {
               </div>
 
               {pantrySub === 'dish' ? (
-                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-none pt-3">
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pt-3">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -16878,7 +16879,7 @@ export default function App() {
                       <div className="flex min-h-0 w-full items-stretch gap-2">
                         {/* 左：分类竖栏（中餐用粗分类，烘焙用它自己的细分类）；固定，自己滚 */}
                         <div className="flex w-[68px] shrink-0 flex-col">
-                          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-none">
+                          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
                           {[{ id: 'all', label: '全部' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {
                             const on = it.id === activeCat;
                             return (
@@ -16917,7 +16918,7 @@ export default function App() {
                           </div>
                           <div
                             ref={pantryListRef}
-                            className="min-h-0 flex-1 overflow-y-auto overscroll-none pb-1"
+                            className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1"
                           >
                           {shown.length === 0 ? (
                             <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
@@ -17445,8 +17446,8 @@ export default function App() {
                 {/* 下滑后浮出的实时碳蛋脂条：热量胶囊 + 碳/蛋/脂 三条明显进度条，超目标转红 */}
                 {intakeFloat && (
                   <div
-                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)', backgroundColor: theme.heroBg, color: theme.heroText }}
-                    className="fixed inset-x-0 top-0 z-30  shadow-lg"
+                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)', backgroundColor: theme.heroBg, color: theme.heroText, touchAction: 'none' }}
+                    className="fixed inset-x-0 top-0 z-30 overflow-hidden overscroll-none shadow-lg"
                   >
                     <div className="mx-auto max-w-xl px-3 py-1.5">
                       <div className="flex items-center gap-1.5">
@@ -18111,8 +18112,9 @@ export default function App() {
             backgroundColor: theme.navBg,
             borderColor: theme.navBorder,
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+            touchAction: 'none',
           }}
-          className="fixed bottom-0 left-0 right-0 z-30 border-t shadow-[0_-4px_16px_rgba(74,52,16,0.08)] transition-colors duration-200"
+          className="fixed bottom-0 left-0 right-0 z-30 overflow-hidden overscroll-none border-t shadow-[0_-4px_16px_rgba(74,52,16,0.08)] transition-colors duration-200"
         >
           <div className="mx-auto grid max-w-xl grid-cols-5 h-16">
             {(
@@ -18771,7 +18773,7 @@ export default function App() {
                   />
                 </div>
               </div>
-              <div ref={pickListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-none px-2.5 pb-4">
+              <div ref={pickListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
                 <div className="flex items-start gap-2">
                   <div className="sticky top-0 w-[68px] shrink-0 space-y-0.5">
                     {[{ id: 'all', label: '全部' }, ...railCats.map((c) => ({ id: c, label: c === DISH_ING_CAT ? '成品' : c }))].map((it) => {

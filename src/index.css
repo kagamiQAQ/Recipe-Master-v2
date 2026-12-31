@@ -15,7 +15,6 @@ html,
 body {
   height: 100%;
   overflow: hidden;
-  overscroll-behavior: none;
 }
 
 #root {
@@ -48,16 +47,8 @@ html {
   height: 0 !important;
 }
 
-/* 滚到边界就不再「拉扯」：Android WebView 的边缘拉伸/回弹、iOS 橡皮筋、
-   以及底栏上方列表拖到底还会带着整页一起弹，全部关掉。
-   contain 只挡滚动链，仍允许本地回弹，所以统一用 none。 */
-*,
-*::before,
-*::after {
-  overscroll-behavior: none !important;
-}
-
-/* Global disable of native long-press text selection / copy-paste callout */
+/* 拉扯效果不在这里统一禁止：只有底部导航与顶部浮条自己挡
+   （touch-action:none + overflow:hidden + overscroll-none），其余容器照旧走浏览器默认手感 */
 html, body, #root, #root * {
   -webkit-user-select: none;
   user-select: none;

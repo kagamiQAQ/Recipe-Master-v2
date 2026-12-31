@@ -88,8 +88,6 @@ jobs:
                   <item name="android:statusBarColor">@android:color/transparent</item>
                   <item name="android:navigationBarColor">@android:color/transparent</item>
                   <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-                  <!-- 关掉 WebView 边缘拉伸/光晕：滚到边界不再「拉扯」 -->
-                  <item name="android:overScrollMode">never</item>
                   <item name="android:windowLightStatusBar">true</item>
                   <item name="android:windowLightNavigationBar">true</item>
               </style>
@@ -166,8 +164,6 @@ jobs:
 
                   WebView webView = getBridge().getWebView();
                   if (webView != null) {
-                      // 关掉 View 层 overscroll（Android 12+ 的边缘拉伸 / 光晕）
-                      webView.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
                       webView.addJavascriptInterface(new Object() {
                           @JavascriptInterface
                           public void setLightBars(final boolean isLight) {
