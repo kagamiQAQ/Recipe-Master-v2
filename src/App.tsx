@@ -1982,8 +1982,10 @@ function GramPad(props: {
   targets?: { kcal: number; c: number; p: number; f: number } | null;
 }) {
   const { title, name, sub, value, onChange, onCancel, onConfirm, per100, hint, presets, delta, baseTotals, targets, verb } = props;
-  // 临时算式：点「+ / -」后进入，键盘输入的是第二笔，第一次「完成」只结算成新克重，第二次才提交
+  // 临时算式：点「+ / -」后进入，键盘输入的是第二笔；「完成」一次就结算并提交
   const [expr, setExpr] = useState<{ op: '+' | '-'; rhs: string } | null>(null);
+  // 结算后的值要等父组件拿到新克重再提交，否则会读到结算前的旧值
+  const [commitPending, setCommitPending] = useState(false);
   const num = parseFloat(value);
   const base = Number.isFinite(num) ? num : 0;
   const rhsNum = expr ? parseFloat(expr.rhs) : NaN;
@@ -2023,15 +2025,27 @@ function GramPad(props: {
     if (value === '0') { onChange(k); return; }
     onChange(value + k);
   };
-  // 「完成」两段式：有临时算式先结算成新克重，再点一次才走 onConfirm
+  // 「完成」一次到位：有临时算式就先把算式结算成新克重，下一帧直接提交（不再要求点第二次）
   const finish = () => {
     if (expr) {
-      if (hasRhs) onChange(String(calc));
+      if (hasRhs) {
+        onChange(String(calc));
+        setExpr(null);
+        setCommitPending(true);
+        return;
+      }
       setExpr(null);
       return;
     }
     onConfirm();
   };
+  useEffect(() => {
+    if (!commitPending) return;
+    setCommitPending(false);
+    onConfirm();
+    // onConfirm 每次都可能是新函数，这里只跟提交标记走
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commitPending]);
   const preview = per100 && calc > 0
     ? { kcal: Math.round((per100.kcal * calc) / 100), c: trunc01((per100.c * calc) / 100), p: trunc01((per100.p * calc) / 100), f: trunc01((per100.f * calc) / 100) }
     : null;
@@ -7362,71 +7376,6 @@ export default function App() {
     [toastCustom, toastPresetEdits]
   );
 
-  // ---- 摄入记录跟随源头：食材/成品/配方的营养在外面被改了，已记下的那几笔自动重算 ----
-  // 只重算带源头的条目（src = ing / dish / recipe）；手动记的一笔、源头已删除的条目保留原快照
-  useEffect(() => {
-    const r2 = (v: number) => Math.round(v * 100) / 100;
-    const near = (a?: number, b?: number) => Math.abs((a || 0) - (b || 0)) < 0.005;
-    let changed = false;
-    const next = intakeLog.map((e) => {
-      let per: Record<string, number> | null = null;
-      let srcName = '';
-      if (e.src === 'dish' && e.dishId) {
-        const d = dishes.find((x) => x.id === e.dishId);
-        if (d) {
-          per = {
-            kcal: d.kcal || 0, c: d.c || 0, p: d.p || 0, f: d.f || 0, na: d.na || 0, fb: d.fb || 0,
-            ca: d.ca || 0, fe: d.fe || 0, zn: d.zn || 0, k: d.k || 0, mgo: d.mgo || 0, vc: d.vc || 0,
-          };
-          srcName = d.name;
-        }
-      } else if (e.src === 'ing' && e.ingKey) {
-        const ing = (CN_LIB[e.ingKey] || TOAST_LIB[e.ingKey]) as {
-          n?: string; c?: number; p?: number; f?: number; na?: number; fb?: number; ca?: number;
-          fe?: number; zn?: number; kp?: number; mgo?: number; vc?: number;
-        } | undefined;
-        if (ing) {
-          per = {
-            kcal: ingKcalPer100(ing as never), c: ing.c || 0, p: ing.p || 0, f: ing.f || 0, na: ing.na || 0,
-            fb: ing.fb || 0, ca: ing.ca || 0, fe: ing.fe || 0, zn: ing.zn || 0, k: ing.kp || 0,
-            mgo: ing.mgo || 0, vc: ing.vc || 0,
-          };
-          srcName = ing.n || '';
-        }
-      } else if (e.src === 'recipe' && e.recipeId) {
-        const cnR = allCnRecipeList.find((r) => r.id === e.recipeId);
-        const tR = cnR ? undefined : allToastRecipeList.find((r) => r.id === e.recipeId);
-        const rp = cnR
-          ? recipePer100('cn', (cnR.items || []) as { key: string; g: number }[], cnR.cookedW || 0, [])
-          : tR
-          ? recipePer100('toast', (tR.items || []) as { key: string; g: number }[], 0, tR.prefs || [])
-          : null;
-        if (rp) {
-          per = {
-            kcal: rp.kcal, c: rp.c, p: rp.p, f: rp.f, na: rp.na, fb: rp.fb, ca: rp.ca, fe: rp.fe,
-            zn: rp.zn, k: rp.kp, mgo: rp.mgo, vc: rp.vc,
-          };
-          srcName = (cnR || tR)?.name || '';
-        }
-      }
-      if (!per) return e;
-      const ratio = Math.max(0, e.g || 0) / 100;
-      const nv = {
-        kcal: r2(per.kcal * ratio), c: r2(per.c * ratio), p: r2(per.p * ratio), f: r2(per.f * ratio),
-        fb: r2(per.fb * ratio), na: r2(per.na * ratio), ca: r2(per.ca * ratio), fe: r2(per.fe * ratio),
-        zn: r2(per.zn * ratio), k: r2(per.k * ratio), mgo: r2(per.mgo * ratio), vc: r2(per.vc * ratio),
-      };
-      const same =
-        near(e.kcal, nv.kcal) && near(e.c, nv.c) && near(e.p, nv.p) && near(e.f, nv.f) &&
-        near(e.fb, nv.fb) && near(e.na, nv.na) && near(e.ca, nv.ca) && near(e.fe, nv.fe) &&
-        near(e.zn, nv.zn) && near(e.k, nv.k) && near(e.mgo, nv.mgo) && near(e.vc, nv.vc) &&
-        (!srcName || srcName === e.name);
-      if (same) return e;
-      changed = true;
-      return { ...e, ...nv, name: srcName || e.name };
-    });
-    if (changed) setIntakeLog(next);
-  }, [intakeLog, dishes, CN_LIB, TOAST_LIB, allCnRecipeList, allToastRecipeList, recipePer100]);
 
   useEffect(() => {
     if (isEditingToastYield) return;
@@ -10147,11 +10096,11 @@ export default function App() {
         if (x.id !== id) return x;
         if (!(base > 0)) return { ...x, g: v };
         const r = v / base;
-        const s = (n?: number) => Math.round(((n ?? 0) * r) * 10) / 10;
+        const s = (n?: number) => Math.round(((n ?? 0) * r) * 100) / 100;
         return {
           ...x,
           g: v,
-          kcal: Math.round(x.kcal * r),
+          kcal: s(x.kcal),
           c: s(x.c),
           p: s(x.p),
           f: s(x.f),
@@ -11851,10 +11800,6 @@ export default function App() {
                   className="-mx-2.5 -mt-2.5 shrink-0 space-y-3 px-2.5 pb-2 pt-2.5"
                   style={{ backgroundColor: theme.pageBg }}
                 >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#475569]">配方</span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-[#475569]">{mode === 'cn' ? '中餐' : '烘焙'}</span>
-                </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([['cn', '中餐'], ['toast', '烘焙']] as const).map(([k, label]) => (
                     <button
@@ -11994,22 +11939,6 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-center gap-1.5 pt-1 text-[10px] text-[#CBD5E1]">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      syncState.kind === 'ok' ? 'bg-[#3E7B5A]' : syncState.kind === 'err' ? 'bg-[#DC2626]' : 'bg-[#CBD5E1]'
-                    }`}
-                  />
-                  {syncState.kind === 'ok'
-                    ? `数据已同步 · ${new Date(syncState.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
-                    : syncState.kind === 'busy'
-                    ? '同步中…'
-                    : syncState.kind === 'err'
-                    ? `同步失败 · ${syncState.text || '看我的 → 云同步'}`
-                    : syncCfg.enabled
-                    ? '云同步已开启 · 待同步'
-                    : '仅本地保存 · 未开云同步'}
-                </div>
               </div>
             );
           })()}
@@ -14499,7 +14428,7 @@ export default function App() {
                             </button>
                           </div>
 
-                          <div className="relative mx-auto aspect-[2/3] w-full max-w-[430px]">
+                          <div className="relative mx-auto aspect-[2/3] w-[92%] max-w-[380px]">
                             <div
                               className="pointer-events-none absolute inset-y-0 left-[26.21%] w-[47.58%] bg-[#DEE8F5]"
                               style={{
@@ -15647,8 +15576,8 @@ export default function App() {
 
           {/* ---------------- 身体参数整页（从「身体 → 规划」进入，同「我的」那种子页：左右滑动 / 左边缘滑返回） ---------------- */}
           {bodyParamDraft && bodyParamPage && (
-            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
-              <div className="flex shrink-0 items-center gap-1.5  bg-white px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
+            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#EDF1F5]" style={{ marginTop: 0 }}>
+              <div className="flex shrink-0 items-center gap-1.5  bg-[#EDF1F5] px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-top,0px))] pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
                   onClick={() => {
@@ -15664,7 +15593,7 @@ export default function App() {
                   <div className="text-sm font-bold text-[#0F172A]">参数设置</div>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 pb-5 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-param-noscroll="1">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-[#EDF1F5] px-4 pb-5 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-param-noscroll="1">
                 <div className="mb-3 grid grid-cols-2 gap-2">
                     {([
                       { v: 'cut' as const, label: '减脂期', on: 'bg-blue-600 text-white' },
@@ -15682,7 +15611,7 @@ export default function App() {
                       </button>
                     ))}
                 </div>
-                <div className="mb-2 rounded-xl bg-slate-50 p-2">
+                <div className="mb-2 rounded-xl bg-white p-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-slate-700">基准日期</span>
                     <div className="flex items-center gap-1.5">
@@ -15690,7 +15619,7 @@ export default function App() {
                         type="date"
                         value={bodyParamDraft.baseDate || ''}
                         onChange={(e) => setBodyParamDraft({ ...bodyParamDraft, baseDate: e.target.value })}
-                        className="rounded-md bg-white px-2 py-1 text-[11px] tabular-nums text-slate-700 outline-none"
+                        className="rounded-md bg-[#F1F5F9] px-2 py-1 text-[11px] tabular-nums text-slate-700 outline-none"
                         aria-label="基准日期"
                       />
                       {bodyParamDraft.baseDate ? (
@@ -15731,12 +15660,12 @@ export default function App() {
                           const v = Number(e.target.value);
                           setBodyParamDraft({ ...bodyParamDraft, [f.key]: isNaN(v) ? 0 : v } as BodyParams);
                         }}
-                        className="w-full rounded-lg  bg-[#F1F5F9] px-3 py-1.5 text-sm tabular-nums"
+                        className="w-full rounded-lg bg-white px-3 py-1.5 text-sm tabular-nums"
                       />
                     </label>
                   ))}
                 </div>
-                <div className="mt-2 rounded-xl  bg-slate-50 p-2.5">
+                <div className="mt-2 rounded-xl  bg-white p-2.5">
                   <div className="text-[11px] font-medium text-slate-700">活动系数（1.2 久坐 / 1.375 轻活动 / 1.55 中等 / 1.725 高）</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {[
@@ -15773,7 +15702,7 @@ export default function App() {
                   const curLean = bodyData.summary?.curLean ?? null;
                   if (curW === null) {
                     return (
-                      <div className="mt-2 rounded-xl  bg-slate-50 p-2.5 text-[11px] text-slate-400">
+                      <div className="mt-2 rounded-xl  bg-white p-2.5 text-[11px] text-slate-400">
                         先记一条带体重的数据，这里才会实时预览换算结果
                       </div>
                     );
@@ -15795,7 +15724,7 @@ export default function App() {
                   const intakeLo = isBulkDraft ? tdee + defMin : tdee - defMax;
                   const intakeHi = isBulkDraft ? tdee + defMax : tdee - defMin;
                   return (
-                    <div className="mt-2 rounded-xl  bg-slate-50 p-2.5">
+                    <div className="mt-2 rounded-xl  bg-white p-2.5">
                       <div className="mb-1.5 flex items-center justify-between">
                         <span className="text-[11px] font-semibold text-slate-700">
                           实时换算预览 · {isBulkDraft ? '增肌期' : '减脂期'}
@@ -15871,7 +15800,7 @@ export default function App() {
                     { label: '预计达标时间', value: simEta, blue: false },
                   ];
                   return (
-                    <div className="mt-3">
+                    <div className="mt-2 rounded-xl bg-white p-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-medium text-slate-700">{isBulkSim ? '增肌目标模拟器' : '目标模拟器'}</span>
                         <button
@@ -15992,7 +15921,7 @@ export default function App() {
                   );
                 })()}
                 {/* 基准身体：身高 / 年龄 / 默认运动 折成一行，平时不展开，放在最下方 */}
-                <div className="mt-2 rounded-xl bg-slate-50">
+                <div className="mt-2 rounded-xl bg-white">
                   <button
                     type="button"
                     onClick={() => setBodyBaseOpen((v) => !v)}
@@ -16020,7 +15949,7 @@ export default function App() {
                               const v = Number(e.target.value);
                               setBodyParamDraft({ ...bodyParamDraft, [f.key]: isNaN(v) ? 0 : v } as BodyParams);
                             }}
-                            className="w-full rounded-lg bg-white px-3 py-1.5 text-sm tabular-nums"
+                            className="w-full rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-sm tabular-nums"
                           />
                         </label>
                       ))}
@@ -16029,7 +15958,7 @@ export default function App() {
                 </div>
 
               </div>
-              <div className="flex shrink-0 items-center gap-2  bg-white px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
+              <div className="flex shrink-0 items-center gap-2  bg-[#EDF1F5] px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]">
                 <button type="button" onClick={saveBodyParams} className="flex-1 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700">
                   保存参数
                 </button>
@@ -16686,11 +16615,7 @@ export default function App() {
                     {mode === 'cn' ? '中餐' : '烘焙'}
                   </span>
                 </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#475569]">食材库</span>
-                </div>
-              )}
+              ) : null}
               {/* 子分类：食材（中餐）/ 烘焙 / 成品熟重（选料时隐藏） */}
               {!pickerStage && (
               <div className="grid grid-cols-2 gap-1.5">
@@ -17131,7 +17056,6 @@ export default function App() {
                         <ModeIcon className="h-4 w-4 text-[#475569]" />
                         深度测算仪表盘
                       </h2>
-                      <span className="text-[10px] font-semibold tracking-wider text-[#475569]">LIVE DASHBOARD</span>
                     </div>
 
 
@@ -17252,7 +17176,6 @@ export default function App() {
                         <ModeIcon className="h-4 w-4 text-[#475569]" />
                         深度测算仪表盘
                       </h2>
-                      <span className="text-[10px] font-semibold tracking-wider text-[#475569]">LIVE DASHBOARD</span>
                     </div>
 
 
@@ -18736,9 +18659,7 @@ export default function App() {
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
-                  <span className="truncate text-sm font-bold text-[#0F172A]">食材库</span>
                 </div>
-                <span className="shrink-0 text-[11px] tabular-nums text-[#475569]">记进{mealLabel || '摄入'}</span>
               </div>
               <div className="shrink-0 space-y-3 px-2.5 pb-2.5 pt-2.5">
                 <div className="grid grid-cols-2 gap-1.5">
