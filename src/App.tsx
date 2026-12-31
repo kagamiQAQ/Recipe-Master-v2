@@ -4562,6 +4562,102 @@ function PantryTile({ name, kcal, c, p, f, defaultG, isEdited, onAdd, onLongEdit
   );
 }
 
+// ======================== PANTRY ROW（食材库列表行：点名 + kcal + 能量点 + 加号） ========================
+
+interface PantryRowProps {
+  name: string;
+  kcal: number;
+  defaultG: number;
+  isEdited?: boolean;
+  onAdd: () => void;
+  onLongEdit: () => void;
+}
+
+// 能量密度三档：低（<120）/ 中（120~300）/ 高（>300）kcal per 100g
+function pantryLevelColor(kcal: number) {
+  if (kcal < 120) return '#12B681';
+  if (kcal <= 300) return '#F29C0E';
+  return '#E73D3D';
+}
+
+function PantryRow({ name, kcal, defaultG, isEdited, onAdd, onLongEdit }: PantryRowProps) {
+  const timerRef = useRef<number | null>(null);
+  const longFiredRef = useRef(false);
+  const startXRef = useRef(0);
+  const startYRef = useRef(0);
+  const [pressing, setPressing] = useState(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPressing(false);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    startXRef.current = e.clientX;
+    startYRef.current = e.clientY;
+    longFiredRef.current = false;
+    setPressing(true);
+    timerRef.current = window.setTimeout(() => {
+      longFiredRef.current = true;
+      setPressing(false);
+      timerRef.current = null;
+      onLongEdit();
+    }, 420);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (Math.abs(e.clientX - startXRef.current) > 8 || Math.abs(e.clientY - startYRef.current) > 8) clearTimer();
+  };
+
+  const handleClick = () => {
+    if (longFiredRef.current) {
+      longFiredRef.current = false;
+      return;
+    }
+    onAdd();
+  };
+
+  return (
+    <button
+      type="button"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={clearTimer}
+      onPointerCancel={clearTimer}
+      onPointerLeave={clearTimer}
+      onClick={handleClick}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        backgroundColor: pressing ? '#EFF6FF' : 'transparent',
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
+      }}
+      className="flex w-full select-none items-center gap-2.5 px-3 py-2.5 text-left transition-colors cursor-pointer"
+      title="点按先填克重再加入配方 · 长按修改碳蛋脂/钠/默认克重"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1">
+          {isEdited && <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />}
+          <span className="truncate text-[13.5px] font-semibold leading-tight text-[#0F172A]">{name}</span>
+        </span>
+        <span className="mt-0.5 flex items-baseline gap-1 tabular-nums">
+          <span className="text-[12px] font-bold leading-none text-[#1D4ED8]">{fmtInt(kcal)}</span>
+          <span className="text-[10px] leading-none text-[#475569]">千卡/100克</span>
+          <span className="text-[10px] leading-none text-[#94A3B8]">· 默认 {fmt01(defaultG)}g</span>
+        </span>
+      </span>
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: pantryLevelColor(kcal) }} />
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
+        <Plus className="h-4 w-4" />
+      </span>
+    </button>
+  );
+}
+
 // ======================== DISH ROW (LONG-PRESS TO EDIT) ========================
 // 成品熟重一行：点按填克重记入摄入，长按改营养；删除放到编辑页左下角（卡片上不再挂图标）
 
@@ -4800,6 +4896,8 @@ export default function App() {
   const [meSub, setMeSub] = useState<'menu' | 'pantry'>('menu');
   // 食材库子分类：中餐食材 / 烘焙原料 / 成品熟重（原「成品熟重库」并入这里）
   const [pantrySub, setPantrySub] = useState<'cn' | 'toast' | 'dish'>('cn');
+  // 食材库左侧分类栏当前选中的分类（'all' = 全部）
+  const [pantryCat, setPantryCat] = useState<string>('all');
 
   // 离开「我的」时把页栈收回菜单层，滑动切页也不会停在食材库
   useEffect(() => {
@@ -16488,76 +16586,100 @@ export default function App() {
                     {pantrySub === 'cn' ? '创建食材' : '创建原料'}
                   </button>
 
-                  {(pantrySub === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER)
-                    .map((cat) => {
-                      const q = pantrySearch.trim().toLowerCase();
-                      const list =
-                        pantrySub === 'cn'
-                          ? Object.values(CN_LIB).filter(
-                              (i) =>
-                                !CN_HIDDEN_KEYS.has(i.k_id) &&
-                                i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
-                            )
-                          : Object.values(TOAST_LIB).filter(
-                              (i) => i.cat === cat && (!q || i.n.toLowerCase().includes(q) || cat.includes(q))
+                  {(() => {
+                    const cats: readonly string[] = pantrySub === 'cn' ? CN_CAT_ORDER : TOAST_CAT_ORDER;
+                    const q = pantrySearch.trim().toLowerCase();
+                    const allIng =
+                      pantrySub === 'cn'
+                        ? Object.values(CN_LIB).filter((i) => !CN_HIDDEN_KEYS.has(i.k_id))
+                        : Object.values(TOAST_LIB);
+                    const hit = allIng.filter((i) => !q || i.n.toLowerCase().includes(q) || i.cat.includes(q));
+                    const activeCat = cats.includes(pantryCat) ? pantryCat : 'all';
+                    const shown = activeCat === 'all' ? hit : hit.filter((i) => i.cat === activeCat);
+                    return (
+                      <div className="flex items-start gap-2">
+                        {/* 左：分类竖栏（构图参考分类清单，配色沿用项目） */}
+                        <div className="sticky top-2 w-[68px] shrink-0 space-y-0.5">
+                          {[{ id: 'all', label: '全部' }, ...cats.map((c) => ({ id: c, label: c }))].map((it) => {
+                            const on = it.id === activeCat;
+                            return (
+                              <button
+                                key={it.id}
+                                type="button"
+                                onClick={() => setPantryCat(it.id)}
+                                className={`relative w-full truncate rounded-md py-2 pl-2.5 pr-1.5 text-left text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                  on ? 'bg-white text-[#1D4ED8]' : 'text-[#475569]'
+                                }`}
+                              >
+                                <span
+                                  className={`absolute inset-y-1.5 left-0 w-[3px] rounded-full ${on ? 'bg-[#1D4ED8]' : 'bg-transparent'}`}
+                                />
+                                {it.label}
+                              </button>
                             );
-                      if (list.length === 0) return null;
-                      return (
-                        <div key={cat} className="space-y-1.5">
-                          <div className="flex items-center justify-between px-1">
-                            <span className="text-xs font-bold text-[#1D4ED8]">{cat}</span>
-                            <span className="text-[11px] text-[#475569]">{list.length} 项</span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                            {list.map((ing) => (
-                              <PantryTile
-                                key={ing.k_id}
-                                name={ing.n}
-                                kcal={ingKcalPer100(ing)}
-                                c={ing.c}
-                                p={ing.p}
-                                f={ing.f}
-                                defaultG={ing.g}
-                                isEdited={pantrySub === 'cn' ? Boolean(cnOverrides[ing.k_id]) : Boolean(toastOverrides[ing.k_id])}
-                                onAdd={() =>
-                                  setAddGramsTarget({
-                                    key: ing.k_id,
-                                    kind: pantrySub === 'cn' ? 'cn' : 'toast',
-                                    stage: pantrySub === 'cn' ? normalizeStage((ing as CnIng).stage, ing as CnIng) : undefined,
-                                    g: '',
-                                  })
-                                }
-                                onLongEdit={() =>
-                                  setEditIngTarget({
-                                    key: ing.k_id,
-                                    name: ing.n,
-                                    c: fmt01(ing.c),
-                                    p: fmt01(ing.p),
-                                    f: fmt01(ing.f),
-                                    na: pantrySub === 'cn' ? fmtInt((ing as CnIng).na) : '0',
-                                    addedSugar: fmt01(getAddedSugarPer100(ing)),
-                                    g: fmt01(ing.g),
-                                    hasNa: pantrySub === 'cn',
-                                    mode: pantrySub === 'cn' ? 'cn' : 'toast',
-                                    cat: ing.cat,
-                                    catBase: ing.cat,
-                                    micro: (() => {
-                                      const m = pickMicro(ing) as Record<string, number | undefined>;
-                                      const outM: Record<string, string> = {};
-                                      MICRO_KEYS.forEach((mk) => {
-                                        const v = m[mk];
-                                        if (typeof v === 'number' && isFinite(v)) outM[mk] = fmt01(v);
-                                      });
-                                      return outM;
-                                    })(),
-                                  })
-                                }
-                              />
-                            ))}
-                          </div>
+                          })}
                         </div>
-                      );
-                    })}
+                        {/* 右：食材列表（点按加克重 · 长按改营养） */}
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1.5 flex items-baseline justify-between px-1">
+                            <span className="text-[11px] font-bold text-[#1D4ED8]">{activeCat === 'all' ? '全部食材' : activeCat}</span>
+                            <span className="text-[11px] tabular-nums text-[#475569]">共 {shown.length} 项</span>
+                          </div>
+                          {shown.length === 0 ? (
+                            <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
+                              <p className="text-xs font-semibold text-[#475569]">这个分类下还没食材</p>
+                            </div>
+                          ) : (
+                            <div className="overflow-hidden rounded-xl bg-white">
+                              {shown.map((ing, idx) => (
+                                <div key={ing.k_id} className={idx === 0 ? '' : 'border-t border-[#F1F5F9]'}>
+                                  <PantryRow
+                                    name={ing.n}
+                                    kcal={ingKcalPer100(ing)}
+                                    defaultG={ing.g}
+                                    isEdited={pantrySub === 'cn' ? Boolean(cnOverrides[ing.k_id]) : Boolean(toastOverrides[ing.k_id])}
+                                    onAdd={() =>
+                                      setAddGramsTarget({
+                                        key: ing.k_id,
+                                        kind: pantrySub === 'cn' ? 'cn' : 'toast',
+                                        stage: pantrySub === 'cn' ? normalizeStage((ing as CnIng).stage, ing as CnIng) : undefined,
+                                        g: '',
+                                      })
+                                    }
+                                    onLongEdit={() =>
+                                      setEditIngTarget({
+                                        key: ing.k_id,
+                                        name: ing.n,
+                                        c: fmt01(ing.c),
+                                        p: fmt01(ing.p),
+                                        f: fmt01(ing.f),
+                                        na: pantrySub === 'cn' ? fmtInt((ing as CnIng).na) : '0',
+                                        addedSugar: fmt01(getAddedSugarPer100(ing)),
+                                        g: fmt01(ing.g),
+                                        hasNa: pantrySub === 'cn',
+                                        mode: pantrySub === 'cn' ? 'cn' : 'toast',
+                                        cat: ing.cat,
+                                        catBase: ing.cat,
+                                        micro: (() => {
+                                          const m = pickMicro(ing) as Record<string, number | undefined>;
+                                          const outM: Record<string, string> = {};
+                                          MICRO_KEYS.forEach((mk) => {
+                                            const v = m[mk];
+                                            if (typeof v === 'number' && isFinite(v)) outM[mk] = fmt01(v);
+                                          });
+                                          return outM;
+                                        })(),
+                                      })
+                                    }
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>
