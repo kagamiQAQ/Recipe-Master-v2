@@ -5787,8 +5787,6 @@ export default function App() {
   const [bodyRecTab, setBodyRecTab] = useState<'data' | 'calendar'>('data');
   const [bodyCalMonth, setBodyCalMonth] = useState<string>(localDateKey().slice(0, 7));
   const [bodyCalMetric, setBodyCalMetric] = useState<'weight' | 'bodyFat'>('weight');
-  // 录入页「记录更多身体数据」展开状态（默认收起，只留日期/照片/体重）
-  const [bodyMoreOpen, setBodyMoreOpen] = useState(false);
   // 最近一次更新的体重（按日期取最新一条有体重的记录），新记录默认带出来
   const latestBodyWeight = (() => {
     for (let i = bodyRecords.length - 1; i >= 0; i -= 1) {
@@ -6963,6 +6961,11 @@ export default function App() {
     setBodySub('overview');
     scrollMainToTop();
   });
+  // 离开「身体数据」详情页（返回上一级 / 切去别的 tab）就把页签归位到「数据」，
+  // 下次不论从哪条路进来都从数据栏开始，不继承上次停留的日历页
+  useEffect(() => {
+    if (tab !== 'body' || bodySub !== 'records') setBodyRecTab('data');
+  }, [tab, bodySub]);
   // 「我的」里再打开的食材库子屏
   useBackLayer(meSub !== 'menu', () => setMeSub('menu'));
   useEffect(() => {
@@ -10586,19 +10589,17 @@ export default function App() {
                 <button
                   type="button"
                   onClick={startCoverOldRecipe}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full  bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-bold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                  className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   title="覆盖老配方：按同名配方覆盖，同名不存在会提示你"
                 >
-                  <BookmarkPlus className="h-3 w-3" />
                   覆盖老配方
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowNewRecipePick(true)}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                  className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   title="新建配方：可选新建中餐或烘焙空白配方"
                 >
-                  <Plus className="h-3 w-3" />
                   新建配方
                 </button>
                 <div className="ml-auto flex items-center gap-1.5">
@@ -10628,11 +10629,11 @@ export default function App() {
               {mode === 'cn' ? (
                 <>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <div className="rounded-xl bg-[#F1F5F9] px-1.5 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1.5 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">盐当量 (对主料)</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(cnStats.saltPctOnMain)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#F1F5F9] px-1.5 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1.5 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">钠总量</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmtInt(cnStats.sodiumMg)} mg</div>
                     </div>
@@ -10757,19 +10758,19 @@ export default function App() {
               ) : (
                 <>
                   <div className="grid grid-cols-4 gap-1.5">
-                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">含水率</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.hydrationPct)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">糖比例</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.sugarPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">油脂比例</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.fatPctOnFlour)}%</div>
                     </div>
-                    <div className="rounded-xl bg-[#F1F5F9] px-1 py-1 text-center">
+                    <div className="rounded-xl bg-[#F8FAFC] px-1 py-1 text-center">
                       <div className="text-[9.5px] leading-none text-[#475569]">盐比例</div>
                       <div className="mt-0.5 text-[13px] font-bold leading-tight text-[#0F172A]">{fmt01(toastStats.saltPctOnFlour)}%</div>
                     </div>
@@ -10881,7 +10882,7 @@ export default function App() {
                       const perSliceG = toastStats.bakedW / totalSlices;
                       const perBoxDough = toastStats.doughG / safeBoxes;
                       return (
-                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F1F5F9] px-2.5 py-2 text-center">
+                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F8FAFC] px-2.5 py-2 text-center">
                           <div>
                             <div className="text-[9px] text-[#475569]">每盒入模量（{safeBoxes}盒）</div>
                             <div className="text-xs font-bold text-[#0F172A]">{fmtInt(perBoxDough)} g</div>
@@ -11493,7 +11494,7 @@ export default function App() {
               {/* CN Grouped Ingredient List */}
               {mode === 'cn' ? (
                 cnItems.length === 0 ? (
-                  <div className="rounded-2xl  bg-white p-6 text-center">
+                  <div className="rounded-2xl  bg-[#F8FAFC] p-6 text-center">
                     <p className="text-sm font-medium text-[#475569]">当前配方还没有食材</p>
                     <div className="mt-3 grid grid-cols-4 gap-1.5">
                       {CN_QUICK_STAGES.map((sg) => {
@@ -11583,7 +11584,7 @@ export default function App() {
 
                     {/* Auto-hiding bottom quick-add bar: keeps 主料 whenever missing! */}
                     {missingQuickStages.length > 0 && (
-                      <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-white p-3">
+                      <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-[#F8FAFC] p-3">
                         {missingQuickStages.map((sg) => {
                           return (
                             <button
@@ -11605,7 +11606,7 @@ export default function App() {
                 /* Toast Ingredient List —— 按食材库分类分组展示 */
                 <div className="space-y-1.5">
                   {toastItems.length === 0 ? (
-                    <div className="rounded-2xl  bg-white p-6 text-center">
+                    <div className="rounded-2xl  bg-[#F8FAFC] p-6 text-center">
                       <p className="text-sm font-medium text-[#475569]">当前烘焙配方还没有材料</p>
                       <div className="mt-3 flex flex-wrap justify-center gap-2">
                         {TOAST_QUICK_CATS.map((cat) => {
@@ -11690,7 +11691,7 @@ export default function App() {
                   )}
 
                   {toastItems.length > 0 && missingQuickCats.length > 0 && (
-                    <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-white p-3">
+                    <div className="flex flex-wrap justify-center gap-2 rounded-2xl  bg-[#F8FAFC] p-3">
                       {missingQuickCats.map((cat) => {
                         return (
                           <button
@@ -11780,6 +11781,7 @@ export default function App() {
                 return {
                   r,
                   origIdx,
+                  kind: 'cn' as const,
                   mainG,
                   kcalPer100: cw > 0 ? (kcal * 100) / cw : 0,
                   c: cw > 0 ? (c * 100) / cw : 0,
@@ -11817,6 +11819,7 @@ export default function App() {
                 return {
                   r,
                   origIdx,
+                  kind: 'toast' as const,
                   flourG,
                   hydro: flourG > 0 ? (waterEq * 100) / flourG : 0,
                   kcalPer100: bw > 0 ? (kcal * 100) / bw : 0,
@@ -11829,7 +11832,7 @@ export default function App() {
               })
               .filter(({ r }) => !q || r.name.toLowerCase().includes(q) || (r.tag || '').toLowerCase().includes(q));
             const shownCn = rowsCn.filter(({ r }) =>
-              activeCat === '全部'
+              q || activeCat === '全部'
                 ? true
                 : activeCat === '自建'
                   ? Boolean(r.isCustom) && (r.seasonName || '') !== '套餐'
@@ -11866,7 +11869,7 @@ export default function App() {
               return Array.from(set);
             };
             const shownToast = rowsToast.filter(({ r }) => {
-              if (activeCat === '全部') return true;
+              if (q || activeCat === '全部') return true;
               if (activeCat === '套餐') return String((r as any).tag || '').includes('套餐');
               if (activeCat === '自建') return Boolean(r.isCustom) && !String((r as any).tag || '').includes('套餐');
               const kinds = toastKinds(r);
@@ -11885,7 +11888,7 @@ export default function App() {
               if (tsA !== tsB) return tsB - tsA;
               return a.origIdx - b.origIdx;
             };
-            const shownList: any[] = (mode === 'cn' ? shownCn : shownToast).slice().sort(sorter);
+            const shownList: any[] = (q ? shownCn.concat(shownToast as any) : mode === 'cn' ? shownCn : shownToast).slice().sort(sorter);
             return (
               <div className="flex h-full flex-col">
                 {/* 头部：中餐/烘焙 + 搜索 + 新建配方。不再 sticky —— 只有右侧列表滚动 */}
@@ -11905,7 +11908,7 @@ export default function App() {
                         setCatalogFilter('全部');
                       }}
                       className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold cursor-pointer ${
-                        mode === k ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                        mode === k ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       }`}
                     >
                       {label}
@@ -11919,7 +11922,7 @@ export default function App() {
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder={mode === 'cn' ? '搜索中餐配方、分类或标签...' : '搜索吐司配方或工艺...'}
-                    className="w-full rounded-xl  bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="w-full rounded-xl border-0 bg-white py-1.5 pl-9 pr-3 text-sm placeholder:text-[#94A3B8] focus:outline-none"
                   />
                 </div>
                 <button
@@ -11937,12 +11940,13 @@ export default function App() {
                   <div className="flex w-[68px] shrink-0 flex-col">
                     <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
                     {railList.map((it) => {
-                      const on = it.id === activeCat;
+                      const on = q ? it.id === '全部' : it.id === activeCat;
                       return (
                         <button
                           key={it.id}
                           type="button"
                           onClick={() => {
+                            if (q) setCatalogSearch('');
                             setCatalogFilter(it.id);
                             if (it.id !== activeCat) catalogListRef.current?.scrollTo({ top: 0 });
                           }}
@@ -11964,7 +11968,7 @@ export default function App() {
                       style={{ backgroundColor: theme.pageBg }}
                     >
                       <span className="truncate text-[11px] font-bold text-[#1D4ED8]">
-                        {activeCat === '全部' ? (mode === 'cn' ? '全部中餐配方' : '全部烘焙配方') : activeCat === '自建' ? '自建配方' : activeCat}
+                        {q ? '搜索结果' : activeCat === '全部' ? (mode === 'cn' ? '全部中餐配方' : '全部烘焙配方') : activeCat === '自建' ? '自建配方' : activeCat}
                         <span className="ml-1 tabular-nums font-semibold text-[#475569]">{shownList.length}</span>
                       </span>
                       <SortPills value={catalogSort} onChange={setCatalogSort} />
@@ -11977,7 +11981,7 @@ export default function App() {
                     ) : (
                       <div className="overflow-hidden rounded-xl bg-white">
                         {shownList.map((x: any, idx: number) =>
-                          mode === 'cn' ? (
+                          (x.kind || (mode === 'cn' ? 'cn' : 'toast')) === 'cn' ? (
                             <div key={x.r.id} className={idx === 0 ? '' : 'border-t border-[#F1F5F9]'}>
                               <CatalogCard
                                 name={x.r.name}
@@ -12560,6 +12564,20 @@ export default function App() {
                       const baseLabel = baseDateKey ? '较基准' : '较首条';
                       const diffText = (d: number | null, unit: string, digits = 1) => (d === null ? undefined : `${baseLabel} ${bFmtSigned(d, digits)} ${unit}`);
 
+                      // 距离上一次记录的差值：取该字段最后两条有值的记录相减（与基准差值无关）
+                      const lastDelta = (pick: (r: (typeof rows)[number]) => number | null) => {
+                        const vals: number[] = [];
+                        rows.forEach((r) => {
+                          const v = pick(r);
+                          if (v !== null && v !== undefined && !isNaN(Number(v))) vals.push(Number(v));
+                        });
+                        return vals.length >= 2 ? vals[vals.length - 1] - vals[vals.length - 2] : null;
+                      };
+                      const deltaWeight = lastDelta((r) => (r.weight === null || r.weight === undefined ? null : Number(r.weight)));
+                      const deltaBf = lastDelta((r) => (r.bodyFat === null || r.bodyFat === undefined ? null : Number(r.bodyFat)));
+                      // 掉 = 绿、涨 = 黄、持平 = 灰
+                      const deltaCls = (d: number | null) => (d === null || d === 0 ? 'text-slate-400' : d < 0 ? 'text-emerald-600' : 'text-amber-600');
+
                       // 皮褶总和（体脂率格内展示）：最新一次 + 相对基准的变化
                       const skLast = rows.reduce<number | null>(
                         (acc, r) => (r.skinfold !== null && r.skinfold !== undefined ? Number(r.skinfold) : acc),
@@ -12609,9 +12627,14 @@ export default function App() {
                                   <span className="text-xs text-slate-500">当前体重</span>
                                   <span className="text-[11px] leading-none text-slate-400">修改 ›</span>
                                 </div>
-                                <div className="flex items-baseline gap-1.5">
-                                  <span className="text-xl font-bold tabular-nums text-[#1D4ED8]">{bFmt(s.curWeight, 2)}</span>
-                                  <span className="text-xs text-slate-400">kg</span>
+                                <div className="flex items-baseline justify-between gap-1.5">
+                                  <span className="flex items-baseline gap-1.5">
+                                    <span className="text-xl font-bold tabular-nums text-[#1D4ED8]">{bFmt(s.curWeight, 2)}</span>
+                                    <span className="text-xs text-slate-400">kg</span>
+                                  </span>
+                                  <span className={`shrink-0 text-[11px] font-semibold leading-none tabular-nums ${deltaCls(deltaWeight)}`}>
+                                    {deltaWeight === null ? '—' : `${bFmtSigned(deltaWeight, 2)} kg`}
+                                  </span>
                                 </div>
                                 <div className="mt-2 flex items-center gap-1.5 text-[11px] tabular-nums">
                                   <span
@@ -12641,9 +12664,14 @@ export default function App() {
                                   <span className="text-xs text-slate-500">当前体脂率</span>
                                   <span className="text-[11px] leading-none text-slate-400">修改 ›</span>
                                 </div>
-                                <div className="flex items-baseline gap-1.5">
-                                  <span className="text-xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
-                                  <span className="text-xs text-slate-400">%</span>
+                                <div className="flex items-baseline justify-between gap-1.5">
+                                  <span className="flex items-baseline gap-1.5">
+                                    <span className="text-xl font-bold tabular-nums text-indigo-700">{bFmt(s.curBf, 1)}</span>
+                                    <span className="text-xs text-slate-400">%</span>
+                                  </span>
+                                  <span className={`shrink-0 text-[11px] font-semibold leading-none tabular-nums ${deltaCls(deltaBf)}`}>
+                                    {deltaBf === null ? '—' : `${bFmtSigned(deltaBf, 1)}%`}
+                                  </span>
                                 </div>
                                 <div className="mt-2 text-[11px] tabular-nums text-slate-500">
                                   去脂体重 <span className="font-semibold text-slate-800">{bFmt(s.curLean, 2)} kg</span>
@@ -12761,24 +12789,42 @@ export default function App() {
                             </div>
                           </div>
 
-                          {/* 身体数据：一枚独立按钮，点进记录页 */}
-                          <div
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => {
-                              setBodySub('records');
-                              scrollMainToTop();
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
+                          {/* 身体数据 / 数据录入：同一行两枚按钮，录入走当天新建记录 */}
+                          <div className="flex items-stretch gap-2">
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                setBodyRecTab('data');
                                 setBodySub('records');
                                 scrollMainToTop();
-                              }
-                            }}
-                            className="flex h-12 w-full cursor-pointer items-center justify-center rounded-2xl bg-white text-[13px] font-semibold text-slate-900 transition hover:bg-slate-50/70 active:scale-[0.997]"
-                          >
-                            身体数据
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setBodyRecTab('data');
+                                  setBodySub('records');
+                                  scrollMainToTop();
+                                }
+                              }}
+                              className="flex h-12 flex-1 cursor-pointer items-center justify-center rounded-2xl bg-white text-[13px] font-semibold text-slate-900 transition hover:bg-slate-50/70 active:scale-[0.997]"
+                            >
+                              身体数据
+                            </div>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setBodyRecDraft(newBodyDraft(localDateKey()))}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setBodyRecDraft(newBodyDraft(localDateKey()));
+                                }
+                              }}
+                              className="flex h-12 flex-1 cursor-pointer items-center justify-center rounded-2xl bg-white text-[13px] font-semibold text-slate-900 transition hover:bg-slate-50/70 active:scale-[0.997]"
+                            >
+                              数据录入
+                            </div>
                           </div>
 
                           {/* 建议每日摄入区间：实心条 + 每日/周均落点 + 放纵日额度 */}
@@ -13220,12 +13266,17 @@ export default function App() {
                                 const bKg = (baseW * pMaxPct) / 100;
                                 const band = lossMode ? { lo: baseW - bKg, hi: baseW - aKg } : { lo: baseW + aKg, hi: baseW + bKg };
                                 const avgW = last?.avgWeight ?? bodyData.summary?.curWeight ?? nw.baseWeight;
-                                const padW = Math.max(0.01, (band.hi - band.lo) * 0.35);
-                                const loW = band.lo - padW;
-                                const hiW = band.hi + padW;
-                                const pctW = (v: number) => Math.max(0, Math.min(100, ((v - loW) / (hiW - loW)) * 100));
+                                // 轴线必须同时兜住「区间」和「本周均」：先把两者都算进量程，再左右留等比例的边
+                                // （之前只按区间宽度的 35% 留边，周均跑到区间外时会被 clamp 到 100%，比例就失真了）
+                                const spanW = Math.max(0.1, band.hi - band.lo);
+                                const coreLo = Math.min(band.lo, avgW);
+                                const coreHi = Math.max(band.hi, avgW);
+                                const padW = Math.max(spanW * 0.12, (coreHi - coreLo) * 0.08);
+                                const loW = coreLo - padW;
+                                const hiW = coreHi + padW;
+                                const pctW = (v: number) => ((v - loW) / (hiW - loW)) * 100;
                                 const bandL = pctW(band.lo);
-                                const bandWp = Math.max(2, pctW(band.hi) - bandL);
+                                const bandWp = pctW(band.hi) - bandL;
                                 return (
                                   <div className="mt-2 rounded-xl  bg-slate-50 p-3">
                                     <div className="flex items-baseline justify-between gap-2">
@@ -13311,7 +13362,8 @@ export default function App() {
                                     ? weekVals.reduce((a, b) => a + b, 0) / weekVals.length
                                     : null;
                                 const mBase = Number(weekRows[0]?.base ?? nw.baseWeight);
-                                const mBand = bandOf(mBase, 4);                                const allVals: number[] = [];
+                                const mBand = bandOf(mBase, 4);
+                                const allVals: number[] = [];
                                 weekRowsShown.forEach((r) => {
                                   allVals.push(r.band.lo, r.band.hi);
                                   if (r.avg !== null && r.avg !== undefined) allVals.push(r.avg);
@@ -14447,7 +14499,6 @@ export default function App() {
                       // 体脂取派生口径：手填体脂优先，否则用 3 点皮褶换算值
                       const bfRows = bodyData.rows.filter((r) => r.bodyFat !== null && r.bodyFat !== undefined);
                       const bfLast = bfRows.length ? bfRows[bfRows.length - 1] : null;
-                      const openToday = () => setBodyRecDraft(newBodyDraft(localDateKey()));
                       const s = bodyData.summary;
                       const meta: { key: 'shoulder' | 'chest' | 'waist' | 'hip' | 'arm' | 'forearm' | 'thigh' | 'calf'; name: string; side: 'l' | 'r'; top: string }[] = [
                         { key: 'shoulder', name: '肩宽', side: 'r', top: '12%' },
@@ -14578,17 +14629,6 @@ export default function App() {
                               </button>
                             ))}
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={openToday}
-                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              数据录入
-                            </button>
-                          </div>
                         </div>
                       );
                     })()}
@@ -14690,9 +14730,24 @@ export default function App() {
                                     >
                                       {d}
                                     </span>
-                                    {val !== null && (
-                                      <span className="mt-0.5 text-[11px] font-semibold leading-none tabular-nums text-[#2563EB]">{val}</span>
-                                    )}
+                                    <span className="mt-0.5 flex h-[13px] items-center text-[11px] font-semibold leading-none tabular-nums text-[#2563EB]">
+                                      {val === null ? '' : val}
+                                    </span>
+                                    {(() => {
+                                      // 阶段标记原点：减脂=绿、增肌=琥珀、放纵餐=玫红，只占一行
+                                      const pm = rec ? rec.phaseMarker : null;
+                                      if (!pm) return null;
+                                      const dot = pm === 'cheat'
+                                        ? '#F43F5E'
+                                        : pm === 'bulk_start' || pm === 'bulk_end'
+                                          ? '#F59E0B'
+                                          : '#16A34A';
+                                      return (
+                                        <span className="mt-0.5 flex h-2 items-center justify-center">
+                                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dot }} />
+                                        </span>
+                                      );
+                                    })()}
                                   </button>
                                 );
                               })}
@@ -14874,52 +14929,39 @@ export default function App() {
                     {secTitle('体重与体脂率')}
                     <div className="mt-1 divide-y divide-[#EEF1F5]">
                       {numRow('体重', 'kg', d.weight, 'weight', bodyFieldPrev('weight', ' kg'), 2)}
-                      {bodyMoreOpen &&
-                        numRow('体脂率', '%', d.customBf, 'customBf', bodyFieldPrev('customBf', ' %'), 1)}
+                      {numRow('体脂率', '%', d.customBf, 'customBf', bodyFieldPrev('customBf', ' %'), 1)}
                     </div>
-                    {bodyMoreOpen && (
-                      <div className="mt-1 border-t border-[#EEF1F5] pt-3">
-                        {secTitle('三点皮褶')}
-                        <div className="mt-3 grid grid-cols-4 gap-2">
-                          {([['胸', 'sfChest'], ['腹', 'sfAbdomen'], ['腿', 'sfThigh']] as const).map(([label, key]) => (
-                            <div key={key}>
-                              <span className="block text-[11px] font-medium text-[#64748B]">{label}</span>
-                              <button
-                                type="button"
-                                onClick={() => setBodyFieldPad({ key, label: `三点皮褶 · ${label}`, unit: 'mm', decimals: 1 })}
-                                className="mt-1 flex h-[38px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#F2F3F5] text-[13px] font-semibold tabular-nums text-[#0F172A] active:opacity-70"
-                              >
-                                {String(d[key]).trim() === '' ? '—' : d[key]}
-                              </button>
-                            </div>
-                          ))}
-                          <div>
-                            <span className="block text-[11px] font-medium text-[#64748B]">合计</span>
-                            <div className="mt-1 flex h-[38px] items-center justify-center rounded-lg bg-[#EFF6FF] text-[13px] font-bold tabular-nums text-[#1D4ED8]">
-                              {sfSum !== null ? sfSum : '—'}
-                            </div>
+                    <div className="mt-1 border-t border-[#EEF1F5] pt-3">
+                      {secTitle('三点皮褶')}
+                      <div className="mt-3 grid grid-cols-4 gap-2">
+                        {([['胸', 'sfChest'], ['腹', 'sfAbdomen'], ['腿', 'sfThigh']] as const).map(([label, key]) => (
+                          <div key={key}>
+                            <span className="block text-[11px] font-medium text-[#64748B]">{label}</span>
+                            <button
+                              type="button"
+                              onClick={() => setBodyFieldPad({ key, label: `三点皮褶 · ${label}`, unit: 'mm', decimals: 1 })}
+                              className="mt-1 flex h-[38px] w-full cursor-pointer items-center justify-center rounded-lg bg-[#F2F3F5] text-[13px] font-semibold tabular-nums text-[#0F172A] active:opacity-70"
+                            >
+                              {String(d[key]).trim() === '' ? '—' : d[key]}
+                            </button>
+                          </div>
+                        ))}
+                        <div>
+                          <span className="block text-[11px] font-medium text-[#64748B]">合计</span>
+                          <div className="mt-1 flex h-[38px] items-center justify-center rounded-lg bg-[#EFF6FF] text-[13px] font-bold tabular-nums text-[#1D4ED8]">
+                            {sfSum !== null ? sfSum : '—'}
                           </div>
                         </div>
-                        <div className="mt-2 text-[11px] tabular-nums text-[#64748B]">
-                          换算体脂 <b className="text-[#0F172A]">{sfLook ? `${sfLook.bf.toFixed(1)}%` : '—'}</b>
-                          {sfLook ? ` · ${sfLook.source}` : ''}
-                        </div>
                       </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setBodyMoreOpen((v) => !v)}
-                      className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1 border-t border-[#EEF1F5] pt-2.5 text-[12px] font-semibold text-[#64748B]"
-                    >
-                      {bodyMoreOpen ? '收起身体数据' : '记录更多身体数据'}
-                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${bodyMoreOpen ? 'rotate-180' : ''}`} />
-                    </button>
+                      <div className="mt-2 text-[11px] tabular-nums text-[#64748B]">
+                        换算体脂 <b className="text-[#0F172A]">{sfLook ? `${sfLook.bf.toFixed(1)}%` : '—'}</b>
+                        {sfLook ? ` · ${sfLook.source}` : ''}
+                      </div>
+                    </div>
                   </div>
 
-                  {bodyMoreOpen && (
-                    <>
-                      <div className="rounded-xl bg-white px-4 py-3.5">
-                        {secTitle('身体围度')}
+                  <div className="rounded-xl bg-white px-4 py-3.5">
+                    {secTitle('身体围度')}
                         <div className="mt-1 divide-y divide-[#EEF1F5]">
                           {numRow('腰围', 'cm', d.waist, 'waist', bodyFieldPrev('waist', ' cm'), 1)}
                           {numRow('臀围', 'cm', d.hip, 'hip', bodyFieldPrev('hip', ' cm'), 1)}
@@ -14989,8 +15031,6 @@ export default function App() {
                           className="mt-3 w-full rounded-lg bg-[#F2F3F5] px-3 py-2.5 text-[13px] text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
                         />
                       </div>
-                    </>
-                  )}
                 </div>
 
                 <div className="shrink-0 border-t border-[#EEF1F5] bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3">
@@ -16819,7 +16859,7 @@ export default function App() {
                         setMode(c.id === 'toast' ? 'toast' : 'cn');
                       }}
                       className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold ${
-                        on ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                        on ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       }`}
                     >
                       {c.label}
@@ -16836,7 +16876,7 @@ export default function App() {
                   value={pantrySearch}
                   onChange={(e) => setPantrySearch(e.target.value)}
                   placeholder={`搜索 ${sceneIngCount} 种食材...`}
-                  className="w-full rounded-xl  bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="w-full rounded-xl border-0 bg-white py-1.5 pl-9 pr-3 text-sm placeholder:text-[#94A3B8] focus:outline-none"
                 />
               </div>
 
@@ -16942,21 +16982,22 @@ export default function App() {
                       else map.set(i.k_id, { key: i.k_id, toast: i, ord: map.size });
                     });
                     const rows = Array.from(map.values())
-                      .filter((u) => (cur === 'cn' ? Boolean(u.cn) : Boolean(u.toast)))
+                      .filter((u) => (q ? Boolean(u.cn || u.toast) : cur === 'cn' ? Boolean(u.cn) : Boolean(u.toast)))
                       .map((u) => {
-                        const prof = (cur === 'cn' ? u.cn : u.toast) as CnIng | ToastIng;
+                        const scene: 'cn' | 'toast' = cur === 'cn' ? (u.cn ? 'cn' : 'toast') : (u.toast ? 'toast' : 'cn');
+                        const prof = (scene === 'cn' ? u.cn : u.toast) as CnIng | ToastIng;
                         return {
                           u,
-                          scene: cur,
+                          scene,
                           prof,
                           // 中餐视角用参考图那套粗分类，烘焙视角用它自己的六个分类（粉类/液体/糖/油脂/盐与酵母/种面）
                           cat:
                             prof.cat === DISH_ING_CAT
                               ? DISH_ING_CAT
-                              : cur === 'toast'
+                              : scene === 'toast'
                                 ? prof.cat
                                 : unifiedCatOf(prof, false),
-                          sub: unifiedSubRank(prof, cur === 'toast'),
+                          sub: unifiedSubRank(prof, scene === 'toast'),
                           name: UNIFIED_NAME_FIX[u.key] || prof.n,
                         };
                       });
@@ -16964,8 +17005,8 @@ export default function App() {
                     const hit = q
                       ? rows.filter((r) => r.name.toLowerCase().includes(q) || r.cat.includes(q))
                       : rows;
-                    const activeCat = railCats.includes(pantryCat) ? pantryCat : 'all';
-                    const shown = (activeCat === 'all' ? hit : hit.filter((r) => r.cat === activeCat))
+                    const activeCat = q ? 'all' : railCats.includes(pantryCat) ? pantryCat : 'all';
+                    const shown = (q || activeCat === 'all' ? hit : hit.filter((r) => r.cat === activeCat))
                       .slice()
                       .sort((a, b) => {
                         if (pantrySort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
@@ -16997,6 +17038,7 @@ export default function App() {
                                 key={it.id}
                                 type="button"
                                 onClick={() => {
+                                  if (q) setPantrySearch('');
                                   setPantryCat(it.id);
                                   if (it.id !== activeCat) pantryListRef.current?.scrollTo({ top: 0 });
                                 }}
@@ -17021,7 +17063,7 @@ export default function App() {
                             style={{ backgroundColor: theme.pageBg }}
                           >
                             <span className="truncate text-[11px] font-bold text-[#1D4ED8]">
-                              {activeCat === 'all' ? '全部食材' : activeCat === DISH_ING_CAT ? '成品熟重' : activeCat}
+                              {q ? '搜索结果' : activeCat === 'all' ? '全部食材' : activeCat === DISH_ING_CAT ? '成品熟重' : activeCat}
                               <span className="ml-1 tabular-nums font-semibold text-[#475569]">{shown.length}</span>
                             </span>
                             <SortPills value={pantrySort} onChange={setPantrySort} />
@@ -17032,7 +17074,7 @@ export default function App() {
                           >
                           {shown.length === 0 ? (
                             <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
-                              <p className="text-xs font-semibold text-[#475569]">这个分类下还没食材</p>
+                              <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的食材' : '这个分类下还没食材'}</p>
                             </div>
                           ) : (
                             <div className="overflow-hidden rounded-xl bg-white">
@@ -17554,7 +17596,7 @@ export default function App() {
                 {/* 下滑后浮出的实时碳蛋脂条：热量胶囊 + 碳/蛋/脂 三条明显进度条，超目标转红 */}
                 {intakeFloat && (
                   <div
-                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)', backgroundColor: theme.heroBg, color: theme.heroText, touchAction: 'none' }}
+                    style={{ paddingTop: 'env(safe-area-inset-top, 0px)', backgroundColor: theme.heroBg, color: theme.heroText, touchAction: 'none', filter: isToday ? 'none' : 'grayscale(1)' }}
                     className="fixed inset-x-0 top-0 z-30 overflow-hidden overscroll-none shadow-lg"
                   >
                     <div className="mx-auto max-w-xl px-3 py-1.5">
@@ -18027,7 +18069,7 @@ export default function App() {
                 </div>
 
                 {/* 当日清单 · 六餐分框，每餐自带 从成品 / 从配方 / 从食材 */}
-                <div className="space-y-2">
+                <div className="space-y-2" style={{ filter: isToday ? 'none' : 'grayscale(1)' }}>
                   {/* 多选态：左侧全选框（这一天的全部记录），最右侧文字删除所选 */}
                   {selIntake.length > 0 && intakeDayEntries.length > 0 && (
                     <div className="flex items-center justify-between gap-2 px-1">
@@ -18785,24 +18827,40 @@ export default function App() {
             if (!recentMap[k] || e.ts > recentMap[k]) recentMap[k] = e.ts;
           });
           const lib = (cur === 'cn' ? CN_LIB : TOAST_LIB) as Record<string, any>;
-          const rows = Object.values(lib)
-            .filter((ing: any) => cur !== 'cn' || !CN_HIDDEN_KEYS.has(ing.k_id))
-            // 已转成成品熟重的原食材只在「成品」里出现（dish: 前缀的成品卡保留）
-            .filter((ing: any) => !(ing.cat === DISH_ING_CAT && !String(ing.k_id).startsWith('dish:')))
-            .map((ing: any, i: number) => ({
-              key: ing.k_id,
-              prof: ing,
-              name: UNIFIED_NAME_FIX[ing.k_id] || ing.n,
-              isDish: ing.cat === DISH_ING_CAT,
-              cat: ing.cat === DISH_ING_CAT ? DISH_ING_CAT : cur === 'cn' ? unifiedCatOf(ing, false) : ing.cat,
-              ord: i,
-              recent: (ing.cat === DISH_ING_CAT ? recentMap[ing.k_id] : recentMap[`ing:${ing.k_id}`]) || 0,
-              added: Number((ing as { createdAt?: number }).createdAt || 0),
-            }));
+          // 全域搜索：两库按 k_id 合并，搜到的东西不受当前「食材 / 烘焙」页签限制
+          const mergeMap = new Map<string, { key: string; cn?: any; toast?: any; ord: number }>();
+          Object.values(CN_LIB).forEach((ing: any) => {
+            if (CN_HIDDEN_KEYS.has(ing.k_id)) return;
+            if (ing.cat === DISH_ING_CAT && !String(ing.k_id).startsWith('dish:')) return;
+            mergeMap.set(ing.k_id, { key: ing.k_id, cn: ing, ord: mergeMap.size });
+          });
+          Object.values(TOAST_LIB).forEach((ing: any) => {
+            if (ing.cat === DISH_ING_CAT && !String(ing.k_id).startsWith('dish:')) return;
+            const hit0 = mergeMap.get(ing.k_id);
+            if (hit0) hit0.toast = ing;
+            else mergeMap.set(ing.k_id, { key: ing.k_id, toast: ing, ord: mergeMap.size });
+          });
+          const rows = Array.from(mergeMap.values())
+            .map((u) => {
+              const scene: 'cn' | 'toast' = cur === 'cn' ? (u.cn ? 'cn' : 'toast') : (u.toast ? 'toast' : 'cn');
+              const ing: any = scene === 'cn' ? u.cn : u.toast;
+              return {
+                key: u.key,
+                prof: ing,
+                scene,
+                name: UNIFIED_NAME_FIX[u.key] || ing.n,
+                isDish: ing.cat === DISH_ING_CAT,
+                cat: ing.cat === DISH_ING_CAT ? DISH_ING_CAT : scene === 'cn' ? unifiedCatOf(ing, false) : ing.cat,
+                ord: u.ord,
+                recent: (ing.cat === DISH_ING_CAT ? recentMap[u.key] : recentMap[`ing:${u.key}`]) || 0,
+                added: Number((ing as { createdAt?: number }).createdAt || 0),
+              };
+            })
+            .filter((r) => Boolean(q) || r.scene === cur);
           const railCats = (cur === 'cn' ? UNIFIED_CAT_ORDER : TOAST_CAT_ORDER).concat(DISH_ING_CAT).concat('配方');
-          const activeCat = pickPanelCat === '套餐' || railCats.includes(pickPanelCat) ? pickPanelCat : 'all';
+          const activeCat = q && pickPanelCat !== '配方' && pickPanelCat !== '套餐' ? 'all' : pickPanelCat === '套餐' || railCats.includes(pickPanelCat) ? pickPanelCat : 'all';
           const hit = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || r.cat.includes(q)) : rows;
-          const shown = (activeCat === 'all' ? hit : activeCat === '配方' || activeCat === '套餐' ? [] : hit.filter((r) => r.cat === activeCat))
+          const shown = (q || activeCat === 'all' ? hit : activeCat === '配方' || activeCat === '套餐' ? [] : hit.filter((r) => r.cat === activeCat))
             .slice()
             .sort((a, b) => {
               if (pickPanelSort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
@@ -18835,8 +18893,8 @@ export default function App() {
             });
           const rowCount = activeCat === '配方' || activeCat === '套餐' ? recipeShown.length : shown.length;
           return (
-            <div className="rm-full-overlay fixed inset-0 z-[65] flex flex-col overflow-hidden bg-[#F8FAFC]">
-              <div className="flex shrink-0 items-center justify-between gap-2 bg-[#F8FAFC] px-2.5 pb-1 pt-[calc(0.25rem+env(safe-area-inset-top,0px))]">
+            <div className="rm-full-overlay fixed inset-0 z-[65] flex flex-col overflow-hidden" style={{ backgroundColor: theme.pageBg }}>
+              <div className="flex shrink-0 items-center justify-between gap-2 px-2.5 pb-1 pt-[calc(0.25rem+env(safe-area-inset-top,0px))]" style={{ backgroundColor: theme.pageBg }}>
                 <div className="flex min-w-0 items-center gap-1">
                   <button
                     type="button"
@@ -18856,7 +18914,7 @@ export default function App() {
                       type="button"
                       onClick={() => { if (k !== ingPickKind) pickListRef.current?.scrollTo({ top: 0 }); setIngPickKind(k); setPickPanelCat('all'); }}
                       className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold cursor-pointer ${
-                        ingPickKind === k ? 'border-[#0F172A] bg-[#0F172A] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                        ingPickKind === k ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       }`}
                     >
                       {label}
@@ -18876,7 +18934,7 @@ export default function App() {
                         ? `搜索 ${rows.length} 种食材...`
                         : `搜索 ${rows.length} 种原料...`
                     }
-                    className="w-full rounded-xl  bg-[#F8FAFC] py-1.5 pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="w-full rounded-xl border-0 bg-white py-1.5 pl-9 pr-3 text-sm placeholder:text-[#94A3B8] focus:outline-none"
                     title="搜索食材、成品与分类；切到「配方」分类还能搜配方"
                   />
                 </div>
@@ -18891,6 +18949,7 @@ export default function App() {
                           key={it.id}
                           type="button"
                           onClick={() => {
+                            if (q) setIngPickQuery('');
                             if (it.id !== activeCat) pickListRef.current?.scrollTo({ top: 0 });
                             setPickPanelCat(it.id);
                           }}
@@ -18911,7 +18970,7 @@ export default function App() {
                       style={{ backgroundColor: '#F8FAFC', top: 0 }}
                     >
                       <span className="truncate text-[11px] font-bold text-[#1D4ED8]">
-                        {activeCat === 'all' ? (cur === 'cn' ? '全部食材' : '全部原料') : activeCat === DISH_ING_CAT ? '成品熟重' : activeCat}
+                        {q ? '搜索结果' : activeCat === 'all' ? (cur === 'cn' ? '全部食材' : '全部原料') : activeCat === DISH_ING_CAT ? '成品熟重' : activeCat}
                         <span className="ml-1 tabular-nums font-semibold text-[#475569]">{rowCount}</span>
                       </span>
                       <SortPills value={pickPanelSort} onChange={setPickPanelSort} />
@@ -18976,15 +19035,16 @@ export default function App() {
                               kcal={ingKcalPer100(r.prof)}
                               defaultG={r.prof.g}
                               tag={r.isDish ? '成品' : undefined}
+                              scene={r.scene === cur ? undefined : r.scene}
                               hint={`点按先填克重再记进${mealLabel || '摄入'}`}
                               onAdd={() => {
                                 if (r.isDish) {
                                   setDishGramsTarget({ dishId: r.key.slice(5), g: lastIntakeG(r.key), meal: pickMeal ?? undefined });
                                 } else {
                                   setIngGramsTarget({
-                                    kind: cur,
+                                    kind: r.scene,
                                     k_id: r.key,
-                                    g: lastIntakeG(`ing:${cur}:${r.key}`, String(r.prof.g || 100)),
+                                    g: lastIntakeG(`ing:${r.scene}:${r.key}`, String(r.prof.g || 100)),
                                     meal: pickMeal ?? undefined,
                                   });
                                 }
@@ -19563,7 +19623,11 @@ export default function App() {
             setIntakeCalMonth(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
           };
           return (
-            <div className="rm-full-overlay fixed inset-0 z-[62] flex flex-col bg-[#F8FAFC]" data-intake-cal="1">
+            <div
+              className="rm-full-overlay fixed inset-0 z-[62] flex flex-col bg-[#F8FAFC]"
+              data-intake-cal="1"
+              style={{ filter: intakeDate === todayKey ? 'none' : 'grayscale(1)' }}
+            >
               <div className="flex shrink-0 items-center bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
