@@ -134,7 +134,11 @@ interface CnIng {
   salt: boolean;
   sugar: boolean;
   liq: boolean;
+  /** 细分类角标（食材库行尾，如 畜肉类 / 鱼类 / 叶菜 / 水果） */
+  sub?: string;
   addedSugar?: number;
+  // 估算草稿标记：由离线估算预填、用户核对后入库的食材，列表里显示「估算」角标
+  est?: boolean;
   // 膳食纤维与微量营养素（每 100g；MICRO_REF 注入，也可由自定义食材填写）
   fb?: number;
   ca?: number;
@@ -190,6 +194,8 @@ interface ToastIng {
   yeast: boolean;
   addedSugar?: number;
   na?: number;
+  // 估算草稿标记：由离线估算预填、用户核对后入库的原料，列表里显示「估算」角标
+  est?: boolean;
   // 膳食纤维与微量营养素（每 100g；MICRO_REF 注入，也可由自定义原料填写）
   fb?: number;
   ca?: number;
@@ -1658,6 +1664,8 @@ interface IngOverride {
   addedSugar?: number;
   // 分类覆盖：普通分类名 = 换分组；DISH_ING_CAT = 已转为成品熟重（原食材不再出现在食材库/选料里）
   cat?: string;
+  // 细分类覆盖（水果 / 叶菜 / 畜内脏…）；空字符串 = 清掉细分类
+  sub?: string;
   // 备选营养覆盖（每 100g）：纤维 g，钙/铁/锌/钾/镁/维C mg
   micro?: Partial<MicroRef>;
 }
@@ -1713,7 +1721,7 @@ const STAGE_DEFAULT_CAT: Record<CnStage, string | null> = {
 
 const LS_KEY = 'recipe_master_react_v2_2_state';
 
-const CN_LIB_BASE: Record<string, CnIng> = {"chickenbreast": {"k_id": "chickenbreast", "n": "鸡胸肉", "cat": "肉类", "w": 74.0, "f": 2.5, "c": 0.0, "p": 22.5, "k": 112.5, "na": 45.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg": {"k_id": "chickenleg", "n": "鸡腿肉（去皮去骨）", "cat": "肉类", "w": 73.0, "f": 5.7, "c": 0.0, "p": 20.0, "k": 132.0, "na": 65.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinless_bonein": {"k_id": "chickenleg_skinless_bonein", "n": "鸡腿肉（去皮带骨）", "cat": "肉类", "w": 54.8, "f": 4.3, "c": 0.0, "p": 15.0, "k": 99.0, "na": 49.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_boneless": {"k_id": "chickenleg_skinon_boneless", "n": "鸡腿肉（带皮去骨）", "cat": "肉类", "w": 66.0, "f": 14.5, "c": 0.0, "p": 18.0, "k": 203.0, "na": 62.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "chickenleg_skinon_bonein": {"k_id": "chickenleg_skinon_bonein", "n": "鸡腿肉（带皮带骨）", "cat": "肉类", "w": 49.5, "f": 10.9, "c": 0.0, "p": 13.5, "k": 152.0, "na": 47.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porklean": {"k_id": "porklean", "n": "猪瘦肉", "cat": "肉类", "w": 71.0, "f": 6.2, "c": 1.0, "p": 20.3, "k": 143.0, "na": 57.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkbelly": {"k_id": "porkbelly", "n": "五花肉", "cat": "肉类", "w": 55.0, "f": 30.8, "c": 0.0, "p": 14.1, "k": 333.0, "na": 55.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "beeflean": {"k_id": "beeflean", "n": "牛瘦肉", "cat": "肉类", "w": 68.0, "f": 5.5, "c": 1.2, "p": 21.3, "k": 145.0, "na": 58.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkloin": {"k_id": "porkloin", "n": "猪通脊", "cat": "肉类", "w": 71.0, "f": 7.9, "c": 0.0, "p": 20.2, "k": 154.0, "na": 45.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "porkfat": {"k_id": "porkfat", "n": "猪肥膘", "cat": "肉类", "w": 12.0, "f": 88.0, "c": 0.0, "p": 2.4, "k": 800.0, "na": 20.0, "g": 150.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "meat_saozi": {"k_id": "meat_saozi", "n": "豪华肉臊子", "cat": "肉类", "w": 55.0, "f": 16.9, "c": 11.4, "p": 15.4, "k": 255.0, "na": 1200.0, "g": 90.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "fishmeat": {"k_id": "fishmeat", "n": "鱼肉(巴沙/草鱼)", "cat": "水产", "w": 78.0, "f": 4.3, "c": 0.0, "p": 17.7, "k": 110.0, "na": 60.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shrimp": {"k_id": "shrimp", "n": "虾仁", "cat": "水产", "w": 77.0, "f": 1.4, "c": 1.5, "p": 18.6, "k": 93.0, "na": 165.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "egg": {"k_id": "egg", "n": "鸡蛋", "cat": "蛋豆乳", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "eggwhite": {"k_id": "eggwhite", "n": "蛋白", "cat": "蛋豆乳", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "na": 166.0, "g": 50.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "蛋豆乳", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "milk40_cb": {"k_id": "milk40_cb", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 86.0, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.0, "na": 55.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true}, "milk": {"k_id": "milk", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "tofu": {"k_id": "tofu", "n": "嫩豆腐", "cat": "蛋豆乳", "w": 89.0, "f": 4.5, "c": 2.4, "p": 4.0, "k": 66.1, "na": 7.0, "g": 300.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "tofugan": {"k_id": "tofugan", "n": "厚豆干", "cat": "蛋豆乳", "w": 67.0, "f": 7.4, "c": 8.3, "p": 15.8, "k": 163.5, "na": 126.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "carrot": {"k_id": "carrot", "n": "胡萝卜", "cat": "根茎类", "w": 88.2, "f": 0.2, "c": 8.8, "p": 1.0, "k": 39.0, "na": 69.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onion": {"k_id": "onion", "n": "洋葱", "cat": "根茎类", "w": 89.0, "f": 0.2, "c": 9.0, "p": 1.1, "k": 40.0, "na": 4.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "mushroom": {"k_id": "mushroom", "n": "香菇(鲜)", "cat": "菌菇类", "w": 92.0, "f": 0.3, "c": 5.2, "p": 2.2, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "scallion": {"k_id": "scallion", "n": "小葱", "cat": "叶菜类", "w": 90.0, "f": 0.3, "c": 6.0, "p": 1.8, "k": 30.0, "na": 10.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "ginger": {"k_id": "ginger", "n": "姜", "cat": "调味料", "w": 87.0, "f": 0.8, "c": 8.0, "p": 1.3, "k": 41.0, "na": 14.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlic": {"k_id": "garlic", "n": "蒜", "cat": "调味料", "w": 63.0, "f": 0.2, "c": 27.0, "p": 4.5, "k": 128.0, "na": 17.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "cucumber": {"k_id": "cucumber", "n": "黄瓜", "cat": "瓜茄类", "w": 95.8, "f": 0.2, "c": 2.9, "p": 0.8, "k": 15.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackfungus": {"k_id": "blackfungus", "n": "黑木耳(干)", "cat": "菌菇类", "w": 10.7, "f": 1.5, "c": 65.7, "p": 12.1, "k": 335.0, "na": 49.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "potato": {"k_id": "potato", "n": "土豆", "cat": "根茎类", "w": 81.8, "f": 0.2, "c": 15.2, "p": 2.0, "k": 69.0, "na": 6.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "greenpepper": {"k_id": "greenpepper", "n": "青椒", "cat": "瓜茄类", "w": 93.0, "f": 0.2, "c": 5.4, "p": 1.0, "k": 22.0, "na": 3.0, "g": 250.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledmustard": {"k_id": "pickledmustard", "n": "酸菜", "cat": "其他蔬菜", "w": 90.0, "f": 0.5, "c": 3.8, "p": 1.7, "k": 27.0, "na": 1800.0, "g": 400.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "enoki": {"k_id": "enoki", "n": "金针菇", "cat": "菌菇类", "w": 90.0, "f": 0.4, "c": 6.0, "p": 2.4, "k": 37.0, "na": 4.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celtuce": {"k_id": "celtuce", "n": "莴笋", "cat": "根茎类", "w": 95.5, "f": 0.1, "c": 2.8, "p": 1.0, "k": 16.0, "na": 37.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "pickledginger": {"k_id": "pickledginger", "n": "酸姜", "cat": "其他蔬菜", "w": 88.0, "f": 0.2, "c": 6.5, "p": 1.0, "k": 32.0, "na": 1200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "tomato_provence": {"k_id": "tomato_provence", "n": "普罗旺斯番茄", "cat": "瓜茄类", "w": 94.5, "f": 0.2, "c": 3.9, "p": 0.9, "k": 21.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "driedshiitake": {"k_id": "driedshiitake", "n": "香菇(干)", "cat": "菌菇类", "w": 13.0, "f": 1.8, "c": 50.0, "p": 20.0, "k": 275.0, "na": 11.0, "g": 8.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "celery": {"k_id": "celery", "n": "芹菜", "cat": "叶菜类", "w": 95.0, "f": 0.1, "c": 3.0, "p": 0.8, "k": 16.0, "na": 159.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "xingbaogu": {"k_id": "xingbaogu", "n": "杏鲍菇", "cat": "菌菇类", "w": 88.5, "f": 0.1, "c": 8.3, "p": 1.3, "k": 31.0, "na": 2.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "koumo": {"k_id": "koumo", "n": "口蘑", "cat": "菌菇类", "w": 91.2, "f": 0.2, "c": 4.5, "p": 2.9, "k": 24.0, "na": 5.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "baicai": {"k_id": "baicai", "n": "白菜", "cat": "叶菜类", "w": 95.0, "f": 0.2, "c": 3.2, "p": 1.5, "k": 18.0, "na": 58.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "bocai": {"k_id": "bocai", "n": "菠菜", "cat": "叶菜类", "w": 91.2, "f": 0.3, "c": 4.5, "p": 2.6, "k": 28.0, "na": 85.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shengcai": {"k_id": "shengcai", "n": "生菜", "cat": "叶菜类", "w": 95.7, "f": 0.3, "c": 2.0, "p": 1.3, "k": 15.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "youmaicai": {"k_id": "youmaicai", "n": "油麦菜", "cat": "叶菜类", "w": 95.0, "f": 0.4, "c": 2.1, "p": 1.4, "k": 15.0, "na": 40.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xiaobaicai": {"k_id": "xiaobaicai", "n": "小白菜", "cat": "叶菜类", "w": 94.5, "f": 0.3, "c": 2.7, "p": 1.5, "k": 17.0, "na": 74.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiucai": {"k_id": "jiucai", "n": "韭菜", "cat": "叶菜类", "w": 92.0, "f": 0.4, "c": 4.6, "p": 2.4, "k": 26.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kongxincai": {"k_id": "kongxincai", "n": "空心菜", "cat": "叶菜类", "w": 92.7, "f": 0.3, "c": 3.6, "p": 2.2, "k": 20.0, "na": 94.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "luobo": {"k_id": "luobo", "n": "萝卜", "cat": "根茎类", "w": 93.0, "f": 0.1, "c": 4.5, "p": 0.9, "k": 21.0, "na": 62.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lianou": {"k_id": "lianou", "n": "莲藕", "cat": "根茎类", "w": 77.9, "f": 0.2, "c": 16.4, "p": 1.9, "k": 73.0, "na": 44.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "shanyao": {"k_id": "shanyao", "n": "山药", "cat": "根茎类", "w": 84.8, "f": 0.2, "c": 12.4, "p": 1.9, "k": 57.0, "na": 18.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "lipuyutou": {"k_id": "lipuyutou", "n": "去皮荔浦芋头", "cat": "根茎类", "w": 79.0, "f": 0.2, "c": 18.5, "p": 2.2, "k": 82.0, "na": 25.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xihongshi": {"k_id": "xihongshi", "n": "西红柿", "cat": "瓜茄类", "w": 94.4, "f": 0.2, "c": 3.9, "p": 0.9, "k": 20.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "qiezi": {"k_id": "qiezi", "n": "茄子", "cat": "瓜茄类", "w": 93.4, "f": 0.2, "c": 4.9, "p": 1.1, "k": 23.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "donggua": {"k_id": "donggua", "n": "冬瓜", "cat": "瓜茄类", "w": 96.6, "f": 0.2, "c": 2.6, "p": 0.4, "k": 12.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "nangua": {"k_id": "nangua", "n": "南瓜", "cat": "瓜茄类", "w": 93.5, "f": 0.1, "c": 5.3, "p": 0.7, "k": 23.0, "na": 1.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sigua": {"k_id": "sigua", "n": "丝瓜", "cat": "瓜茄类", "w": 94.3, "f": 0.2, "c": 4.2, "p": 1.0, "k": 20.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "kugua": {"k_id": "kugua", "n": "苦瓜", "cat": "瓜茄类", "w": 93.4, "f": 0.1, "c": 4.9, "p": 1.0, "k": 22.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "doujiao": {"k_id": "doujiao", "n": "豆角", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.7, "p": 2.4, "k": 34.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "sijidou": {"k_id": "sijidou", "n": "四季豆", "cat": "豆类", "w": 90.3, "f": 0.4, "c": 5.7, "p": 2.0, "k": 30.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "wandou": {"k_id": "wandou", "n": "豌豆", "cat": "豆类", "w": 72.0, "f": 0.3, "c": 21.2, "p": 7.4, "k": 111.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "maodou": {"k_id": "maodou", "n": "毛豆", "cat": "豆类", "w": 67.5, "f": 5.0, "c": 10.5, "p": 13.1, "k": 131.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "helandou": {"k_id": "helandou", "n": "荷兰豆", "cat": "豆类", "w": 89.0, "f": 0.2, "c": 6.9, "p": 2.5, "k": 30.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jiangdou": {"k_id": "jiangdou", "n": "豇豆", "cat": "豆类", "w": 89.2, "f": 0.2, "c": 6.7, "p": 2.5, "k": 34.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "pinggu": {"k_id": "pinggu", "n": "平菇", "cat": "菌菇类", "w": 93.1, "f": 0.3, "c": 4.6, "p": 1.9, "k": 24.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "muer_wet": {"k_id": "muer_wet", "n": "木耳(鲜/泡发)", "cat": "菌菇类", "w": 89.5, "f": 0.2, "c": 6.0, "p": 1.5, "k": 27.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilanhua": {"k_id": "xilanhua", "n": "西兰花", "cat": "花菜类", "w": 89.3, "f": 0.6, "c": 4.3, "p": 4.1, "k": 36.0, "na": 19.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "huayecai": {"k_id": "huayecai", "n": "花椰菜", "cat": "花菜类", "w": 92.1, "f": 0.2, "c": 4.6, "p": 2.1, "k": 26.0, "na": 32.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "jielan": {"k_id": "jielan", "n": "芥蓝", "cat": "花菜类", "w": 91.8, "f": 0.4, "c": 3.6, "p": 2.8, "k": 25.0, "na": 50.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "xilantai": {"k_id": "xilantai", "n": "西兰苔", "cat": "花菜类", "w": 89.0, "f": 0.4, "c": 5.5, "p": 3.0, "k": 33.0, "na": 20.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "apple": {"k_id": "apple", "n": "苹果", "cat": "水果", "w": 85.6, "f": 0.2, "c": 13.8, "p": 0.3, "k": 52.0, "na": 1.0, "g": 200.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "cornstarch": {"k_id": "cornstarch", "n": "玉米淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 85.0, "p": 0.3, "k": 345.0, "na": 2.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "potatostarch": {"k_id": "potatostarch", "n": "土豆淀粉", "cat": "粉与淀粉", "w": 18.0, "f": 0.1, "c": 80.0, "p": 0.4, "k": 327.0, "na": 6.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "tapioca": {"k_id": "tapioca", "n": "木薯淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 87.0, "p": 0.1, "k": 350.0, "na": 1.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wheatflour": {"k_id": "wheatflour", "n": "中筋面粉", "cat": "粉与淀粉", "w": 12.0, "f": 1.5, "c": 73.0, "p": 10.5, "k": 350.0, "na": 2.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉与淀粉", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "na": 1.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "qiaotou_steammix": {"k_id": "qiaotou_steammix", "n": "桥头粉蒸肉调料", "cat": "粉与淀粉", "w": 15.0, "f": 7.1, "c": 65.6, "p": 6.9, "k": 357.0, "na": 2088.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "breadcrumb": {"k_id": "breadcrumb", "n": "面包糠", "cat": "粉与淀粉", "w": 5.0, "f": 5.0, "c": 75.0, "p": 12.0, "k": 395.0, "na": 500.0, "g": 30.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "purplepotato": {"k_id": "purplepotato", "n": "紫薯粉", "cat": "粉与淀粉", "w": 6.5, "f": 0.7, "c": 82.0, "p": 4.5, "k": 353.0, "na": 30.0, "g": 30.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "multigrainrice": {"k_id": "multigrainrice", "n": "杂粮饭", "cat": "主食", "w": 54.0, "f": 1.6, "c": 40.0, "p": 4.2, "k": 191.2, "na": 5.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "sams_oats": {"k_id": "sams_oats", "n": "山姆高纤快熟燕麦片", "cat": "主食", "w": 9.0, "f": 13.6, "c": 54.7, "p": 12.2, "k": 390.0, "na": 10.0, "g": 100.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "wuchangrice_cb": {"k_id": "wuchangrice_cb", "n": "重百优选五常大米", "cat": "主食", "w": 13.5, "f": 0.9, "c": 78.3, "p": 6.1, "k": 351.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "blackrice_zyc": {"k_id": "blackrice_zyc", "n": "邹有才东北黑米", "cat": "主食", "w": 12.0, "f": 2.9, "c": 75.6, "p": 7.7, "k": 364.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "oatrice_ne": {"k_id": "oatrice_ne", "n": "东北燕麦米", "cat": "主食", "w": 11.5, "f": 7.8, "c": 65.9, "p": 12.0, "k": 385.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false}, "salt": {"k_id": "salt", "n": "食盐", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "stage": "粉料", "main": false, "salt": true, "sugar": false, "liq": false}, "sugar": {"k_id": "sugar", "n": "白砂糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 100.0}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "调味料", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 80.0}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 3.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0}, "msg": {"k_id": "msg", "n": "味精", "cat": "调味料", "w": 0.5, "f": 0.0, "c": 25.0, "p": 40.0, "k": 150.0, "na": 8160.0, "g": 12.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "chickenbouillon": {"k_id": "chickenbouillon", "n": "鸡精", "cat": "调味料", "w": 3.0, "f": 1.2, "c": 45.0, "p": 10.0, "k": 230.0, "na": 20000.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 5.0}, "lightsoy": {"k_id": "lightsoy", "n": "李锦记味极鲜生抽", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 6.0, "p": 10.0, "k": 64.0, "na": 7510.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 4.5}, "darksoy": {"k_id": "darksoy", "n": "味达美冰糖老抽", "cat": "调味料", "w": 52.0, "f": 0.0, "c": 28.7, "p": 9.3, "k": 152.0, "na": 6667.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 25.0}, "oyster": {"k_id": "oyster", "n": "海天上等蚝油", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 15.3, "p": 3.3, "k": 74.4, "na": 4280.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 11.0}, "pixiandouban": {"k_id": "pixiandouban", "n": "丹丹郫县豆瓣酱", "cat": "调味料", "w": 55.0, "f": 1.3, "c": 16.9, "p": 7.4, "k": 109.0, "na": 6200.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 2.0}, "whitevinegar": {"k_id": "whitevinegar", "n": "白醋", "cat": "调味料", "w": 95.0, "f": 0.0, "c": 1.0, "p": 0.0, "k": 18.0, "na": 10.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "wine": {"k_id": "wine", "n": "料酒", "cat": "调味料", "w": 92.0, "f": 0.0, "c": 4.0, "p": 0.5, "k": 30.0, "na": 1000.0, "g": 15.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true}, "whitepepper": {"k_id": "whitepepper", "n": "白胡椒粉", "cat": "调味料", "w": 10.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 30.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "blackpepper": {"k_id": "blackpepper", "n": "黑胡椒粉", "cat": "调味料", "w": 9.0, "f": 3.0, "c": 60.0, "p": 10.0, "k": 310.0, "na": 20.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "cuminpowder": {"k_id": "cuminpowder", "n": "孜然粉", "cat": "调味料", "w": 8.1, "f": 22.3, "c": 44.2, "p": 17.8, "k": 375.0, "na": 168.0, "g": 2.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpowder": {"k_id": "onionpowder", "n": "葱姜蒜粉", "cat": "调味料", "w": 8.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 40.0, "g": 3.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "gingerpowder": {"k_id": "gingerpowder", "n": "生姜粉", "cat": "调味料", "w": 10.0, "f": 4.2, "c": 71.6, "p": 9.0, "k": 335.0, "na": 27.0, "g": 1.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "onionpow": {"k_id": "onionpow", "n": "洋葱粉", "cat": "调味料", "w": 5.0, "f": 1.0, "c": 79.1, "p": 10.4, "k": 341.0, "na": 73.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "garlicpow": {"k_id": "garlicpow", "n": "大蒜粉", "cat": "调味料", "w": 6.0, "f": 0.7, "c": 72.7, "p": 16.6, "k": 331.0, "na": 60.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "orleansmix": {"k_id": "orleansmix", "n": "极美滋新奥尔良腌料浓香", "cat": "调味料", "w": 5.0, "f": 3.0, "c": 56.0, "p": 5.0, "k": 271.0, "na": 12000.0, "g": 20.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 45.0}, "pickledchili": {"k_id": "pickledchili", "n": "泡椒", "cat": "调味料", "w": 87.0, "f": 0.4, "c": 6.2, "p": 1.2, "k": 33.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "drychili": {"k_id": "drychili", "n": "干辣椒", "cat": "调味料", "w": 10.0, "f": 17.0, "c": 50.0, "p": 12.0, "k": 401.0, "na": 30.0, "g": 4.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sichuanpepper": {"k_id": "sichuanpepper", "n": "花椒", "cat": "调味料", "w": 10.0, "f": 9.0, "c": 64.0, "p": 7.0, "k": 365.0, "na": 35.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "shisanxiang": {"k_id": "shisanxiang", "n": "十三香", "cat": "调味料", "w": 10.0, "f": 7.2, "c": 62.5, "p": 10.3, "k": 356.0, "na": 60.0, "g": 0.5, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "heinz_ketchup0": {"k_id": "heinz_ketchup0", "n": "亨氏0脂番茄沙司", "cat": "调味料", "w": 85.0, "f": 0.0, "c": 8.0, "p": 2.0, "k": 40.0, "na": 950.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0}, "kikkoman_sukiyaki": {"k_id": "kikkoman_sukiyaki", "n": "万字日式寿喜烧调味汁", "cat": "调味料", "w": 60.0, "f": 0.6, "c": 28.4, "p": 2.0, "k": 127.0, "na": 2600.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 24.0}, "redyeast": {"k_id": "redyeast", "n": "红曲粉", "cat": "调味料", "w": 8.0, "f": 3.0, "c": 70.0, "p": 12.0, "k": 350.0, "na": 10.0, "g": 2.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false}, "ice": {"k_id": "ice", "n": "冰/冰水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 180.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "water": {"k_id": "water", "n": "清水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 120.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "stock": {"k_id": "stock", "n": "高汤", "cat": "液体", "w": 96.0, "f": 1.0, "c": 0.0, "p": 2.0, "k": 20.0, "na": 300.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true}, "pickledchiliwater": {"k_id": "pickledchiliwater", "n": "泡椒水", "cat": "液体", "w": 92.0, "f": 0.0, "c": 1.5, "p": 0.2, "k": 7.0, "na": 2500.0, "g": 70.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 0.0}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "na": 0.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "rapeseedoil": {"k_id": "rapeseedoil", "n": "菜籽油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 883.0, "na": 0.0, "g": 35.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lard": {"k_id": "lard", "n": "猪油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 902.0, "na": 0.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "na": 11.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "sesameoil": {"k_id": "sesameoil", "n": "香油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 898.0, "na": 1.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "soda": {"k_id": "soda", "n": "小苏打", "cat": "添加剂", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 27360.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false}, "xiaomila": {"k_id": "xiaomila", "n": "小米辣", "cat": "调味料", "w": 88.0, "f": 0.4, "c": 7.5, "p": 1.9, "k": 38.0, "na": 8.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "钱豆业内酯豆腐", "cat": "蛋豆乳", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "na": 0.0, "g": 400.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "jinshanxuecai": {"k_id": "jinshanxuecai", "n": "津山口福雪菜", "cat": "其他蔬菜", "w": 86.0, "f": 2.3, "c": 5.2, "p": 1.2, "k": 46.4, "na": 1760.0, "g": 100.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false}, "shaojiaojiang": {"k_id": "shaojiaojiang", "n": "烧椒酱", "cat": "调味料", "w": 65.0, "f": 18.0, "c": 9.0, "p": 2.0, "k": 206.0, "na": 2800.0, "g": 2.2, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 1.5}};
+const CN_LIB_BASE: Record<string, CnIng> = {"chickenbreast": {"k_id": "chickenbreast", "n": "鸡胸肉", "cat": "肉类", "w": 74.0, "f": 2.5, "c": 0.0, "p": 22.5, "k": 112.5, "na": 45.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"家禽类"}, "chickenleg": {"k_id": "chickenleg", "n": "鸡腿肉（去皮去骨）", "cat": "肉类", "w": 73.0, "f": 5.7, "c": 0.0, "p": 20.0, "k": 132.0, "na": 65.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"家禽类"}, "chickenleg_skinless_bonein": {"k_id": "chickenleg_skinless_bonein", "n": "鸡腿肉（去皮带骨）", "cat": "肉类", "w": 54.8, "f": 4.3, "c": 0.0, "p": 15.0, "k": 99.0, "na": 49.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"家禽类"}, "chickenleg_skinon_boneless": {"k_id": "chickenleg_skinon_boneless", "n": "鸡腿肉（带皮去骨）", "cat": "肉类", "w": 66.0, "f": 14.5, "c": 0.0, "p": 18.0, "k": 203.0, "na": 62.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"家禽类"}, "chickenleg_skinon_bonein": {"k_id": "chickenleg_skinon_bonein", "n": "鸡腿肉（带皮带骨）", "cat": "肉类", "w": 49.5, "f": 10.9, "c": 0.0, "p": 13.5, "k": 152.0, "na": 47.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"家禽类"}, "porklean": {"k_id": "porklean", "n": "猪瘦肉", "cat": "肉类", "w": 71.0, "f": 6.2, "c": 1.0, "p": 20.3, "k": 143.0, "na": 57.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "porkbelly": {"k_id": "porkbelly", "n": "五花肉", "cat": "肉类", "w": 55.0, "f": 30.8, "c": 0.0, "p": 14.1, "k": 333.0, "na": 55.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "beeflean": {"k_id": "beeflean", "n": "牛瘦肉", "cat": "肉类", "w": 68.0, "f": 5.5, "c": 1.2, "p": 21.3, "k": 145.0, "na": 58.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "porkloin": {"k_id": "porkloin", "n": "猪通脊", "cat": "肉类", "w": 71.0, "f": 7.9, "c": 0.0, "p": 20.2, "k": 154.0, "na": 45.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "porkfat": {"k_id": "porkfat", "n": "猪肥膘", "cat": "肉类", "w": 12.0, "f": 88.0, "c": 0.0, "p": 2.4, "k": 800.0, "na": 20.0, "g": 150.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "meat_saozi": {"k_id": "meat_saozi", "n": "豪华肉臊子", "cat": "肉类", "w": 55.0, "f": 16.9, "c": 11.4, "p": 15.4, "k": 255.0, "na": 1200.0, "g": 90.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "fishmeat": {"k_id": "fishmeat", "n": "鱼肉(巴沙/草鱼)", "cat": "水产", "w": 78.0, "f": 4.3, "c": 0.0, "p": 17.7, "k": 110.0, "na": 60.0, "g": 250.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"鱼类"}, "shrimp": {"k_id": "shrimp", "n": "虾仁", "cat": "水产", "w": 77.0, "f": 1.4, "c": 1.5, "p": 18.6, "k": 93.0, "na": 165.0, "g": 500.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"虾蟹类"}, "egg": {"k_id": "egg", "n": "鸡蛋", "cat": "蛋豆乳", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"蛋类"}, "eggwhite": {"k_id": "eggwhite", "n": "蛋白", "cat": "蛋豆乳", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "na": 166.0, "g": 50.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"蛋类"}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "蛋豆乳", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"蛋类"}, "milk40_cb": {"k_id": "milk40_cb", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 86.0, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.0, "na": 55.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"乳制品"}, "milk": {"k_id": "milk", "n": "重百优选纯牛奶4.0", "cat": "蛋豆乳", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"乳制品"}, "tofu": {"k_id": "tofu", "n": "嫩豆腐", "cat": "蛋豆乳", "w": 89.0, "f": 4.5, "c": 2.4, "p": 4.0, "k": 66.1, "na": 7.0, "g": 300.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"豆制品"}, "tofugan": {"k_id": "tofugan", "n": "厚豆干", "cat": "蛋豆乳", "w": 67.0, "f": 7.4, "c": 8.3, "p": 15.8, "k": 163.5, "na": 126.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"豆制品"}, "carrot": {"k_id": "carrot", "n": "胡萝卜", "cat": "根茎类", "w": 88.2, "f": 0.2, "c": 8.8, "p": 1.0, "k": 39.0, "na": 69.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "onion": {"k_id": "onion", "n": "洋葱", "cat": "根茎类", "w": 89.0, "f": 0.2, "c": 9.0, "p": 1.1, "k": 40.0, "na": 4.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "mushroom": {"k_id": "mushroom", "n": "香菇(鲜)", "cat": "菌菇类", "w": 92.0, "f": 0.3, "c": 5.2, "p": 2.2, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "scallion": {"k_id": "scallion", "n": "小葱", "cat": "叶菜类", "w": 90.0, "f": 0.3, "c": 6.0, "p": 1.8, "k": 30.0, "na": 10.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "ginger": {"k_id": "ginger", "n": "姜", "cat": "调味料", "w": 87.0, "f": 0.8, "c": 8.0, "p": 1.3, "k": 41.0, "na": 14.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"葱蒜类"}, "garlic": {"k_id": "garlic", "n": "蒜", "cat": "调味料", "w": 63.0, "f": 0.2, "c": 27.0, "p": 4.5, "k": 128.0, "na": 17.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"葱蒜类"}, "cucumber": {"k_id": "cucumber", "n": "黄瓜", "cat": "瓜茄类", "w": 95.8, "f": 0.2, "c": 2.9, "p": 0.8, "k": 15.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "blackfungus": {"k_id": "blackfungus", "n": "黑木耳(干)", "cat": "菌菇类", "w": 10.7, "f": 1.5, "c": 65.7, "p": 12.1, "k": 335.0, "na": 49.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "potato": {"k_id": "potato", "n": "土豆", "cat": "根茎类", "w": 81.8, "f": 0.2, "c": 15.2, "p": 2.0, "k": 69.0, "na": 6.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "greenpepper": {"k_id": "greenpepper", "n": "青椒", "cat": "瓜茄类", "w": 93.0, "f": 0.2, "c": 5.4, "p": 1.0, "k": 22.0, "na": 3.0, "g": 250.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "pickledmustard": {"k_id": "pickledmustard", "n": "酸菜", "cat": "其他蔬菜", "w": 90.0, "f": 0.5, "c": 3.8, "p": 1.7, "k": 27.0, "na": 1800.0, "g": 400.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"腌菜"}, "enoki": {"k_id": "enoki", "n": "金针菇", "cat": "菌菇类", "w": 90.0, "f": 0.4, "c": 6.0, "p": 2.4, "k": 37.0, "na": 4.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "celtuce": {"k_id": "celtuce", "n": "莴笋", "cat": "根茎类", "w": 95.5, "f": 0.1, "c": 2.8, "p": 1.0, "k": 16.0, "na": 37.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "pickledginger": {"k_id": "pickledginger", "n": "酸姜", "cat": "其他蔬菜", "w": 88.0, "f": 0.2, "c": 6.5, "p": 1.0, "k": 32.0, "na": 1200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"腌菜"}, "tomato_provence": {"k_id": "tomato_provence", "n": "普罗旺斯番茄", "cat": "瓜茄类", "w": 94.5, "f": 0.2, "c": 3.9, "p": 0.9, "k": 21.0, "na": 5.0, "g": 300.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "driedshiitake": {"k_id": "driedshiitake", "n": "香菇(干)", "cat": "菌菇类", "w": 13.0, "f": 1.8, "c": 50.0, "p": 20.0, "k": 275.0, "na": 11.0, "g": 8.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "celery": {"k_id": "celery", "n": "芹菜", "cat": "叶菜类", "w": 95.0, "f": 0.1, "c": 3.0, "p": 0.8, "k": 16.0, "na": 159.0, "g": 200.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "xingbaogu": {"k_id": "xingbaogu", "n": "杏鲍菇", "cat": "菌菇类", "w": 88.5, "f": 0.1, "c": 8.3, "p": 1.3, "k": 31.0, "na": 2.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "koumo": {"k_id": "koumo", "n": "口蘑", "cat": "菌菇类", "w": 91.2, "f": 0.2, "c": 4.5, "p": 2.9, "k": 24.0, "na": 5.0, "g": 100.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "baicai": {"k_id": "baicai", "n": "白菜", "cat": "叶菜类", "w": 95.0, "f": 0.2, "c": 3.2, "p": 1.5, "k": 18.0, "na": 58.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "bocai": {"k_id": "bocai", "n": "菠菜", "cat": "叶菜类", "w": 91.2, "f": 0.3, "c": 4.5, "p": 2.6, "k": 28.0, "na": 85.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "shengcai": {"k_id": "shengcai", "n": "生菜", "cat": "叶菜类", "w": 95.7, "f": 0.3, "c": 2.0, "p": 1.3, "k": 15.0, "na": 33.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "youmaicai": {"k_id": "youmaicai", "n": "油麦菜", "cat": "叶菜类", "w": 95.0, "f": 0.4, "c": 2.1, "p": 1.4, "k": 15.0, "na": 40.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "xiaobaicai": {"k_id": "xiaobaicai", "n": "小白菜", "cat": "叶菜类", "w": 94.5, "f": 0.3, "c": 2.7, "p": 1.5, "k": 17.0, "na": 74.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "jiucai": {"k_id": "jiucai", "n": "韭菜", "cat": "叶菜类", "w": 92.0, "f": 0.4, "c": 4.6, "p": 2.4, "k": 26.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "kongxincai": {"k_id": "kongxincai", "n": "空心菜", "cat": "叶菜类", "w": 92.7, "f": 0.3, "c": 3.6, "p": 2.2, "k": 20.0, "na": 94.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"叶菜"}, "luobo": {"k_id": "luobo", "n": "萝卜", "cat": "根茎类", "w": 93.0, "f": 0.1, "c": 4.5, "p": 0.9, "k": 21.0, "na": 62.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "lianou": {"k_id": "lianou", "n": "莲藕", "cat": "根茎类", "w": 77.9, "f": 0.2, "c": 16.4, "p": 1.9, "k": 73.0, "na": 44.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "shanyao": {"k_id": "shanyao", "n": "山药", "cat": "根茎类", "w": 84.8, "f": 0.2, "c": 12.4, "p": 1.9, "k": 57.0, "na": 18.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "lipuyutou": {"k_id": "lipuyutou", "n": "去皮荔浦芋头", "cat": "根茎类", "w": 79.0, "f": 0.2, "c": 18.5, "p": 2.2, "k": 82.0, "na": 25.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"根茎类"}, "xihongshi": {"k_id": "xihongshi", "n": "西红柿", "cat": "瓜茄类", "w": 94.4, "f": 0.2, "c": 3.9, "p": 0.9, "k": 20.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "qiezi": {"k_id": "qiezi", "n": "茄子", "cat": "瓜茄类", "w": 93.4, "f": 0.2, "c": 4.9, "p": 1.1, "k": 23.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "donggua": {"k_id": "donggua", "n": "冬瓜", "cat": "瓜茄类", "w": 96.6, "f": 0.2, "c": 2.6, "p": 0.4, "k": 12.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "nangua": {"k_id": "nangua", "n": "南瓜", "cat": "瓜茄类", "w": 93.5, "f": 0.1, "c": 6.5, "p": 1.0, "k": 26.0, "na": 1.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "sigua": {"k_id": "sigua", "n": "丝瓜", "cat": "瓜茄类", "w": 94.3, "f": 0.2, "c": 4.2, "p": 1.0, "k": 20.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "kugua": {"k_id": "kugua", "n": "苦瓜", "cat": "瓜茄类", "w": 93.4, "f": 0.1, "c": 4.9, "p": 1.0, "k": 22.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "doujiao": {"k_id": "doujiao", "n": "豆角", "cat": "蔬果", "w": 89.0, "f": 0.2, "c": 6.7, "p": 2.4, "k": 34.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "sijidou": {"k_id": "sijidou", "n": "四季豆", "cat": "蔬果", "w": 90.3, "f": 0.4, "c": 5.7, "p": 2.0, "k": 30.0, "na": 8.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "wandou": {"k_id": "wandou", "n": "豌豆", "cat": "蔬果", "w": 72.0, "f": 0.3, "c": 21.2, "p": 7.4, "k": 111.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "maodou": {"k_id": "maodou", "n": "毛豆", "cat": "蔬果", "w": 67.5, "f": 5.0, "c": 10.5, "p": 13.1, "k": 131.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "helandou": {"k_id": "helandou", "n": "荷兰豆", "cat": "蔬果", "w": 89.0, "f": 0.2, "c": 6.9, "p": 2.5, "k": 30.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "jiangdou": {"k_id": "jiangdou", "n": "豇豆", "cat": "蔬果", "w": 89.2, "f": 0.2, "c": 6.7, "p": 2.5, "k": 34.0, "na": 3.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"果菜"}, "pinggu": {"k_id": "pinggu", "n": "平菇", "cat": "菌菇类", "w": 93.1, "f": 0.3, "c": 4.6, "p": 1.9, "k": 24.0, "na": 6.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "muer_wet": {"k_id": "muer_wet", "n": "木耳(鲜/泡发)", "cat": "菌菇类", "w": 89.5, "f": 0.2, "c": 6.0, "p": 1.5, "k": 27.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "xilanhua": {"k_id": "xilanhua", "n": "西兰花", "cat": "花菜类", "w": 89.3, "f": 0.6, "c": 4.3, "p": 4.1, "k": 36.0, "na": 19.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "huayecai": {"k_id": "huayecai", "n": "花椰菜", "cat": "花菜类", "w": 92.1, "f": 0.2, "c": 4.6, "p": 2.1, "k": 26.0, "na": 32.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "jielan": {"k_id": "jielan", "n": "芥蓝", "cat": "花菜类", "w": 91.8, "f": 0.4, "c": 3.6, "p": 2.8, "k": 25.0, "na": 50.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "xilantai": {"k_id": "xilantai", "n": "西兰苔", "cat": "花菜类", "w": 89.0, "f": 0.4, "c": 5.5, "p": 3.0, "k": 33.0, "na": 20.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"花菜 & 菌菇"}, "apple": {"k_id": "apple", "n": "苹果", "cat": "水果", "w": 85.6, "f": 0.2, "c": 13.8, "p": 0.3, "k": 52.0, "na": 1.0, "g": 200.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"水果"}, "cornstarch": {"k_id": "cornstarch", "n": "玉米淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 85.0, "p": 0.3, "k": 345.0, "na": 2.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "potatostarch": {"k_id": "potatostarch", "n": "土豆淀粉", "cat": "粉与淀粉", "w": 18.0, "f": 0.1, "c": 80.0, "p": 0.4, "k": 327.0, "na": 6.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "tapioca": {"k_id": "tapioca", "n": "木薯淀粉", "cat": "粉与淀粉", "w": 13.0, "f": 0.1, "c": 87.0, "p": 0.1, "k": 350.0, "na": 1.0, "g": 40.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "wheatflour": {"k_id": "wheatflour", "n": "中筋面粉", "cat": "粉与淀粉", "w": 12.0, "f": 1.5, "c": 73.0, "p": 10.5, "k": 350.0, "na": 2.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉与淀粉", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "na": 1.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "qiaotou_steammix": {"k_id": "qiaotou_steammix", "n": "桥头粉蒸肉调料", "cat": "粉与淀粉", "w": 15.0, "f": 7.1, "c": 65.6, "p": 6.9, "k": 357.0, "na": 2088.0, "g": 50.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "breadcrumb": {"k_id": "breadcrumb", "n": "面包糠", "cat": "粉与淀粉", "w": 5.0, "f": 5.0, "c": 75.0, "p": 12.0, "k": 395.0, "na": 500.0, "g": 30.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "purplepotato": {"k_id": "purplepotato", "n": "紫薯粉", "cat": "粉与淀粉", "w": 6.5, "f": 2.0, "c": 82.0, "p": 5.0, "k": 360.0, "na": 30.0, "g": 30.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"粉与淀粉"}, "multigrainrice": {"k_id": "multigrainrice", "n": "杂粮饭", "cat": "主食", "w": 54.0, "f": 1.6, "c": 40.0, "p": 4.2, "k": 191.2, "na": 5.0, "g": 150.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"主食及加工品"}, "sams_oats": {"k_id": "sams_oats", "n": "山姆高纤快熟燕麦片", "cat": "主食", "w": 9.0, "f": 13.6, "c": 54.7, "p": 12.2, "k": 390.0, "na": 10.0, "g": 100.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"主食及加工品"}, "wuchangrice_cb": {"k_id": "wuchangrice_cb", "n": "重百优选五常大米", "cat": "主食", "w": 13.5, "f": 0.9, "c": 78.3, "p": 6.1, "k": 351.0, "na": 2.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"主食及加工品"}, "blackrice_zyc": {"k_id": "blackrice_zyc", "n": "邹有才东北黑米", "cat": "主食", "w": 12.0, "f": 2.9, "c": 75.6, "p": 7.7, "k": 364.0, "na": 4.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"主食及加工品"}, "oatrice_ne": {"k_id": "oatrice_ne", "n": "东北燕麦米", "cat": "主食", "w": 11.5, "f": 7.8, "c": 65.9, "p": 12.0, "k": 385.0, "na": 5.0, "g": 100.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"主食及加工品"}, "salt": {"k_id": "salt", "n": "食盐", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "stage": "粉料", "main": false, "salt": true, "sugar": false, "liq": false,"sub":"调味料"}, "sugar": {"k_id": "sugar", "n": "白砂糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 100.0,"sub":"糖与甜味"}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "调味料", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 80.0,"sub":"糖与甜味"}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0,"sub":"糖与甜味"}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "na": 0.0, "g": 3.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0,"sub":"糖与甜味"}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "调味料", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 6.0, "stage": "腌制", "main": false, "salt": false, "sugar": true, "liq": false, "addedSugar": 0.0,"sub":"糖与甜味"}, "msg": {"k_id": "msg", "n": "味精", "cat": "调味料", "w": 0.5, "f": 0.0, "c": 25.0, "p": 40.0, "k": 150.0, "na": 8160.0, "g": 12.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "chickenbouillon": {"k_id": "chickenbouillon", "n": "鸡精", "cat": "调味料", "w": 3.0, "f": 1.2, "c": 45.0, "p": 10.0, "k": 230.0, "na": 20000.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 5.0,"sub":"调味料"}, "lightsoy": {"k_id": "lightsoy", "n": "李锦记味极鲜生抽", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 6.0, "p": 10.0, "k": 64.0, "na": 7510.0, "g": 20.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 4.5,"sub":"调味料"}, "darksoy": {"k_id": "darksoy", "n": "味达美冰糖老抽", "cat": "调味料", "w": 52.0, "f": 0.0, "c": 28.7, "p": 9.3, "k": 152.0, "na": 6667.0, "g": 10.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 25.0,"sub":"调味料"}, "oyster": {"k_id": "oyster", "n": "海天上等蚝油", "cat": "调味料", "w": 72.0, "f": 0.0, "c": 15.3, "p": 3.3, "k": 74.4, "na": 4280.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 11.0,"sub":"调味料"}, "pixiandouban": {"k_id": "pixiandouban", "n": "丹丹郫县豆瓣酱", "cat": "调味料", "w": 55.0, "f": 1.3, "c": 16.9, "p": 7.4, "k": 109.0, "na": 6200.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 2.0,"sub":"调味料"}, "whitevinegar": {"k_id": "whitevinegar", "n": "白醋", "cat": "调味料", "w": 95.0, "f": 0.0, "c": 1.0, "p": 0.0, "k": 18.0, "na": 10.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"调味料"}, "wine": {"k_id": "wine", "n": "料酒", "cat": "调味料", "w": 92.0, "f": 0.0, "c": 4.0, "p": 0.5, "k": 30.0, "na": 1000.0, "g": 15.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"调味料"}, "whitepepper": {"k_id": "whitepepper", "n": "白胡椒粉", "cat": "调味料", "w": 10.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 30.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "blackpepper": {"k_id": "blackpepper", "n": "黑胡椒粉", "cat": "调味料", "w": 9.0, "f": 3.0, "c": 60.0, "p": 10.0, "k": 310.0, "na": 20.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "cuminpowder": {"k_id": "cuminpowder", "n": "孜然粉", "cat": "调味料", "w": 8.1, "f": 22.3, "c": 44.2, "p": 17.8, "k": 375.0, "na": 168.0, "g": 2.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "onionpowder": {"k_id": "onionpowder", "n": "葱姜蒜粉", "cat": "调味料", "w": 8.0, "f": 2.0, "c": 60.0, "p": 10.0, "k": 300.0, "na": 40.0, "g": 3.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "gingerpowder": {"k_id": "gingerpowder", "n": "生姜粉", "cat": "调味料", "w": 10.0, "f": 4.2, "c": 71.6, "p": 9.0, "k": 335.0, "na": 27.0, "g": 1.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "onionpow": {"k_id": "onionpow", "n": "洋葱粉", "cat": "调味料", "w": 5.0, "f": 1.0, "c": 79.1, "p": 10.4, "k": 341.0, "na": 73.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "garlicpow": {"k_id": "garlicpow", "n": "大蒜粉", "cat": "调味料", "w": 6.0, "f": 0.7, "c": 72.7, "p": 16.6, "k": 331.0, "na": 60.0, "g": 2.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "orleansmix": {"k_id": "orleansmix", "n": "极美滋新奥尔良腌料浓香", "cat": "调味料", "w": 5.0, "f": 3.0, "c": 56.0, "p": 5.0, "k": 271.0, "na": 12000.0, "g": 20.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 45.0,"sub":"调味料"}, "pickledchili": {"k_id": "pickledchili", "n": "泡椒", "cat": "调味料", "w": 87.0, "f": 0.4, "c": 6.2, "p": 1.2, "k": 33.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0,"sub":"调味料"}, "drychili": {"k_id": "drychili", "n": "干辣椒", "cat": "调味料", "w": 10.0, "f": 17.0, "c": 50.0, "p": 12.0, "k": 401.0, "na": 30.0, "g": 4.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "sichuanpepper": {"k_id": "sichuanpepper", "n": "花椒", "cat": "调味料", "w": 10.0, "f": 9.0, "c": 64.0, "p": 7.0, "k": 365.0, "na": 35.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "shisanxiang": {"k_id": "shisanxiang", "n": "十三香", "cat": "调味料", "w": 10.0, "f": 7.2, "c": 62.5, "p": 10.3, "k": 356.0, "na": 60.0, "g": 0.5, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "heinz_ketchup0": {"k_id": "heinz_ketchup0", "n": "亨氏0脂番茄沙司", "cat": "调味料", "w": 85.0, "f": 0.0, "c": 8.0, "p": 2.0, "k": 40.0, "na": 950.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 0.0,"sub":"调味料"}, "kikkoman_sukiyaki": {"k_id": "kikkoman_sukiyaki", "n": "万字日式寿喜烧调味汁", "cat": "调味料", "w": 60.0, "f": 0.6, "c": 28.4, "p": 2.0, "k": 127.0, "na": 2600.0, "g": 10.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 24.0,"sub":"调味料"}, "redyeast": {"k_id": "redyeast", "n": "红曲粉", "cat": "调味料", "w": 8.0, "f": 3.0, "c": 70.0, "p": 12.0, "k": 350.0, "na": 10.0, "g": 2.0, "stage": "腌制", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "ice": {"k_id": "ice", "n": "冰/冰水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 180.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"液体"}, "water": {"k_id": "water", "n": "清水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 0.0, "g": 120.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"液体"}, "stock": {"k_id": "stock", "n": "高汤", "cat": "液体", "w": 96.0, "f": 1.0, "c": 0.0, "p": 2.0, "k": 20.0, "na": 300.0, "g": 100.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"液体"}, "pickledchiliwater": {"k_id": "pickledchiliwater", "n": "泡椒水", "cat": "液体", "w": 92.0, "f": 0.0, "c": 1.5, "p": 0.2, "k": 7.0, "na": 2500.0, "g": 70.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true, "addedSugar": 0.0,"sub":"液体"}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "na": 0.0, "g": 15.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"油脂"}, "rapeseedoil": {"k_id": "rapeseedoil", "n": "菜籽油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 883.0, "na": 0.0, "g": 35.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"油脂"}, "lard": {"k_id": "lard", "n": "猪油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 902.0, "na": 0.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"油脂"}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "na": 11.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"油脂"}, "sesameoil": {"k_id": "sesameoil", "n": "香油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 898.0, "na": 1.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"油脂"}, "soda": {"k_id": "soda", "n": "小苏打", "cat": "添加剂", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 27360.0, "g": 6.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"添加剂"}, "xiaomila": {"k_id": "xiaomila", "n": "小米辣", "cat": "调味料", "w": 88.0, "f": 0.4, "c": 7.5, "p": 1.9, "k": 38.0, "na": 8.0, "g": 10.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "lactonetofu": {"k_id": "lactonetofu", "n": "钱豆业内酯豆腐", "cat": "蛋豆乳", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "na": 0.0, "g": 400.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"豆制品"}, "jinshanxuecai": {"k_id": "jinshanxuecai", "n": "津山口福雪菜", "cat": "其他蔬菜", "w": 86.0, "f": 2.3, "c": 5.2, "p": 1.2, "k": 46.4, "na": 1760.0, "g": 100.0, "stage": "主料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"腌菜"}, "shaojiaojiang": {"k_id": "shaojiaojiang", "n": "烧椒酱", "cat": "调味料", "w": 65.0, "f": 18.0, "c": 9.0, "p": 2.0, "k": 206.0, "na": 2800.0, "g": 2.2, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false, "addedSugar": 1.5,"sub":"调味料"}, "soymilk_unsweet": {"k_id": "soymilk_unsweet", "n": "无糖豆浆", "cat": "蛋豆乳", "w": 90.6, "f": 1.6, "c": 1.2, "p": 3.0, "k": 31.0, "na": 3.0, "g": 250.0, "stage": "打水", "main": false, "salt": false, "sugar": false, "liq": true,"sub":"豆制品"}, "beef_boiled": {"k_id": "beef_boiled", "n": "水煮牛肉", "cat": "肉类", "w": 65.0, "f": 8.0, "c": 0.0, "p": 27.0, "k": 180.0, "na": 60.0, "g": 150.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"畜肉类"}, "pidan": {"k_id": "pidan", "n": "皮蛋", "cat": "蛋豆乳", "w": 68.0, "f": 10.7, "c": 4.5, "p": 14.2, "k": 171.0, "na": 542.0, "g": 55.0, "stage": "主料", "main": true, "salt": false, "sugar": false, "liq": false,"sub":"蛋类"}, "gelatin_sheet": {"k_id": "gelatin_sheet", "n": "吉利丁片", "cat": "添加剂", "w": 11.0, "f": 0.0, "c": 0.0, "p": 86.0, "k": 360.0, "na": 196.0, "g": 5.0, "stage": "粉料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"添加剂"}, "wujiang_zhacai": {"k_id": "wujiang_zhacai", "n": "乌江榨菜", "cat": "其他蔬菜", "w": 85.0, "f": 1.4, "c": 1.2, "p": 1.2, "k": 22.0, "na": 2200.0, "g": 50.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"腌菜"}, "fapaisi_pistachio98": {"k_id": "fapaisi_pistachio98", "n": "法采开心果酱98%", "cat": "调味料", "w": 4.0, "f": 59.8, "c": 14.2, "p": 20.2, "k": 668.0, "na": 20.0, "g": 20.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "cuihong_chilipowder": {"k_id": "cuihong_chilipowder", "n": "翠宏辣椒面", "cat": "调味料", "w": 8.0, "f": 12.0, "c": 50.0, "p": 22.0, "k": 400.0, "na": 30.0, "g": 5.0, "stage": "调料", "main": false, "salt": false, "sugar": false, "liq": false,"sub":"调味料"}, "bulk_1": {"k_id":"bulk_1","n":"猪肉","cat":"肉蛋奶","sub":"畜肉类","w":52,"f":37,"c":2.4,"p":13.2,"k":395.4,"na":59,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_2": {"k_id":"bulk_2","n":"牛肉","cat":"肉蛋奶","sub":"畜肉类","w":68,"f":4.2,"c":1.2,"p":19.9,"k":122.2,"na":84,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_3": {"k_id":"bulk_3","n":"羊肉","cat":"肉蛋奶","sub":"畜肉类","w":61,"f":14.1,"c":0.2,"p":19,"k":203.7,"na":81,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_4": {"k_id":"bulk_4","n":"兔肉","cat":"肉蛋奶","sub":"畜肉类","w":76,"f":2.2,"c":0.9,"p":19.7,"k":102.2,"na":45,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_5": {"k_id":"bulk_5","n":"猪蹄（猪脚）","cat":"肉蛋奶","sub":"畜肉类","w":58,"f":18.8,"c":0,"p":22.6,"k":259.6,"na":101,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_6": {"k_id":"bulk_6","n":"猪耳朵","cat":"肉蛋奶","sub":"畜肉类","w":66,"f":11.1,"c":0,"p":19.1,"k":176.3,"na":78,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_7": {"k_id":"bulk_7","n":"猪舌头","cat":"肉蛋奶","sub":"畜肉类","w":60,"f":18.1,"c":0,"p":15.7,"k":225.7,"na":76,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_8": {"k_id":"bulk_8","n":"猪尾巴","cat":"肉蛋奶","sub":"畜肉类","w":60,"f":19.9,"c":0,"p":17.6,"k":249.5,"na":70,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_9": {"k_id":"bulk_9","n":"猪脑","cat":"肉蛋奶","sub":"畜肉类","w":78,"f":9.8,"c":0,"p":10.8,"k":131.4,"na":130,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_10": {"k_id":"bulk_10","n":"牛骨髓","cat":"肉蛋奶","sub":"畜肉类","w":8,"f":90,"c":0,"p":6,"k":834,"na":50,"g":30,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_11": {"k_id":"bulk_11","n":"排骨","cat":"肉蛋奶","sub":"畜肉类","w":60,"f":20.4,"c":1.7,"p":18.3,"k":263.6,"na":62,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_12": {"k_id":"bulk_12","n":"牛蹄筋","cat":"肉蛋奶","sub":"畜肉类","w":62,"f":0.5,"c":0.5,"p":34.1,"k":142.9,"na":30,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_13": {"k_id":"bulk_13","n":"牛板筋","cat":"肉蛋奶","sub":"畜肉类","w":60,"f":2,"c":1,"p":28,"k":134,"na":40,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_14": {"k_id":"bulk_14","n":"鸡肉","cat":"肉蛋奶","sub":"家禽类","w":69,"f":9.4,"c":0.9,"p":19.3,"k":165.4,"na":63,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_15": {"k_id":"bulk_15","n":"鸭肉","cat":"肉蛋奶","sub":"家禽类","w":63,"f":19.7,"c":0.2,"p":15.5,"k":240.1,"na":69,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_16": {"k_id":"bulk_16","n":"鹅肉","cat":"肉蛋奶","sub":"家禽类","w":63,"f":19.9,"c":0,"p":17.9,"k":250.7,"na":59,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_17": {"k_id":"bulk_17","n":"鸽肉","cat":"肉蛋奶","sub":"家禽类","w":67,"f":14.2,"c":0.3,"p":16.5,"k":195,"na":58,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_18": {"k_id":"bulk_18","n":"鹌鹑肉","cat":"肉蛋奶","sub":"家禽类","w":75,"f":3.1,"c":0.2,"p":20.2,"k":109.5,"na":48,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_19": {"k_id":"bulk_19","n":"鸭脖","cat":"肉蛋奶","sub":"家禽类","w":60,"f":14,"c":0,"p":16,"k":190,"na":80,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_20": {"k_id":"bulk_20","n":"鸭头","cat":"肉蛋奶","sub":"家禽类","w":60,"f":16,"c":0,"p":14,"k":200,"na":80,"g":60,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_21": {"k_id":"bulk_21","n":"鸭舌","cat":"肉蛋奶","sub":"家禽类","w":60,"f":15,"c":0.5,"p":14.5,"k":195,"na":75,"g":40,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_22": {"k_id":"bulk_22","n":"鸭锁骨","cat":"肉蛋奶","sub":"家禽类","w":60,"f":12,"c":0,"p":17,"k":176,"na":85,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_23": {"k_id":"bulk_23","n":"鸡爪","cat":"肉蛋奶","sub":"家禽类","w":56,"f":16.4,"c":2.7,"p":23.9,"k":254,"na":169,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_24": {"k_id":"bulk_24","n":"鸭爪","cat":"肉蛋奶","sub":"家禽类","w":60,"f":13,"c":0.2,"p":16,"k":181.8,"na":85,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_25": {"k_id":"bulk_25","n":"凤爪","cat":"肉蛋奶","sub":"家禽类","w":56,"f":16.4,"c":2.7,"p":23.9,"k":254,"na":600,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_26": {"k_id":"bulk_26","n":"鸭肠","cat":"肉蛋奶","sub":"家禽类","w":75,"f":3.1,"c":0.2,"p":14.6,"k":87.1,"na":120,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_27": {"k_id":"bulk_27","n":"鸭翅（翅中）","cat":"肉蛋奶","sub":"家禽类","w":62,"f":12.8,"c":0.1,"p":17.8,"k":186.8,"na":70,"g":70,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_28": {"k_id":"bulk_28","n":"鸭翅（翅根）","cat":"肉蛋奶","sub":"家禽类","w":63,"f":11,"c":0.1,"p":17,"k":167.4,"na":70,"g":60,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_29": {"k_id":"bulk_29","n":"猪肝","cat":"肉蛋奶","sub":"畜内脏","w":70,"f":3.5,"c":5,"p":19.3,"k":128.7,"na":68,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_30": {"k_id":"bulk_30","n":"猪肚","cat":"肉蛋奶","sub":"畜内脏","w":78,"f":5.1,"c":0.7,"p":15.2,"k":109.5,"na":75,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_31": {"k_id":"bulk_31","n":"猪大肠","cat":"肉蛋奶","sub":"畜内脏","w":77,"f":18.7,"c":0,"p":6.9,"k":195.9,"na":116,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_32": {"k_id":"bulk_32","n":"猪腰子（猪腰）","cat":"肉蛋奶","sub":"畜内脏","w":78,"f":3.2,"c":1.4,"p":15.4,"k":96,"na":134,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_33": {"k_id":"bulk_33","n":"猪心","cat":"肉蛋奶","sub":"畜内脏","w":76,"f":5.3,"c":1.1,"p":16.6,"k":118.5,"na":71,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_34": {"k_id":"bulk_34","n":"猪血","cat":"肉蛋奶","sub":"畜内脏","w":85,"f":0.3,"c":0.9,"p":12.2,"k":55.1,"na":56,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_35": {"k_id":"bulk_35","n":"牛肚（毛肚/百叶）","cat":"肉蛋奶","sub":"畜内脏","w":80,"f":1.6,"c":0,"p":14.5,"k":72.4,"na":60,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_36": {"k_id":"bulk_36","n":"牛杂","cat":"肉蛋奶","sub":"畜内脏","w":70,"f":8,"c":1,"p":15,"k":136,"na":100,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_37": {"k_id":"bulk_37","n":"鸡胗","cat":"肉蛋奶","sub":"禽内脏","w":73,"f":2.8,"c":2.8,"p":19.2,"k":113.2,"na":74,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_38": {"k_id":"bulk_38","n":"鸡心","cat":"肉蛋奶","sub":"禽内脏","w":70,"f":11.8,"c":0.6,"p":15.9,"k":172.2,"na":54,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_39": {"k_id":"bulk_39","n":"鸭胗","cat":"肉蛋奶","sub":"禽内脏","w":74,"f":1.3,"c":0.4,"p":17.9,"k":84.9,"na":70,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_40": {"k_id":"bulk_40","n":"鹅胗","cat":"肉蛋奶","sub":"禽内脏","w":73,"f":2,"c":0.5,"p":17,"k":88,"na":75,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_41": {"k_id":"bulk_41","n":"鸡肝","cat":"肉蛋奶","sub":"禽内脏","w":74,"f":4.8,"c":0.3,"p":16.6,"k":110.8,"na":92,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_42": {"k_id":"bulk_42","n":"鸭肝","cat":"肉蛋奶","sub":"禽内脏","w":70,"f":7.5,"c":0.5,"p":14.5,"k":127.5,"na":86,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_43": {"k_id":"bulk_43","n":"三文鱼","cat":"肉蛋奶","sub":"鱼类","w":68,"f":13,"c":0,"p":20,"k":197,"na":63,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_44": {"k_id":"bulk_44","n":"金枪鱼","cat":"肉蛋奶","sub":"鱼类","w":68,"f":4.9,"c":0,"p":24.4,"k":141.7,"na":50,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_45": {"k_id":"bulk_45","n":"鳕鱼","cat":"肉蛋奶","sub":"鱼类","w":80,"f":0.5,"c":0,"p":20.4,"k":86.1,"na":130,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_46": {"k_id":"bulk_46","n":"鲈鱼","cat":"肉蛋奶","sub":"鱼类","w":78,"f":3.4,"c":0,"p":18.6,"k":105,"na":144,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_47": {"k_id":"bulk_47","n":"带鱼","cat":"肉蛋奶","sub":"鱼类","w":73,"f":4.9,"c":3.1,"p":17.7,"k":127.3,"na":150,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_48": {"k_id":"bulk_48","n":"黄鱼","cat":"肉蛋奶","sub":"鱼类","w":78,"f":2.5,"c":0.8,"p":17.7,"k":96.5,"na":120,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_49": {"k_id":"bulk_49","n":"鲤鱼","cat":"肉蛋奶","sub":"鱼类","w":77,"f":4.1,"c":0.5,"p":17.6,"k":109.3,"na":53,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_50": {"k_id":"bulk_50","n":"鲫鱼","cat":"肉蛋奶","sub":"鱼类","w":78,"f":2.7,"c":0.1,"p":17.1,"k":93.1,"na":41,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_51": {"k_id":"bulk_51","n":"草鱼","cat":"肉蛋奶","sub":"鱼类","w":77,"f":5.2,"c":0,"p":16.6,"k":113.2,"na":46,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_52": {"k_id":"bulk_52","n":"鲢鱼","cat":"肉蛋奶","sub":"鱼类","w":78,"f":3.6,"c":0,"p":17.8,"k":103.6,"na":57,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_53": {"k_id":"bulk_53","n":"鱼头","cat":"肉蛋奶","sub":"鱼类","w":70,"f":8,"c":0,"p":15,"k":132,"na":60,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_54": {"k_id":"bulk_54","n":"鱼杂","cat":"肉蛋奶","sub":"鱼类","w":65,"f":10,"c":0,"p":12,"k":138,"na":90,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_55": {"k_id":"bulk_55","n":"鱼籽","cat":"肉蛋奶","sub":"鱼类","w":65,"f":10,"c":0,"p":20,"k":170,"na":100,"g":30,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_56": {"k_id":"bulk_56","n":"鱼泡","cat":"肉蛋奶","sub":"鱼类","w":85,"f":0.5,"c":0,"p":13,"k":56.5,"na":40,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_57": {"k_id":"bulk_57","n":"鱼丸","cat":"肉蛋奶","sub":"鱼类","w":68,"f":3,"c":10,"p":12,"k":115,"na":500,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_58": {"k_id":"bulk_58","n":"鱼皮","cat":"肉蛋奶","sub":"鱼类","w":45,"f":1,"c":0,"p":28,"k":121,"na":60,"g":30,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_59": {"k_id":"bulk_59","n":"虾","cat":"肉蛋奶","sub":"虾蟹类","w":78,"f":0.6,"c":1.5,"p":18.2,"k":84.2,"na":165,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_60": {"k_id":"bulk_60","n":"小龙虾","cat":"肉蛋奶","sub":"虾蟹类","w":80,"f":1.1,"c":0,"p":18.9,"k":85.5,"na":180,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_61": {"k_id":"bulk_61","n":"皮皮虾","cat":"肉蛋奶","sub":"虾蟹类","w":80,"f":1,"c":1,"p":14,"k":69,"na":150,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_62": {"k_id":"bulk_62","n":"蟹","cat":"肉蛋奶","sub":"虾蟹类","w":78,"f":2.6,"c":2.3,"p":17.5,"k":102.6,"na":260,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_63": {"k_id":"bulk_63","n":"虾滑","cat":"肉蛋奶","sub":"虾蟹类","w":75,"f":2,"c":3,"p":15,"k":90,"na":450,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_64": {"k_id":"bulk_64","n":"蟹柳","cat":"肉蛋奶","sub":"虾蟹类","w":65,"f":1,"c":12,"p":9,"k":93,"na":800,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_65": {"k_id":"bulk_65","n":"扇贝","cat":"肉蛋奶","sub":"螺贝类","w":82,"f":0.6,"c":3,"p":11.1,"k":61.8,"na":339,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_66": {"k_id":"bulk_66","n":"生蚝","cat":"肉蛋奶","sub":"螺贝类","w":82,"f":1.5,"c":4,"p":10.9,"k":73.1,"na":462,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_67": {"k_id":"bulk_67","n":"花甲","cat":"肉蛋奶","sub":"螺贝类","w":83,"f":1.1,"c":3,"p":10,"k":61.9,"na":400,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_68": {"k_id":"bulk_68","n":"蛏子","cat":"肉蛋奶","sub":"螺贝类","w":83,"f":0.3,"c":4,"p":7.3,"k":47.9,"na":284,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_69": {"k_id":"bulk_69","n":"海螺","cat":"肉蛋奶","sub":"螺贝类","w":70,"f":0.9,"c":10,"p":20,"k":128.1,"na":200,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_70": {"k_id":"bulk_70","n":"田螺","cat":"肉蛋奶","sub":"螺贝类","w":78,"f":3.5,"c":6,"p":10.4,"k":97.1,"na":130,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_71": {"k_id":"bulk_71","n":"螺蛳","cat":"肉蛋奶","sub":"螺贝类","w":78,"f":3,"c":6,"p":10,"k":91,"na":130,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_72": {"k_id":"bulk_72","n":"章鱼","cat":"肉蛋奶","sub":"软体及其他水产","w":80,"f":0.4,"c":2.2,"p":18.9,"k":88,"na":230,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_73": {"k_id":"bulk_73","n":"鱿鱼","cat":"肉蛋奶","sub":"软体及其他水产","w":80,"f":1.6,"c":3,"p":17,"k":94.4,"na":134,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_74": {"k_id":"bulk_74","n":"墨鱼","cat":"肉蛋奶","sub":"软体及其他水产","w":80,"f":0.9,"c":3.6,"p":15.2,"k":83.3,"na":150,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_75": {"k_id":"bulk_75","n":"海蜇","cat":"肉蛋奶","sub":"软体及其他水产","w":70,"f":0.5,"c":4,"p":4.7,"k":39.3,"na":800,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_76": {"k_id":"bulk_76","n":"鲍鱼","cat":"肉蛋奶","sub":"软体及其他水产","w":78,"f":0.8,"c":6,"p":12.6,"k":81.6,"na":200,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_77": {"k_id":"bulk_77","n":"海参","cat":"肉蛋奶","sub":"软体及其他水产","w":77,"f":0.2,"c":2.5,"p":16.5,"k":77.8,"na":500,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_78": {"k_id":"bulk_78","n":"牛蛙","cat":"肉蛋奶","sub":"两栖/淡水河鲜","w":80,"f":0.3,"c":0,"p":19.9,"k":82.3,"na":45,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_79": {"k_id":"bulk_79","n":"泥鳅","cat":"肉蛋奶","sub":"两栖/淡水河鲜","w":78,"f":2,"c":0,"p":17.9,"k":89.6,"na":40,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_80": {"k_id":"bulk_80","n":"黄鳝","cat":"肉蛋奶","sub":"两栖/淡水河鲜","w":78,"f":1.4,"c":1.2,"p":18,"k":89.4,"na":55,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_81": {"k_id":"bulk_81","n":"甲鱼","cat":"肉蛋奶","sub":"两栖/淡水河鲜","w":75,"f":4.3,"c":0,"p":17.8,"k":109.9,"na":50,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_82": {"k_id":"bulk_82","n":"鸭蛋","cat":"肉蛋奶","sub":"蛋类","w":70,"f":13,"c":3.1,"p":12.6,"k":179.8,"na":106,"g":60,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_83": {"k_id":"bulk_83","n":"鹌鹑蛋","cat":"肉蛋奶","sub":"蛋类","w":73,"f":11.1,"c":2.1,"p":12.8,"k":159.5,"na":106,"g":10,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_84": {"k_id":"bulk_84","n":"鹅蛋","cat":"肉蛋奶","sub":"蛋类","w":70,"f":15.6,"c":2.8,"p":11.1,"k":196,"na":90,"g":80,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_85": {"k_id":"bulk_85","n":"油菜","cat":"蔬果","sub":"叶菜","w":92,"f":0.5,"c":2.7,"p":1.8,"k":22.5,"na":55,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_86": {"k_id":"bulk_86","n":"苋菜","cat":"蔬果","sub":"叶菜","w":90,"f":0.3,"c":5,"p":1.8,"k":29.9,"na":42,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_87": {"k_id":"bulk_87","n":"苦菊","cat":"蔬果","sub":"叶菜","w":93,"f":0.4,"c":3,"p":1.5,"k":21.6,"na":60,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_88": {"k_id":"bulk_88","n":"香菜","cat":"蔬果","sub":"叶菜","w":90,"f":0.4,"c":6.2,"p":1.8,"k":35.6,"na":48,"g":20,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_89": {"k_id":"bulk_89","n":"红苋菜","cat":"蔬果","sub":"叶菜","w":89,"f":0.4,"c":5.9,"p":1.8,"k":34.4,"na":42,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_90": {"k_id":"bulk_90","n":"木耳菜","cat":"蔬果","sub":"叶菜","w":92,"f":0.3,"c":3,"p":1.7,"k":21.5,"na":50,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_91": {"k_id":"bulk_91","n":"水芹","cat":"蔬果","sub":"叶菜","w":93,"f":0.2,"c":2,"p":1.2,"k":14.6,"na":40,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_92": {"k_id":"bulk_92","n":"茭白","cat":"蔬果","sub":"叶菜","w":88,"f":0.2,"c":5.9,"p":1.2,"k":30.2,"na":6,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_93": {"k_id":"bulk_93","n":"紫苏","cat":"蔬果","sub":"叶菜","w":85,"f":0.5,"c":6,"p":3.9,"k":44.1,"na":20,"g":10,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_94": {"k_id":"bulk_94","n":"笋","cat":"蔬果","sub":"叶菜","w":88,"f":0.2,"c":5,"p":2.6,"k":32.2,"na":6,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_95": {"k_id":"bulk_95","n":"鱼腥草","cat":"蔬果","sub":"叶菜","w":88,"f":0.4,"c":6,"p":2.2,"k":36.4,"na":30,"g":50,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_96": {"k_id":"bulk_96","n":"马齿苋","cat":"蔬果","sub":"叶菜","w":88,"f":0.5,"c":6,"p":2.3,"k":37.7,"na":40,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_97": {"k_id":"bulk_97","n":"香椿","cat":"蔬果","sub":"叶菜","w":85,"f":0.4,"c":9.8,"p":1.7,"k":49.6,"na":50,"g":50,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_98": {"k_id":"bulk_98","n":"彩椒","cat":"蔬果","sub":"果菜","w":92,"f":0.3,"c":6,"p":1,"k":30.7,"na":5,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_99": {"k_id":"bulk_99","n":"辣椒","cat":"蔬果","sub":"果菜","w":90,"f":0.4,"c":6,"p":1.3,"k":32.8,"na":6,"g":20,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_100": {"k_id":"bulk_100","n":"秋葵","cat":"蔬果","sub":"果菜","w":90,"f":0.2,"c":7,"p":1.9,"k":37.4,"na":4,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_101": {"k_id":"bulk_101","n":"西葫芦","cat":"蔬果","sub":"果菜","w":95,"f":0.2,"c":3.8,"p":0.8,"k":20.2,"na":5,"g":200,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_102": {"k_id":"bulk_102","n":"长豆角","cat":"蔬果","sub":"果菜","w":89,"f":0.2,"c":6.7,"p":2.4,"k":38.2,"na":4,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_103": {"k_id":"bulk_103","n":"扁豆","cat":"蔬果","sub":"果菜","w":88,"f":0.2,"c":6,"p":2.7,"k":36.6,"na":4,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_104": {"k_id":"bulk_104","n":"蚕豆","cat":"蔬果","sub":"果菜","w":68,"f":0.4,"c":19.5,"p":8.8,"k":116.8,"na":4,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_105": {"k_id":"bulk_105","n":"绿豆","cat":"蔬果","sub":"果菜","w":12,"f":0.8,"c":62,"p":21.6,"k":341.6,"na":3,"g":30,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_106": {"k_id":"bulk_106","n":"黄花菜","cat":"蔬果","sub":"花菜 & 菌菇","w":40,"f":1.4,"c":34.9,"p":19.4,"k":229.8,"na":30,"g":20,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_107": {"k_id":"bulk_107","n":"蘑菇","cat":"蔬果","sub":"花菜 & 菌菇","w":92,"f":0.1,"c":4,"p":2.7,"k":27.7,"na":8,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_108": {"k_id":"bulk_108","n":"蒜苗","cat":"蔬果","sub":"葱蒜类","w":88,"f":0.4,"c":8,"p":2.1,"k":44,"na":10,"g":50,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_109": {"k_id":"bulk_109","n":"大葱","cat":"蔬果","sub":"葱蒜类","w":91,"f":0.3,"c":6.5,"p":1.3,"k":33.9,"na":12,"g":30,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_110": {"k_id":"bulk_110","n":"大蒜叶","cat":"蔬果","sub":"葱蒜类","w":90,"f":0.3,"c":6,"p":1.8,"k":33.9,"na":12,"g":50,"stage":"调料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_111": {"k_id":"bulk_111","n":"千张","cat":"豆类坚果","sub":"豆制品","w":60,"f":16,"c":5.5,"p":24.5,"k":264,"na":20,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_112": {"k_id":"bulk_112","n":"腐竹","cat":"豆类坚果","sub":"豆制品","w":9,"f":21.7,"c":22.3,"p":44.6,"k":462.9,"na":26,"g":30,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_113": {"k_id":"bulk_113","n":"油豆腐","cat":"豆类坚果","sub":"豆制品","w":45,"f":17.6,"c":9.5,"p":17,"k":264.4,"na":20,"g":50,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_114": {"k_id":"bulk_114","n":"素鸡","cat":"豆类坚果","sub":"豆制品","w":65,"f":9.9,"c":4.2,"p":16.5,"k":171.9,"na":30,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_115": {"k_id":"bulk_115","n":"魔芋","cat":"豆类坚果","sub":"豆制品","w":95,"f":0.1,"c":3,"p":0.1,"k":13.3,"na":10,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_116": {"k_id":"bulk_116","n":"面条","cat":"主食","sub":"主食及加工品","w":30,"f":1.1,"c":61,"p":10,"k":293.9,"na":15,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_117": {"k_id":"bulk_117","n":"米粉","cat":"主食","sub":"主食及加工品","w":12,"f":0.5,"c":78,"p":6,"k":340.5,"na":20,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_118": {"k_id":"bulk_118","n":"米线","cat":"主食","sub":"主食及加工品","w":10,"f":0.5,"c":80,"p":6,"k":348.5,"na":20,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_119": {"k_id":"bulk_119","n":"粉丝","cat":"主食","sub":"主食及加工品","w":15,"f":0.2,"c":83.7,"p":0.8,"k":339.8,"na":10,"g":50,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_120": {"k_id":"bulk_120","n":"年糕","cat":"主食","sub":"主食及加工品","w":63,"f":0.6,"c":34,"p":3.3,"k":154.6,"na":10,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_121": {"k_id":"bulk_121","n":"馒头","cat":"主食","sub":"主食及加工品","w":44,"f":1.1,"c":47,"p":7,"k":225.9,"na":30,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_122": {"k_id":"bulk_122","n":"包子","cat":"主食","sub":"主食及加工品","w":50,"f":8,"c":30,"p":8,"k":224,"na":350,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_123": {"k_id":"bulk_123","n":"饺子","cat":"主食","sub":"主食及加工品","w":50,"f":6,"c":28,"p":9,"k":202,"na":400,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_124": {"k_id":"bulk_124","n":"馄饨","cat":"主食","sub":"主食及加工品","w":55,"f":6,"c":26,"p":9,"k":194,"na":450,"g":150,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_125": {"k_id":"bulk_125","n":"油条","cat":"主食","sub":"主食及加工品","w":22,"f":17.6,"c":51,"p":6.9,"k":390,"na":585,"g":50,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_126": {"k_id":"bulk_126","n":"烧麦","cat":"主食","sub":"主食及加工品","w":50,"f":7,"c":30,"p":8,"k":215,"na":400,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_127": {"k_id":"bulk_127","n":"螺蛳粉","cat":"主食","sub":"主食及加工品","w":55,"f":6,"c":30,"p":6,"k":198,"na":600,"g":400,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false}, "bulk_128": {"k_id":"bulk_128","n":"梨","cat":"蔬果","sub":"水果","w":85,"f":0.2,"c":13.3,"p":0.4,"k":56.6,"na":2,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_129": {"k_id":"bulk_129","n":"香蕉","cat":"蔬果","sub":"水果","w":75,"f":0.2,"c":22,"p":1.4,"k":95.4,"na":1,"g":120,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_130": {"k_id":"bulk_130","n":"橙子","cat":"蔬果","sub":"水果","w":87,"f":0.2,"c":11.1,"p":0.8,"k":49.4,"na":1,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_131": {"k_id":"bulk_131","n":"橘子","cat":"蔬果","sub":"水果","w":87,"f":0.2,"c":11.9,"p":0.7,"k":52.2,"na":1,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_132": {"k_id":"bulk_132","n":"柚子","cat":"蔬果","sub":"水果","w":89,"f":0.2,"c":9.5,"p":0.8,"k":43,"na":3,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_133": {"k_id":"bulk_133","n":"柠檬","cat":"蔬果","sub":"水果","w":91,"f":1.2,"c":6.2,"p":1.1,"k":40,"na":1,"g":50,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_134": {"k_id":"bulk_134","n":"西瓜","cat":"蔬果","sub":"水果","w":93,"f":0.1,"c":6.8,"p":0.6,"k":30.5,"na":3,"g":300,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_135": {"k_id":"bulk_135","n":"哈密瓜","cat":"蔬果","sub":"水果","w":91,"f":0.1,"c":7.9,"p":0.5,"k":34.5,"na":27,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_136": {"k_id":"bulk_136","n":"甜瓜","cat":"蔬果","sub":"水果","w":92,"f":0.1,"c":6.2,"p":0.4,"k":27.3,"na":9,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_137": {"k_id":"bulk_137","n":"猕猴桃","cat":"蔬果","sub":"水果","w":83,"f":0.6,"c":14.5,"p":0.8,"k":66.6,"na":10,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_138": {"k_id":"bulk_138","n":"葡萄","cat":"蔬果","sub":"水果","w":88,"f":0.2,"c":10.3,"p":0.5,"k":45,"na":1,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_139": {"k_id":"bulk_139","n":"提子","cat":"蔬果","sub":"水果","w":85,"f":0.2,"c":12,"p":0.5,"k":51.8,"na":1,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_140": {"k_id":"bulk_140","n":"草莓","cat":"蔬果","sub":"水果","w":91,"f":0.2,"c":7.1,"p":1,"k":34.2,"na":4,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_141": {"k_id":"bulk_141","n":"蓝莓","cat":"蔬果","sub":"水果","w":84,"f":0.3,"c":14.5,"p":0.7,"k":63.5,"na":1,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_142": {"k_id":"bulk_142","n":"火龙果","cat":"蔬果","sub":"水果","w":85,"f":0.2,"c":13.3,"p":1.1,"k":59.4,"na":3,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_143": {"k_id":"bulk_143","n":"芒果","cat":"蔬果","sub":"水果","w":90,"f":0.2,"c":8.3,"p":0.6,"k":37.4,"na":1,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_144": {"k_id":"bulk_144","n":"木瓜","cat":"蔬果","sub":"水果","w":92,"f":0.1,"c":7,"p":0.4,"k":30.5,"na":28,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_145": {"k_id":"bulk_145","n":"桃子","cat":"蔬果","sub":"水果","w":87,"f":0.1,"c":12.2,"p":0.9,"k":53.3,"na":6,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_146": {"k_id":"bulk_146","n":"李子","cat":"蔬果","sub":"水果","w":90,"f":0.2,"c":8.7,"p":0.7,"k":39.4,"na":1,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_147": {"k_id":"bulk_147","n":"杏","cat":"蔬果","sub":"水果","w":89,"f":0.1,"c":9.1,"p":0.9,"k":40.9,"na":2,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_148": {"k_id":"bulk_148","n":"樱桃","cat":"蔬果","sub":"水果","w":88,"f":0.2,"c":10.2,"p":1.1,"k":47,"na":8,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_149": {"k_id":"bulk_149","n":"榴莲","cat":"蔬果","sub":"水果","w":65,"f":3.3,"c":28.3,"p":2.6,"k":153.3,"na":3,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_150": {"k_id":"bulk_150","n":"菠萝蜜","cat":"蔬果","sub":"水果","w":73,"f":0.3,"c":25.7,"p":0.2,"k":106.3,"na":2,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_151": {"k_id":"bulk_151","n":"牛油果","cat":"蔬果","sub":"水果","w":73,"f":15.3,"c":8.5,"p":2,"k":179.7,"na":7,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_152": {"k_id":"bulk_152","n":"百香果","cat":"蔬果","sub":"水果","w":85,"f":0.7,"c":10.4,"p":2.2,"k":56.7,"na":3,"g":50,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_153": {"k_id":"bulk_153","n":"山竹","cat":"蔬果","sub":"水果","w":81,"f":0.2,"c":18,"p":0.4,"k":75.4,"na":1,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_154": {"k_id":"bulk_154","n":"菠萝","cat":"蔬果","sub":"水果","w":87,"f":0.1,"c":10.8,"p":0.5,"k":46.1,"na":1,"g":200,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_155": {"k_id":"bulk_155","n":"柿子","cat":"蔬果","sub":"水果","w":80,"f":0.1,"c":18.5,"p":0.4,"k":76.5,"na":1,"g":150,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_156": {"k_id":"bulk_156","n":"杨梅","cat":"蔬果","sub":"水果","w":92,"f":0.2,"c":6.7,"p":0.8,"k":31.8,"na":1,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_157": {"k_id":"bulk_157","n":"桑葚","cat":"蔬果","sub":"水果","w":85,"f":0.4,"c":13.8,"p":1.7,"k":65.6,"na":2,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_158": {"k_id":"bulk_158","n":"荔枝","cat":"蔬果","sub":"水果","w":82,"f":0.2,"c":16.6,"p":0.9,"k":71.8,"na":2,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "bulk_159": {"k_id":"bulk_159","n":"龙眼","cat":"蔬果","sub":"水果","w":81,"f":0.1,"c":16.6,"p":1.2,"k":72.1,"na":4,"g":100,"stage":"主料","main":false,"salt":false,"sugar":false,"liq":false}, "tonghao": {"k_id":"tonghao","n":"茼蒿","cat":"蔬果","sub":"叶菜","w":93,"f":0.3,"c":3.9,"p":1.9,"k":23.7,"na":161.3,"g":100,"stage":"主料","main":true,"salt":false,"sugar":false,"liq":false,"fb":1.2,"ca":73,"fe":2.5,"zn":0.35,"kp":220,"mgo":20,"vc":18}};
 const CN_CAT_ORDER: string[] = ["肉类", "水产", "蛋豆乳", "叶菜类", "根茎类", "瓜茄类", "豆类", "菌菇类", "花菜类", "其他蔬菜", "水果", "粉与淀粉", "主食", "调味料", "液体", "油脂", "添加剂"];
 
 // 「成品熟重」作为虚拟材料注入配方选料（key = dish:<id>，营养按每 100g 熟重）
@@ -1788,7 +1796,7 @@ const getCnIngYield = (ing: CnIng): number => {
 };
 const CN_PRESETS: CnRecipe[] = [{"id":"qingchao_xilantai","createdAt":1798349057667,"name":"清炒西兰苔","tag":"少油 · 清淡 · 快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 西兰苔 + 3g 油 + 2g 盐 + 5g 生抽；未填实测熟重时按「花菜类」出成率 84% 估算熟重约 261.5g。","tips":["西兰苔焯水 <b>30 秒</b> 再大火快炒，脆嫩不发黄","生抽 5g 与盐 2g 同用，盐量约 <b>1.03%</b>（按主料 300g），添加糖仅 0.23g"],"items":[{"key":"xilantai","g":300,"stage":"主料"},{"key":"oil","g":3,"stage":"油"},{"key":"salt","g":2,"stage":"调料"},{"key":"lightsoy","g":5,"stage":"调料"}],"steps":[{"time":"2 分钟","title":"处理焯水","desc":"西兰苔洗净切段，水开后焯 <b>30 秒</b> 捞出沥干（焯水用盐不计入配方）。"},{"time":"1 分钟","title":"快炒调味","desc":"热锅下 <b>3g 油</b>，大火下西兰苔快炒，淋 <b>5g 生抽</b>、撒 <b>2g 盐</b> 翻匀出锅。"}]},{"id":"chickenball","name":"鸡胸肉丸","tag":"无肥肉 · 全蛋乳化 · 水煮Q弹","seasonName":"丸滑类","cookedW":1185,"splits":3,"note":"","tips":["小苏打是嫩化核心：调 pH 让肉吸水，<b>不能省</b>","全程低温，肉糜控制在 <b>10℃ 以下</b>，打浆用冰不用水","水煮全程不沸腾，大火沸煮会煮散、口感发老","过冰水不能省，骤冷让表面收缩锁水","淀粉 4% 不建议再减，它是 Q 弹骨架","肉量大时分两批打（每批 ≤1000g），防绞肉机过热"],"items":[{"key":"chickenbreast","g":1000,"stage":"主料"},{"key":"salt","g":8,"stage":"粉料"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"allulose","g":10,"stage":"腌制"},{"key":"cornstarch","g":40,"stage":"粉料"},{"key":"whitepepper","g":2,"stage":"粉料"},{"key":"soda","g":6,"stage":"粉料"},{"key":"msg","g":12,"stage":"粉料"},{"key":"onionpowder","g":3,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":180,"stage":"打水"}],"steps":[{"time":"提前冷冻 30 分钟","title":"切肉冷冻","desc":"鸡胸肉切薄片平铺，冷冻至<b>表面刚硬、内部微冻</b>。"},{"time":"高速打 · 数 123 为一次","title":"第一次打浆","desc":"<b>冷冻肉片 + 全部调味粉料</b>入绞肉机，高速打至初步成糜。"},{"time":"打 10 次","title":"加全蛋液","desc":"倒入打散蛋液，高速打 <b>10 次</b>，蛋黄卵磷脂帮助乳化。"},{"time":"每次打 15 次 × 3 次","title":"分次加冰","desc":"<b>分 3 次</b>加冰，每次 1/3、每次高速打 15 次；一次性倒入会油水分离。"},{"time":"5 秒 × 8 次","title":"收尾打浆","desc":"整理缸壁，高速 <b>5 秒一次共 8 次</b>，至肉糜粘稠发白有弹性。"},{"time":"10~12 分钟","title":"水煮丸子","desc":"水烧到密集气泡（80~85℃）关火下丸子，<b>全程不沸腾</b>，煮 10~12 分钟至浮起。"},{"time":"1~2 分钟","title":"过冰水定型","desc":"捞出立即冰水浸 <b>1~2 分钟</b>，骤冷锁水更脆弹。"}]},{"id":"lunchmeat","name":"午餐肉","tag":"无肥肉 · 蒸制 · 冷藏定型","seasonName":"午餐肉灌肠","cookedW":1277,"splits":4,"note":"","tips":["打肉全程低温，升温明显时冷冻 10 分钟再打","冰水必须分次加，一次倒入会油水分离","无肥肉成品偏紧实弹牙、水润不柴","觉得偏紧可增加补偿冰水 10~20g","肉量少可缩短蒸制，以中心熟透为准","红曲粉只上色，按需可减半"],"items":[{"key":"porklean","g":1000,"stage":"主料"},{"key":"salt","g":3.3,"stage":"腌制"},{"key":"sugar","g":6,"stage":"腌制"},{"key":"potatostarch","g":10,"stage":"腌制"},{"key":"redyeast","g":1.6,"stage":"腌制"},{"key":"water","g":40,"stage":"腌制"},{"key":"salt","g":8.4,"stage":"粉料"},{"key":"sugar","g":10,"stage":"粉料"},{"key":"potatostarch","g":50,"stage":"粉料"},{"key":"redyeast","g":0.4,"stage":"粉料"},{"key":"msg","g":6,"stage":"粉料"},{"key":"chickenbouillon","g":6,"stage":"粉料"},{"key":"whitepepper","g":1,"stage":"粉料"},{"key":"blackpepper","g":2,"stage":"粉料"},{"key":"egg","g":50,"stage":"打水"},{"key":"ice","g":160,"stage":"打水"}],"steps":[{"time":"冷冻 1 小时","title":"切肉腌制","desc":"取 <b>30%</b> 瘦肉切薄片刀背拍散，加腌制料抓匀；其余切小块入冷冻 1 小时。"},{"time":"5 分钟","title":"混合粉料","desc":"盐、糖、淀粉、红曲粉、味精、鸡精、黑白胡椒混合均匀。"},{"time":"8~10 分钟","title":"打肉起胶","desc":"肉块 + 粉料 + 全蛋液高速打 5 下；<b>分 3~4 次加冰水</b>，每次打 10~12 下；打至发白起胶；最后放腌制肉片打 3 下保留颗粒。"},{"time":"蒸 40 分钟 + 焖 15 分钟","title":"装模蒸制","desc":"模具喷油，肉馅单向搅拌排气，<b>分层铺入压紧</b>；盖锡纸，上汽后最小火蒸 40 分钟，关火焖 15 分钟。"},{"time":"冷藏 4 小时以上","title":"冷却定型","desc":"完全冷却脱模，冷藏 <b>4 小时以上</b>再切片，紧实不散。"}]},{"id":"cucumberpork","name":"黄瓜木耳炒肉35g油生重","tag":"炒菜 · 家常快炒 · 约 1292 kcal（生料）","seasonName":"炒菜","cookedW":0,"splits":1,"note":"截图参考口径：生料投入总热量约 1292 kcal（碳水 47g / 蛋白 116g / 脂肪 73g）。黑木耳按干重 20g 计，提前泡发后沥干再炒；出锅称重后可在「热量」页填入实测熟重，自动核算每 100g 熟重热量与碳蛋脂。","tips":["黑木耳按<b>干重 20g</b> 入账，泡发后重量会增加约 6~8 倍，不影响热量计算","老抽 25g 与蚝油 5g 已含不少钠，咸度已按非小苏打钠折算盐当量显示","控制油脂时可按需减少菜籽油克数，整批热量与脂肪供能比会实时下降","出锅冷却称一次<b>实测熟重</b>填入输入框，每 100g 熟重碳蛋脂即准确"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"cucumber","g":620,"stage":"主料"},{"key":"blackfungus","g":20,"stage":"主料"},{"key":"cornstarch","g":10,"stage":"腌料"},{"key":"oyster","g":5,"stage":"腌料"},{"key":"darksoy","g":25,"stage":"腌料"},{"key":"rapeseedoil","g":35,"stage":"油"}],"steps":[{"time":"提前泡发","title":"泡发木耳","desc":"干黑木耳 <b>20g</b> 提前泡发洗净、去根撕小朵，沥干水分备用。"},{"time":"10 分钟","title":"切配腌肉","desc":"猪通脊切片，加<b>生粉 10g、海天蚝油 5g、老抽 25g</b> 抓匀腌制 10 分钟；黄瓜切片。"},{"time":"中大火 2~3 分钟","title":"滑炒肉片","desc":"热锅下部分菜籽油（共 <b>35g</b>），滑炒肉片至变色断生后盛出备用。"},{"time":"大火 2~3 分钟","title":"合炒出锅","desc":"余油下木耳、黄瓜大火快炒断生，倒回肉片翻匀收汁即可；出锅后可称量实测熟重填入「热量」页。"}]},{"id":"steamedchicken","name":"粉蒸鸡胸肉土豆（桥头调料）","tag":"蒸菜 · 高蛋白低脂 · 桥头粉蒸肉调料实测营养表","seasonName":"蒸菜","cookedW":0,"splits":1,"note":"按包装实拍营养表录入「桥头粉蒸肉调料」（每100g：1495kJ≈357kcal / 蛋白6.9g / 脂肪7.1g / 碳水65.6g / 钠2088mg）。原帖按普通蒸肉米粉整份约512kcal；改用桥头调料50g后整份约570kcal，且调料本身已含较足钠（约1044mg），生抽老抽蚝油按原方即可不用再额外加盐。小苏打腌后已洗净沥干，不计入最终食盐摄入。","tips":["小苏打腌后已清水洗净，仅起嫩化作用，配方清单不将其钠计入","桥头粉蒸肉调料 50g 已含钠 <b>1044mg</b>，叠加生抽/老抽/蚝油后咸度足够，无需额外放盐","原图普通蒸肉米粉 50g 计 126kcal（整份约 512kcal）；桥头调料 50g 为 178.5kcal，热量略高约 52kcal","葱姜少许、葱花点缀热量极低，未单独入账；如加较多可从搜索栏补充"],"items":[{"key":"chickenbreast","g":200,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌制"},{"key":"darksoy","g":3,"stage":"腌制"},{"key":"oyster","g":5,"stage":"腌制"},{"key":"blackpepper","g":1,"stage":"腌制"},{"key":"qiaotou_steammix","g":50,"stage":"粉料"},{"key":"potato","g":200,"stage":"后加"}],"steps":[{"time":"腌 15 分钟","title":"小苏打腌肉洗净","desc":"鸡胸肉 <b>200g</b> 切片，加适量小苏打抓匀腌 15 分钟，再用清水洗净、<b>沥干水分</b>。"},{"time":"抓匀入味","title":"调味去腥","desc":"加少许葱姜去腥，依次放入<b>生抽 8g、老抽 3g、蚝油 5g、黑胡椒粉 适量</b>，抓匀入味。"},{"time":"均匀裹粉","title":"裹蒸肉米粉","desc":"倒入<b>桥头粉蒸肉调料 50g</b>，抓拌均匀，让每片肉都裹上米粉。"},{"time":"铺盘","title":"土豆铺底","desc":"土豆 <b>200g</b>（约 1 个）切片铺在盘底，再将裹好粉的鸡胸肉均匀铺在上面。"},{"time":"水开蒸 20 分钟","title":"中大火蒸制","desc":"水开后中大火蒸 <b>20 分钟</b>至鸡肉和土豆熟透。"},{"time":"出锅","title":"撒葱花","desc":"出锅撒少许葱花点缀即可；冷却后称重可填入「热量」页实测熟重。"}]},{"id":"yuxiangchicken","name":"鱼香肉丝","tag":"炒菜 · 仅 3g 油 · 鱼香碗汁 · 含木耳 · 低脂高蛋白","seasonName":"炒菜","cookedW":0,"splits":1,"note":"已计入植物油 3g。黑木耳按干重 15g 计，提前泡发切丝后入锅。代糖暂按阿洛酮糖 5g 计；若使用 0kcal 赤藓糖醇可在参数页替换。已按丹丹郫县豆瓣酱营养表（碳16.9/蛋7.4/脂1.3，约109 kcal/100g）录入，钠可按瓶身微调。","tips":["下碗汁前务必<b>重新搅匀</b>，避免玉米淀粉沉底结块","小苏打 <b>1.5g</b> 嫩化鸡胸肉，若偏重碱味可先用清水抓洗后再调味","郫县豆瓣酱 20g 含钠约 <b>1240mg</b>，叠加两份生抽/老抽后整体偏咸口，无需另加盐","已计入 <b>植物油 3g</b>（约 27 kcal），如额外补油请在配方页调整克重"],"items":[{"key":"chickenbreast","g":375,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"blackfungus","g":15,"stage":"主料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"darksoy","g":2,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"pixiandouban","g":20,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":70,"stage":"碗汁"},{"key":"whitevinegar","g":10,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 15 分钟","title":"鸡胸肉腌制","desc":"鸡胸肉 <b>375g（7两）</b> 切丝，加<b>生抽 8g、老抽 2g、黑胡椒粉 0.5g、玉米淀粉 5g、小苏打 1.5g</b> 抓匀腌 15 分钟。"},{"time":"提前备好","title":"调鱼香碗汁","desc":"碗中加入<b>生抽 8g、老抽 4g、代糖 5g、郫县豆瓣酱 20g、玉米淀粉 5g、清水 70g、白醋 10g</b>，搅匀备用。"},{"time":"泡发切丝","title":"处理配菜","desc":"胡萝卜 <b>500g（1斤）</b>、青椒 <b>250g（半斤）</b> 切丝；干黑木耳 <b>15g</b> 提前泡发洗净切丝。"},{"time":"中大火炒熟","title":"合炒勾芡","desc":"热锅放<b>植物油 3g</b> 先滑熟鸡丝，再下胡萝卜与木耳翻炒断生，放青椒与搅匀的碗汁大火翻炒收汁至芡亮挂匀即可。"}]},{"id":"shuihuajipian","name":"水滑鸡片","tag":"汤羹类 · 极低脂高蛋白 · 仅 3g 油 · 清爽脆嫩","seasonName":"汤羹","cookedW":0,"splits":1,"note":"高蛋白极低脂家常快手菜，仅用 3g 油。胡萝卜、青椒、黄瓜共 1000g 蔬菜配 300g 鸡胸肉；小苏打 1g 嫩化鸡片，出锅称重后可在「热量」页填入实测熟重自动核算每 100g 熟重热量与碳蛋脂。","tips":["油仅 <b>3g</b>，建议用不粘锅配合少许热水“水煎/水滑”防粘","小苏打 <b>1g</b> 嫩化效果明显，腌制时间不宜过长（10~15 分钟即可）","整体盐仅 1g + 生抽 8g（约 937mg 钠），偏清淡；重口可按需补盐或生抽","出锅冷却称一次<b>实测熟重</b>填入「热量」页，即可获得准确每 100g 熟重碳蛋脂"],"items":[{"key":"chickenbreast","g":300,"stage":"主料"},{"key":"carrot","g":500,"stage":"主料"},{"key":"greenpepper","g":250,"stage":"主料"},{"key":"cucumber","g":250,"stage":"主料"},{"key":"salt","g":1,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"gingerpowder","g":1,"stage":"腌料"},{"key":"soda","g":1,"stage":"腌料"},{"key":"lightsoy","g":8,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡片调碗汁腌制","desc":"鸡胸肉 <b>300g</b> 切薄片，拌入碗汁料（<b>白胡椒粉 1g、生姜粉 1g、小苏打 1g、生抽 8g、玉米淀粉 8g</b>）与<b>盐 1g</b> 抓匀上浆。"},{"time":"切配焯水/炒软","title":"处理蔬菜","desc":"胡萝卜 <b>500g</b>、青椒 <b>250g</b>、黄瓜 <b>250g</b> 切片；锅内刷 <b>油 3g</b>（或加水焯烫）先将胡萝卜炒/烫至断生。"},{"time":"中火 1~2 分钟","title":"水滑鸡片","desc":"另起水锅微沸转小火，滑入腌好的鸡片定型变白后捞出（或同锅少油滑熟）。"},{"time":"大火 1 分钟","title":"合炒出锅","desc":"下青椒、黄瓜与滑好的鸡片大火快炒匀即可出锅。"}]},{"id":"shuinenjipai","name":"水嫩鸡排","tag":"煎炸类 · 高蛋白 · 小苏打+打水嫩化 · 煎/烤/空气炸通用","seasonName":"煎炸类","cookedW":0,"splits":3,"note":"1200g 鸡胸肉配 250g 清水（打水率约 20.8%）、7g 小苏打（约 5.8‰）和 90g 玉米淀粉（约 7.5%）锁水，成品鲜嫩多汁。极美滋新奥尔良腌料浓香本身含盐较高，建议长按食材库中对应材料按包装营养表微调；已计入 12g 植物油。","tips":["打水率 <b>20.8%</b>，清水建议分 2~3 次加入抓打至发粘，一次倒入难吸收","小苏打 <b>7g</b>（约 5.8‰），处于嫩化常规区间，嫩感明显","极美滋新奥尔良腌料浓香 20g 已带较多隐形钠（参考 3000mg），搭配盐 3g、味精 5g 后咸度充足","已计入 <b>植物油 12g</b>（约 108 kcal），如另刷油请再补录克重"],"items":[{"key":"chickenbreast","g":1200,"stage":"主料"},{"key":"soda","g":7,"stage":"粉料"},{"key":"onionpow","g":2,"stage":"粉料"},{"key":"garlicpow","g":2,"stage":"粉料"},{"key":"whitepepper","g":0.5,"stage":"粉料"},{"key":"msg","g":5,"stage":"粉料"},{"key":"salt","g":3,"stage":"粉料"},{"key":"orleansmix","g":20,"stage":"粉料"},{"key":"cornstarch","g":90,"stage":"粉料"},{"key":"water","g":250,"stage":"打水"},{"key":"oil","g":12,"stage":"后加"}],"steps":[{"time":"预处理","title":"切厚片/拍松","desc":"鸡胸肉 <b>1200g</b> 横片成厚度均匀的鸡排，刀背轻拍松散筋膜。"},{"time":"分次抓打","title":"打水嫩化","desc":"先将<b>小苏打 7g、盐 3g、味精 5g、白胡椒粉 0.5g、洋葱粉 2g、大蒜粉 2g、极美滋新奥尔良腌料浓香 20g</b> 与<b>清水 250g</b> 分 2~3 次抓打至鸡肉完全吸收水分。"},{"time":"锁水冷藏","title":"挂浆静置","desc":"加入<b>玉米淀粉 90g</b> 抓匀锁水，再拌入<b>植物油 12g</b> 封油，冷藏腌制 1~4 小时（过夜更入味）。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"按需煎熟、空气炸锅 180℃ 约 12~15 分钟或烤箱烤至中心熟透（≥75℃）；冷却称重可填入「热量」页实测熟重。"}]},{"id":"suancaiyu","name":"酸菜鱼","tag":"汤羹 · 低脂高蛋白 · 仅 3g 油 · 酸辣开胃","seasonName":"汤羹","cookedW":0,"splits":2,"note":"以 500g 巴沙鱼柳配 400g 酸菜、200g 金针菇、200g 莴笋，仅用 3g 食用油。酸味与咸鲜主要来自酸菜、酸姜、泡椒、泡椒水（70g）与白醋（50g）；干辣椒 4 个按约 4g 计。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["干辣椒 <b>4 个</b>按常规约 <b>4g</b> 计入；花椒与干辣椒若只炝味不吃，实际摄入热量与脂肪会略低","酸菜、酸姜、泡椒与泡椒水自带较多钠，出锅前先尝咸度再决定是否另补盐","仅用 <b>3g 食用油</b>，建议用不粘锅炒香配料，避免糊底","汤汁总量较大（含 700g 水），若不喝汤，实际摄入的钠与热量会明显低于整锅数值"],"items":[{"key":"fishmeat","g":500,"stage":"主料"},{"key":"pickledmustard","g":400,"stage":"主料"},{"key":"enoki","g":200,"stage":"主料"},{"key":"celtuce","g":200,"stage":"主料"},{"key":"salt","g":2.5,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"eggwhite","g":27,"stage":"腌料"},{"key":"cornstarch","g":20,"stage":"腌料"},{"key":"pickledginger","g":50,"stage":"调料"},{"key":"pickledchili","g":50,"stage":"调料"},{"key":"ginger","g":20,"stage":"调料"},{"key":"garlic","g":20,"stage":"调料"},{"key":"drychili","g":4,"stage":"调料"},{"key":"sichuanpepper","g":10,"stage":"调料"},{"key":"whitevinegar","g":50,"stage":"调料"},{"key":"pickledchiliwater","g":70,"stage":"调料"},{"key":"water","g":700,"stage":"调料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鱼片上浆腌制","desc":"巴沙鱼柳 <b>500g</b>（两片）斜刀片成薄片，加入<b>食盐 2.5g、白胡椒粉 1g、蛋白 27g（约 1 个）</b>抓匀至发粘，再加<b>玉米淀粉 20g</b> 锁水腌制。"},{"time":"炒香底料","title":"煸炒酸菜与料头","desc":"锅内放<b>植物油 3g</b>（可搭配少许热水防粘），小火炒香<b>姜 20g、大蒜 20g、酸姜 50g、泡椒 50g、花椒 10g、干辣椒 4 个（≈4g）</b>，再下<b>酸菜 400g</b> 炒出酸香。"},{"time":"煮 3~5 分钟","title":"熬汤烫配菜","desc":"倒入<b>清水 700g、泡椒水 70g</b> 大火煮沸，先下<b>莴笋 200g</b> 与<b>金针菇 200g</b> 煮熟捞出垫碗底。"},{"time":"小火滑熟","title":"下鱼片与白醋","desc":"转小火滑入腌好的鱼片定型，煮约 1~2 分钟至变白断生，淋入<b>白醋 50g</b> 增酸提香，连汤带鱼倒入碗中即可。"}]},{"id":"orleanschicken","name":"奥尔良鸡胸肉","tag":"高蛋白低脂 · 仅 3ml 油 · 煎/烤/空气炸快手","seasonName":"其他","cookedW":0,"splits":1,"note":"360g 鸡胸肉配极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g 与 3ml 豆油（按植物油 3g 计）。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["截图原配料为 <b>豆油 3.0 毫升</b>，此处按植物油 <b>3g</b> 计入（实际约 2.8g，热量差不到 2 kcal）","<b>极美滋新奥尔良腌料浓香 15g</b> 已含较多钠，无需另加食盐","大蒜粉 <b>6g</b> 香气较浓，偏清淡可酌情减至 2~3g"],"items":[{"key":"chickenbreast","g":360,"stage":"主料"},{"key":"orleansmix","g":15,"stage":"腌料"},{"key":"garlicpow","g":6,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"shisanxiang","g":0.5,"stage":"腌料"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"预处理","title":"切块或片薄","desc":"鸡胸肉 <b>360g</b> 切块或片成厚度均匀的薄片，便于快速入味与受热均匀。"},{"time":"腌 20~30 分钟","title":"干粉腌制封油","desc":"加入<b>极美滋新奥尔良腌料浓香 15g、大蒜粉 6g、玉米淀粉 5g、十三香 0.5g</b> 抓匀，最后淋入<b>植物油（豆油）3g</b> 拌匀封油腌制。"},{"time":"煎/烤/气炸","title":"熟制出锅","desc":"不粘锅小火煎熟，或空气炸锅 180℃ 约 10~12 分钟至表面微焦、中心熟透即可。"}]},{"id":"tomatoscramble","name":"番茄炒蛋","tag":"炒菜 · 少油低卡 · 阿洛酮糖控糖 · 酸甜家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"300g 番茄配 110g 鸡蛋、仅 3g 油，并用阿洛酮糖 5g 替代白糖控糖增鲜；出锅称重后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["用<b>阿洛酮糖 5g</b> 替代传统白糖，大幅减少游离糖与热量","<b>亨氏0脂番茄沙司 10g</b> 为常规参考参数，不同款糖/钠差异较大，长按食材库卡片可按瓶身微调","整份盐 3g + 生抽 5g 偏咸口（约 1500mg 钠），清淡饮食可将盐减至 1.5~2g"],"items":[{"key":"egg","g":110,"stage":"主料"},{"key":"tomato_provence","g":300,"stage":"后加"},{"key":"heinz_ketchup0","g":10,"stage":"后加"},{"key":"salt","g":3,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"后加"},{"key":"scallion","g":10,"stage":"后加"},{"key":"garlic","g":10,"stage":"后加"},{"key":"allulose","g":5,"stage":"后加"},{"key":"oil","g":3,"stage":"后加"}],"steps":[{"time":"切制备料","title":"处理番茄与蛋液","desc":"番茄 <b>300g</b> 切块，蒜 <b>10g</b> 切末、小葱 <b>10g</b> 切葱花；鸡蛋 <b>110g</b> 打散备用。"},{"time":"少油滑蛋","title":"炒熟鸡蛋盛出","desc":"不粘锅放少量油（整份共 <b>3g</b> 油），先滑熟蛋液至嫩滑凝固后盛出备用。"},{"time":"煸炒出汁","title":"炒软番茄调味","desc":"余油爆香蒜末与部分葱花，下番茄块与<b>盐 3g</b> 炒出沙，加入<b>亨氏0脂番茄沙司 10g、生抽 5g、阿洛酮糖 5g</b> 翻炒匀。"},{"time":"大火合炒","title":"回锅出锅","desc":"倒回鸡蛋与番茄汁快速翻拌裹匀，撒剩余葱花即可出锅。"}]},{"id":"dikashizitou","name":"低卡狮子头","tag":"丸滑类 · 嫩豆腐+燕麦控卡增嫩 · 猪通脊高蛋白","seasonName":"丸滑类","cookedW":0,"splits":4,"note":"以 500g 猪通脊配 100g 嫩豆腐与 100g 山姆高纤快熟燕麦片增嫩顶饱，加入干香菇与胡萝卜提鲜增脆；万字日式寿喜烧调味汁 10g 增甜鲜。参考截图总热量约 1376 kcal（碳 75g / 蛋白 133g / 脂 61g）。","tips":["山姆高纤快熟燕麦片 <b>100g</b> 替代部分肥肉与淀粉，吸水后口感松软且饱腹感强","本配方未另加食盐，仅靠生抽 5g 与寿喜烧汁 10g 调味，偏清淡；重口可按需补盐","若使用其他品牌嫩豆腐/燕麦片/寿喜烧汁，长按 <b>食材库</b> 卡片可按包装营养表微调"],"items":[{"key":"porkloin","g":500,"stage":"主料"},{"key":"tofu","g":100,"stage":"主料"},{"key":"egg","g":55,"stage":"主料"},{"key":"sams_oats","g":100,"stage":"粉料"},{"key":"cornstarch","g":5,"stage":"粉料"},{"key":"carrot","g":50,"stage":"后加"},{"key":"driedshiitake","g":8,"stage":"后加"},{"key":"lightsoy","g":5,"stage":"打水"},{"key":"kikkoman_sukiyaki","g":10,"stage":"打水"}],"steps":[{"time":"预处理","title":"泡发干香菇与备菜","desc":"<b>香菇(干) 8g</b> 泡发切碎，<b>胡萝卜 50g</b> 切细丁；<b>嫩豆腐 100g</b> 捏碎备用。"},{"time":"拌馅上劲","title":"肉馅与燕麦混合","desc":"<b>猪通脊 500g</b> 剁碎/绞碎，加入嫩豆腐、<b>鸡蛋 55g、山姆高纤快熟燕麦片 100g、玉米淀粉 5g</b>，调入<b>生抽 5g、万字日式寿喜烧调味汁 10g</b> 朝同一方向搅打至抱团。"},{"time":"团丸定型","title":"静置吸水后搓丸","desc":"拌入香菇碎与胡萝卜丁，静置 10 分钟让燕麦充分吸水，分成 4 颗大狮子头（或 8 颗中丸）。"},{"time":"蒸/煮/气炸","title":"熟制出锅","desc":"水开上锅蒸 20~25 分钟，或空气炸锅 180℃ 约 18~20 分钟至中心熟透；出锅称重填入「热量」页即可得精确熟重热量。"}]},{"id":"mapodofu","name":"麻婆豆腐","tag":"炒菜 · 嫩豆腐滑嫩 · 仅 2g 油 · 肉臊子提鲜","seasonName":"炒菜","cookedW":0,"splits":1,"note":"以 500g 嫩豆腐配 90g 豪华肉臊子与 2g 菜籽油，生抽 10g 调味、玉米淀粉 15g 勾芡。出锅后可在「热量」页填入实测熟重（未填按中餐均率估算）。","tips":["肉臊子本身含油与咸味，仅需 <b>菜籽油 2g</b> 与生抽 10g，无需另加盐","<b>嫩豆腐</b> 易碎，全程用勺背轻推而非翻炒，并分次勾薄芡锁住汤汁","水淀粉用清水未计入总生重；若收汁较稀，称实测熟重填入「热量」页即可精确核算每 100g 热量"],"items":[{"key":"tofu","g":500,"stage":"主料"},{"key":"meat_saozi","g":90,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"调料"},{"key":"cornstarch","g":15,"stage":"碗汁"},{"key":"rapeseedoil","g":2,"stage":"油"}],"steps":[{"time":"预处理","title":"嫩豆腐切块焯水","desc":"<b>嫩豆腐 500g</b> 切小块，淡盐水轻焯 1 分钟捞出沥干，炒制不易碎。"},{"time":"煸香肉臊","title":"炒香肉臊子与调味","desc":"锅内放<b>菜籽油 2g</b>，下<b>豪华肉臊子 90g</b> 炒出香气，加入<b>生抽 10g</b> 与适量清水煮沸。"},{"time":"轻推勾芡","title":"炖煮入味收汁","desc":"轻轻推入嫩豆腐小火焖 2~3 分钟，分 2 次淋入<b>玉米淀粉 15g</b> 调成的水淀粉推匀收亮汁即可。"}]},{"id":"qingjiaorousi","name":"青椒肉丝","tag":"炒菜 · 小苏打+打水嫩化 · 2.5g 油 · 家常快手","seasonName":"炒菜","cookedW":0,"splits":1,"note":"250g 猪里脊（按猪通脊计）配 350g 青椒，打水 60g（约 24%）、小苏打 2g、淀粉 8g 锁水嫩化，已计入 2.5g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["打水 <b>60g</b>（占肉重 24%），务必分 3 次打入至发粘不泄水","小苏打 <b>2g</b>（约 8‰）嫩化效果很强，腌制 10~15 分钟即可，避免发苦或过软","盐 3g + 生抽 10g + 老抽 5g + 蚝油 10g 整体偏重口，清淡饮食可将盐减至 1~1.5g"],"items":[{"key":"porkloin","g":250,"stage":"主料"},{"key":"greenpepper","g":350,"stage":"主料"},{"key":"soda","g":2,"stage":"腌料"},{"key":"salt","g":3,"stage":"腌料"},{"key":"sugar","g":3,"stage":"腌料"},{"key":"whitepepper","g":0.2,"stage":"腌料"},{"key":"onionpowder","g":2,"stage":"腌料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"darksoy","g":5,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"cornstarch","g":8,"stage":"腌料"},{"key":"water","g":60,"stage":"腌料"},{"key":"oil","g":2.5,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"肉丝打水上浆","desc":"猪里脊 <b>250g</b> 切丝，加入<b>小苏打 2g、盐 3g、糖 3g、白胡椒粉 0.2g、葱姜蒜粉 2g、生抽 10g、老抽 5g、蚝油 10g</b> 抓匀；<b>清水 60g</b> 分 3 次抓打至吸收。"},{"time":"锁水封油","title":"加淀粉与油","desc":"加入<b>玉米淀粉 8g</b> 抓匀锁水，再拌入<b>植物油 2.5g</b> 封油静置。"},{"time":"大火快炒","title":"滑肉炒青椒","desc":"不粘锅烧热滑熟肉丝盛出（或推至一侧），下<b>青椒 350g</b> 切丝快炒断生，合炒匀即可出锅。"}]},{"id":"qincaidouganji","name":"芹菜豆干炒鸡胸","tag":"炒菜 · 双蛋白高饱腹 · 10g 油 · 清爽家常","seasonName":"炒菜","cookedW":0,"splits":1,"note":"220g 鸡胸肉搭配 150g 低盐非油炸豆干（双蛋白）与 200g 芹菜，用 10g 食用油。未填实测熟重时默认按「炒菜」中餐均率 85% 估算。","tips":["豆干优先选<b>低盐、非油炸款</b>；不同品牌豆干钠与脂肪差异较大，长按食材库卡片可按包装营养表微调","玉米淀粉 <b>5g</b> 为上浆锁水用，不加也可进一步减碳","豆干和生抽已有咸味，建议<b>最后尝味再补盐 1g</b>"],"items":[{"key":"chickenbreast","g":220,"stage":"主料"},{"key":"tofugan","g":150,"stage":"主料"},{"key":"celery","g":200,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":8,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"blackpepper","g":0.5,"stage":"腌料"},{"key":"garlic","g":10,"stage":"调料"},{"key":"ginger","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"oil","g":10,"stage":"油"}],"steps":[{"time":"腌 10~15 分钟","title":"鸡胸肉上浆腌制","desc":"鸡胸肉 <b>220g</b> 去筋膜切薄片或丝，加入<b>生抽 10g（可留一半炒制调味）、料酒 8g、黑胡椒 0.5g、玉米淀粉 5g</b> 抓匀腌制。"},{"time":"切制备料","title":"处理配菜与料头","desc":"芹菜 <b>200g</b> 去老筋斜切段，豆干 <b>150g</b> 切条，大蒜 <b>10g</b>（约 3 瓣）切片，生姜 <b>5g</b> 切丝。"},{"time":"滑熟盛出","title":"先滑鸡肉","desc":"锅中放<b>植物油 10g</b> 爆香姜蒜，下鸡胸肉大火快炒至变白断生盛出。"},{"time":"合炒调味","title":"炒芹菜与豆干","desc":"下芹菜段与豆干条中大火翻炒 2 分钟至断生，倒回鸡肉与剩余生抽快速翻匀，尝味后再补入<b>盐 1g</b> 即可出锅。"}]},{"id":"apple_chicken_leg","name":"苹果焖鸡腿","tag":"一人份 · 先煎后炖 · 带皮去骨鸡腿+脆苹果","seasonName":"炒菜","cookedW":0,"splits":1,"note":"腌料（生抽10g+料酒10g+蚝油10g+白胡椒1g+淀粉3g）；料汁（生抽15g+老抽4g+蚝油10g+阿洛酮糖5g+清水120g）；收汁水淀粉（淀粉3g+清水12g）。苹果选脆富士带皮切厚片。","tips":["带皮鸡腿肉先煎出油脂再炖，更香且能锁住肉汁。","减脂版可替换为去皮去骨鸡腿肉，整份可降至约 652 kcal。"],"items":[{"key":"chickenleg_skinon_boneless","g":300,"stage":"主料"},{"key":"apple","g":200,"stage":"主料"},{"key":"onion","g":150,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"wine","g":10,"stage":"腌料"},{"key":"oyster","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"cornstarch","g":3,"stage":"腌料"},{"key":"ginger","g":6,"stage":"调料"},{"key":"garlic","g":12,"stage":"调料"},{"key":"lightsoy","g":15,"stage":"碗汁"},{"key":"darksoy","g":4,"stage":"碗汁"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"allulose","g":5,"stage":"碗汁"},{"key":"cornstarch","g":3,"stage":"碗汁"},{"key":"water","g":132,"stage":"碗汁"},{"key":"oil","g":1,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡腿肉","desc":"去骨带皮鸡腿肉加生抽 10g、料酒 10g、蚝油 10g、白胡椒粉 1g、玉米淀粉 3g 抓匀腌制。"},{"time":"煎至两面焦香","title":"煎出焦壳","desc":"锅刷食用油 1g，皮朝下煎出油脂与焦壳锁住肉汁，加入姜 6g、蒜 12g、洋葱 150g 炒香。"},{"time":"焖煮入味","title":"苹果焖煮","desc":"放入带皮苹果厚片 200g，倒入料汁（生抽 15g、老抽 4g、蚝油 10g、阿洛酮糖 5g、清水 120g），加盖焖煮至鸡肉熟透。"},{"time":"大火收汁","title":"勾芡出锅","desc":"淋入收汁水淀粉（淀粉 3g + 清水 12g），大火收汁至浓稠挂壁即可。"}]},{"id":"tomato_chicken_breast","name":"番茄鸡胸","tag":"两人份 · 3g少油 · 嫩滑低卡茄汁","seasonName":"炒菜","cookedW":0,"splits":2,"note":"腌料（生抽10g+白胡椒粉1g+小苏打1.5g+玉米淀粉5g）；碗汁（蚝油10g+生抽10g+玉米淀粉5g+清水50g）；小葱20g（可不放）。参考「三克油减脂实验室」两人份配方（原视频画面与标题均为鸡胸肉）。","tips":["小苏打 1.5g 配合玉米淀粉 5g 腌制，能让鸡胸肉保持嫩滑不柴。","想做滑嫩口感也可把鸡胸肉换成去皮去骨鸡腿肉。","小葱 20g 为出锅点缀，不放也可。"],"items":[{"key":"chickenbreast","g":500,"stage":"主料"},{"key":"tomato_provence","g":500,"stage":"主料"},{"key":"lightsoy","g":10,"stage":"腌料"},{"key":"whitepepper","g":1,"stage":"腌料"},{"key":"soda","g":1.5,"stage":"腌料"},{"key":"cornstarch","g":5,"stage":"腌料"},{"key":"scallion","g":20,"stage":"调料"},{"key":"oyster","g":10,"stage":"碗汁"},{"key":"lightsoy","g":10,"stage":"碗汁"},{"key":"cornstarch","g":5,"stage":"碗汁"},{"key":"water","g":50,"stage":"碗汁"},{"key":"oil","g":3,"stage":"油"}],"steps":[{"time":"腌制 15 分钟","title":"腌鸡胸肉","desc":"鸡胸肉 500g 切块或切条，加生抽 10g、白胡椒粉 1g、小苏打 1.5g、玉米淀粉 5g 抓匀腌制。"},{"time":"提前调匀","title":"调碗汁","desc":"碗中加入蚝油 10g、生抽 10g、玉米淀粉 5g、清水 50g，充分搅匀备用。"},{"time":"少油翻炒","title":"煎炒鸡胸与番茄","desc":"锅中放植物油 3g，下腌好的鸡胸肉炒至变色盛出；再下番茄 500g 翻炒出沙出汁。"},{"time":"勾芡收汁","title":"倒碗汁出锅","desc":"倒回鸡胸肉，淋入搅匀的碗汁大火翻炒至茄汁浓稠挂壁，出锅撒小葱 20g（可不放）。"}]},{"id":"qincaichaoxianggan","name":"芹菜炒香干","tag":"炒菜 · 低卡快手 · 5g 油 · 清香下饭","seasonName":"炒菜","cookedW":0,"splits":1,"note":"200g 香芹（约 2~3 根）配 100g 豆干/香干（约 2 块），仅用 5g 食用油。白糖取 1~2g 中间值 1.5g 提鲜；不吃辣可省去小米辣，蚝油亦可选。","tips":["豆干本身有咸度、生抽也含盐，食盐 <b>1g</b> 即可，出锅前先尝味","白糖 <b>1~2g</b> 仅作提鲜平衡咸味，吃不出甜味","小米辣 <b>10g</b>（约 1~2 个）切圈增辣，不吃辣可直接省略","香芹去老筋斜切段，大火快炒断生即可保持脆嫩"],"items":[{"key":"celery","g":200,"stage":"主料"},{"key":"tofugan","g":100,"stage":"主料"},{"key":"garlic","g":6,"stage":"调料"},{"key":"xiaomila","g":10,"stage":"调料"},{"key":"lightsoy","g":8,"stage":"调料"},{"key":"oyster","g":5,"stage":"调料"},{"key":"salt","g":1,"stage":"调料"},{"key":"sugar","g":1.5,"stage":"调料"},{"key":"oil","g":5,"stage":"油"}],"steps":[{"time":"备料","title":"切配食材与辅料","desc":"香芹 <b>200g</b>（约 2~3 根）洗净斜切段；豆干/香干 <b>100g</b>（约 2 块）切条或切片；大蒜 <b>6g</b>（约 2 瓣）切末或切片；小米辣 <b>10g</b>（约 1~2 个）切圈（不吃辣可不放）。"},{"time":"爆香","title":"蒜辣煸出香味","desc":"锅热倒入<b>食用油 5g</b>，下大蒜与小米辣小火爆香。"},{"time":"大火快炒","title":"合炒调味出锅","desc":"先下<b>豆干 100g</b> 翻炒至微香，再倒入<b>香芹 200g</b> 大火快炒断生；调入<b>生抽 8g、蚝油 5g（可选）、盐 1g、白糖 1~2g</b> 翻炒均匀即可出锅。"}]}];
 const CN_SUBST: Record<string, string[]> = {"chickenbreast": ["chickenleg", "porklean", "fishmeat", "shrimp", "tofu"], "chickenleg": ["chickenbreast", "porklean", "beeflean"], "porklean": ["chickenbreast", "beeflean", "porkbelly", "fishmeat"], "porkbelly": ["porklean", "porkfat", "chickenleg"], "beeflean": ["porklean", "chickenbreast"], "porkfat": ["porkbelly", "oil", "lard"], "fishmeat": ["chickenbreast", "shrimp", "porklean"], "shrimp": ["fishmeat", "chickenbreast"], "tofu": ["chickenbreast", "fishmeat"], "egg": ["eggwhite", "milk", "yolk"], "eggwhite": ["egg", "milk"], "yolk": ["egg"], "milk": ["water", "stock"], "cornstarch": ["potatostarch", "tapioca", "wheatflour", "glutflour"], "potatostarch": ["cornstarch", "tapioca", "wheatflour"], "tapioca": ["cornstarch", "potatostarch"], "wheatflour": ["cornstarch", "glutflour", "breadcrumb"], "glutflour": ["wheatflour", "cornstarch"], "breadcrumb": ["wheatflour", "cornstarch"], "salt": ["lightsoy", "msg", "chickenbouillon"], "lightsoy": ["salt", "darksoy", "oyster"], "darksoy": ["lightsoy", "oyster"], "oyster": ["lightsoy", "darksoy"], "sugar": ["allulose", "allulose45", "erythritol", "honey"], "honey": ["sugar", "allulose"], "allulose": ["sugar", "allulose45", "erythritol"], "allulose45": ["sugar", "allulose", "erythritol"], "erythritol": ["sugar", "allulose"], "msg": ["chickenbouillon", "salt"], "chickenbouillon": ["msg", "salt"], "ice": ["water", "stock"], "water": ["ice", "stock", "milk"], "stock": ["water", "ice"], "porkloin": ["porklean", "chickenbreast", "beeflean"], "rapeseedoil": ["oil", "lard", "butter"], "oil": ["lard", "butter", "sesameoil"], "lard": ["oil", "butter"], "butter": ["oil", "lard"], "sesameoil": ["oil"], "whitepepper": ["blackpepper"], "blackpepper": ["whitepepper"], "soda": [], "shaojiaojiang": ["pixiandouban", "pickledchili", "xiaomila"]};
-const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "绢豆腐（内酯豆腐）", "cat": "液体", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "g": 150.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "na": 1.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "na": 1.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cocoablue": {"k_id": "cocoablue", "n": "蓝黛可可粉", "cat": "粉类", "w": 5.0, "f": 10.8, "c": 53.3, "p": 25.1, "k": 414.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "na": 11.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}};
+const TOAST_LIB_BASE: Record<string, ToastIng> = {"water": {"k_id": "water", "n": "水", "cat": "液体", "w": 100.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "lactonetofu": {"k_id": "lactonetofu", "n": "绢豆腐（内酯豆腐）", "cat": "液体", "w": 92.0, "f": 1.4, "c": 2.2, "p": 3.9, "k": 37.3, "g": 150.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "breadflour": {"k_id": "breadflour", "n": "高筋面粉", "cat": "粉类", "w": 0.0, "f": 1.2, "c": 73.0, "p": 12.5, "k": 350.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cakeflour": {"k_id": "cakeflour", "n": "低筋面粉", "cat": "粉类", "w": 0.0, "f": 0.9, "c": 77.0, "p": 8.5, "k": 352.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "wholewheat": {"k_id": "wholewheat", "n": "全麦粉", "cat": "粉类", "w": 0.0, "f": 2.5, "c": 68.0, "p": 13.5, "k": 340.0, "g": 500.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "glutflour": {"k_id": "glutflour", "n": "糯米粉", "cat": "粉类", "w": 12.5, "f": 1.0, "c": 81.0, "p": 6.5, "k": 355.0, "na": 1.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "riceflour": {"k_id": "riceflour", "n": "粘米粉", "cat": "粉类", "w": 11.5, "f": 1.0, "c": 80.0, "p": 6.5, "k": 356.0, "na": 1.0, "g": 50.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "ricepremix": {"k_id": "ricepremix", "n": "大米预拌粉", "cat": "粉类", "w": 10.0, "f": 2.6, "c": 62.7, "p": 24.8, "k": 378.0, "g": 250.0, "flour": true, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milkpowder": {"k_id": "milkpowder", "n": "全脂奶粉", "cat": "粉类", "w": 3.0, "f": 28.0, "c": 38.3, "p": 25.2, "k": 506.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cocoablue": {"k_id": "cocoablue", "n": "蓝黛可可粉", "cat": "粉类", "w": 5.0, "f": 10.8, "c": 53.3, "p": 25.1, "k": 414.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "milk": {"k_id": "milk", "n": "牛奶", "cat": "液体", "w": 87.7, "f": 4.5, "c": 5.5, "p": 4.0, "k": 78.5, "na": 44.0, "g": 320.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "cream": {"k_id": "cream", "n": "淡奶油", "cat": "液体", "w": 64.9, "f": 35.0, "c": 3.0, "p": 2.1, "k": 340.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "coconutmilk": {"k_id": "coconutmilk", "n": "椰浆", "cat": "液体", "w": 90.1, "f": 35.0, "c": 5.4, "p": 2.3, "k": 346.0, "g": 100.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "egg": {"k_id": "egg", "n": "全蛋液", "cat": "液体", "w": 75.2, "f": 10.0, "c": 0.7, "p": 12.6, "k": 144.0, "na": 131.0, "g": 50.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "yolk": {"k_id": "yolk", "n": "蛋黄", "cat": "液体", "w": 50.0, "f": 30.0, "c": 3.6, "p": 15.9, "k": 348.0, "na": 50.0, "g": 20.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": false}, "white": {"k_id": "white", "n": "蛋白", "cat": "液体", "w": 84.7, "f": 0.2, "c": 0.7, "p": 11.0, "k": 49.0, "g": 30.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}, "sugar": {"k_id": "sugar", "n": "细砂糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "na": 1.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "icingsugar": {"k_id": "icingsugar", "n": "糖粉", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 400.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "honey": {"k_id": "honey", "n": "蜂蜜", "cat": "糖与甜味", "w": 20.0, "f": 0.0, "c": 80.0, "p": 0.3, "k": 321.0, "na": 5.0, "g": 40.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "lianru": {"k_id": "lianru", "n": "炼乳", "cat": "糖与甜味", "w": 26.0, "f": 8.0, "c": 56.5, "p": 7.7, "k": 328.0, "g": 24.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "maltose": {"k_id": "maltose", "n": "麦芽糖", "cat": "糖与甜味", "w": 15.0, "f": 0.0, "c": 80.0, "p": 0.2, "k": 320.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "erythritol": {"k_id": "erythritol", "n": "赤藓糖醇", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 0.0, "g": 30.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose": {"k_id": "allulose", "n": "阿洛酮糖", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 100.0, "p": 0.0, "k": 40.0, "g": 50.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "allulose45": {"k_id": "allulose45", "n": "阿洛酮糖4.5倍甜", "cat": "糖与甜味", "w": 0.0, "f": 0.0, "c": 98.0, "p": 0.0, "k": 40.0, "g": 11.0, "flour": false, "liq": false, "sugar": true, "fat": false, "salt": false, "yeast": false}, "butter": {"k_id": "butter", "n": "黄油", "cat": "油脂", "w": 17.0, "f": 83.0, "c": 0.1, "p": 0.5, "k": 717.0, "na": 11.0, "g": 40.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "oil": {"k_id": "oil", "n": "植物油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 899.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "coconutoil": {"k_id": "coconutoil", "n": "椰子油", "cat": "油脂", "w": 0.0, "f": 100.0, "c": 0.0, "p": 0.0, "k": 892.0, "g": 35.0, "flour": false, "liq": false, "sugar": false, "fat": true, "salt": false, "yeast": false}, "salt": {"k_id": "salt", "n": "盐", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 0.0, "na": 39300.0, "g": 9.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": true, "yeast": false}, "yeastFresh": {"k_id": "yeastFresh", "n": "鲜酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 15.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "yeastDry": {"k_id": "yeastDry", "n": "干酵母", "cat": "盐与酵母", "w": 0.0, "f": 0.0, "c": 0.0, "p": 0.0, "k": 105.0, "g": 5.0, "flour": false, "liq": false, "sugar": false, "fat": false, "salt": false, "yeast": true}, "soymilk": {"k_id": "soymilk", "n": "无糖豆浆", "cat": "液体", "w": 90.6, "f": 1.6, "c": 1.2, "p": 3.0, "k": 31.0, "na": 3.0, "g": 250.0, "flour": false, "liq": true, "sugar": false, "fat": false, "salt": false, "yeast": false}};
 // 膳食纤维 + 六种微量营养素（每 100g 可食部）：fb 纤维 g；ca 钙 / fe 铁 / zn 锌 / kp 钾 / mgo 镁 / vc 维C，单位 mg
 // 取值参考《中国食物成分表》第 6 版与 USDA FoodData Central 的常见食材均值，干制品按干重、调味料按市售标签口径估算
 type MicroRef = { fb: number; ca: number; fe: number; zn: number; kp: number; mgo: number; vc: number };
@@ -4686,6 +4694,8 @@ interface PantryRowProps {
   scene?: 'cn' | 'toast';
   /** 行内类型角标，例如成品熟重显示「成品」 */
   tag?: string;
+  /** 细分类角标，显示在行尾（如 畜肉类 / 叶菜 / 水果） */
+  sub?: string;
   /** 悬浮/长按提示文案，默认是食材库那套「加入配方」 */
   hint?: string;
   onAdd: () => void;
@@ -4701,6 +4711,214 @@ function pantryLevelColor(kcal: number) {
 
 // ======================== 统一食材库：一套分类 + 两套场景 profile ========================
 // 分类轨 = 食物记录页那套粗分类（主食 / 蔬果 / 肉蛋奶 / 豆类坚果 / 粮油调味 / 其他）
+// ===== 离线估算：按关键词匹配中国食物成分表口径的每 100g 参考值 =====
+// 只在「搜不到食材」时预填草稿，用户核对/改数后才入库；微量元素一律不猜，留空语义与手填一致
+type EstRule = {
+  kw: string[];
+  cn: string;
+  toast: string;
+  c: number;
+  p: number;
+  f: number;
+  na: number;
+  w: number;
+  addedSugar?: number;
+  liq?: boolean;
+  salt?: boolean;
+  sugar?: boolean;
+  flour?: boolean;
+  fat?: boolean;
+};
+
+const EST_RULES: EstRule[] = [
+  { kw: ['凉白开', '纯净水', '矿泉水', '温水', '开水', '水'], cn: '其他', toast: '液体', c: 0, p: 0, f: 0, na: 1, w: 100, liq: true },
+  { kw: ['高筋面粉', '低筋面粉', '中筋面粉', '全麦粉', '小麦粉', '黑麦粉', '面粉'], cn: '主食', toast: '粉类', c: 73.6, p: 11.2, f: 1.5, na: 2, w: 13.5, flour: true },
+  { kw: ['玉米淀粉', '土豆淀粉', '木薯淀粉', '澄粉', '淀粉'], cn: '主食', toast: '粉类', c: 85, p: 0.4, f: 0.2, na: 2, w: 13, flour: true },
+  { kw: ['糯米粉', '粘米粉', '大米粉', '大米', '米饭', '糙米', '糯米', '粳米'], cn: '主食', toast: '粉类', c: 77.6, p: 7.3, f: 0.8, na: 2, w: 13, flour: true },
+  { kw: ['燕麦片', '燕麦'], cn: '主食', toast: '粉类', c: 66.2, p: 15, f: 6.7, na: 4, w: 11, flour: true },
+  { kw: ['玉米面', '玉米糁', '小米'], cn: '主食', toast: '粉类', c: 75, p: 8.9, f: 3.3, na: 3, w: 12, flour: true },
+  { kw: ['挂面', '面条', '意面', '拉面'], cn: '主食', toast: '粉类', c: 70, p: 11, f: 1, na: 180, w: 13, flour: true, salt: true },
+  { kw: ['馒头', '面包', '吐司'], cn: '主食', toast: '粉类', c: 50, p: 7, f: 2, na: 200, w: 36, flour: true, salt: true },
+  { kw: ['白砂糖', '绵白糖', '糖粉', '细砂糖', '砂糖', '白糖', '糖'], cn: '粮油调味', toast: '糖与甜味', c: 99.9, p: 0, f: 0, na: 1, w: 0.1, sugar: true },
+  { kw: ['红糖', '黑糖'], cn: '粮油调味', toast: '糖与甜味', c: 96.6, p: 0.7, f: 0, na: 18, w: 2, sugar: true },
+  { kw: ['冰糖'], cn: '粮油调味', toast: '糖与甜味', c: 99.9, p: 0, f: 0, na: 1, w: 0.2, sugar: true },
+  { kw: ['蜂蜜'], cn: '粮油调味', toast: '糖与甜味', c: 75.4, p: 0.4, f: 1.9, na: 1, w: 22, addedSugar: 75, sugar: true },
+  { kw: ['蜂蜜柚子', '麦芽糖', '糖浆', '果酱'], cn: '粮油调味', toast: '糖与甜味', c: 70, p: 0.2, f: 0.1, na: 20, w: 25, addedSugar: 60, sugar: true, liq: true },
+  { kw: ['炼乳'], cn: '粮油调味', toast: '糖与甜味', c: 56.5, p: 7.7, f: 8, na: 130, w: 26, addedSugar: 45, sugar: true, liq: true },
+  { kw: ['无盐黄油', '发酵黄油', '黄油'], cn: '粮油调味', toast: '油脂', c: 0.6, p: 0.9, f: 81, na: 30, w: 16, fat: true },
+  { kw: ['橄榄油', '菜籽油', '花生油', '玉米油', '葵花籽油', '色拉油', '香油', '芝麻油', '植物油', '食用油', '猪油', '油'], cn: '粮油调味', toast: '油脂', c: 0, p: 0, f: 99.9, na: 1, w: 0, fat: true },
+  { kw: ['淡奶油', '稀奶油', '鲜奶油'], cn: '肉蛋奶', toast: '液体', c: 3, p: 2.1, f: 35, na: 38, w: 62, liq: true, fat: true },
+  { kw: ['纯牛奶', '鲜牛奶', '全脂牛奶', '脱脂牛奶', '牛奶'], cn: '肉蛋奶', toast: '液体', c: 4.9, p: 3.3, f: 3.6, na: 45, w: 87, liq: true },
+  { kw: ['希腊酸奶', '酸奶'], cn: '肉蛋奶', toast: '液体', c: 9, p: 3.2, f: 3, na: 50, w: 80, liq: true },
+  { kw: ['马苏里拉', '奶油奶酪', '芝士片', '奶酪', '芝士'], cn: '肉蛋奶', toast: '粉类', c: 3, p: 25, f: 28, na: 600, w: 35 },
+  { kw: ['全脂奶粉', '奶粉'], cn: '肉蛋奶', toast: '粉类', c: 38.3, p: 25.2, f: 28, na: 430, w: 3 },
+  { kw: ['鸡蛋', '全蛋', '蛋液'], cn: '肉蛋奶', toast: '液体', c: 1.5, p: 13.3, f: 8.8, na: 130, w: 74, liq: true },
+  { kw: ['蛋清', '蛋白液'], cn: '肉蛋奶', toast: '液体', c: 0.7, p: 11, f: 0.2, na: 170, w: 88, liq: true },
+  { kw: ['蛋黄'], cn: '肉蛋奶', toast: '液体', c: 3.6, p: 15.9, f: 28.2, na: 54, w: 50, liq: true },
+  { kw: ['五花肉', '猪五花'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 14, f: 37, na: 60, w: 50 },
+  { kw: ['猪里脊', '里脊肉', '猪瘦肉', '瘦肉'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 20.3, f: 6.2, na: 57, w: 73 },
+  { kw: ['排骨', '猪骨', '骨头'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 18, f: 20, na: 62, w: 60 },
+  { kw: ['猪肉馅', '猪肉末', '肉馅', '猪肉'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 15, f: 18, na: 60, w: 62 },
+  { kw: ['牛腩', '牛排', '牛肉'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 19.9, f: 4.2, na: 84, w: 73 },
+  { kw: ['羊肉', '羊排'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 19, f: 14, na: 81, w: 66 },
+  { kw: ['鸡胸肉', '鸡胸'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 20, f: 2.5, na: 63, w: 74 },
+  { kw: ['鸡腿', '鸡翅', '鸡肉', '整鸡', '鸡'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 16, f: 12, na: 70, w: 70 },
+  { kw: ['鸭'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 16, f: 19.7, na: 69, w: 63 },
+  { kw: ['三文鱼', '鲈鱼', '草鱼', '鲫鱼', '鱼片', '鱼'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 18, f: 4, na: 60, w: 77 },
+  { kw: ['虾仁', '虾'], cn: '肉蛋奶', toast: '粉类', c: 0.9, p: 18, f: 1, na: 165, w: 78 },
+  { kw: ['蟹'], cn: '肉蛋奶', toast: '粉类', c: 1, p: 17, f: 2.6, na: 193, w: 80 },
+  { kw: ['扇贝', '花蛤', '蛤蜊', '贝'], cn: '肉蛋奶', toast: '粉类', c: 2, p: 12, f: 1, na: 300, w: 82 },
+  { kw: ['鱿鱼', '墨鱼'], cn: '肉蛋奶', toast: '粉类', c: 0, p: 17, f: 1.5, na: 110, w: 80 },
+  { kw: ['培根', '香肠', '火腿肠', '火腿', '腊肉', '腊肠'], cn: '肉蛋奶', toast: '粉类', c: 2, p: 13, f: 24, na: 1100, w: 50, salt: true },
+  { kw: ['内酯豆腐', '嫩豆腐', '豆腐'], cn: '豆类坚果', toast: '粉类', c: 2.4, p: 6.2, f: 3.7, na: 7, w: 88 },
+  { kw: ['北豆腐', '老豆腐', '豆腐干', '豆干'], cn: '豆类坚果', toast: '粉类', c: 3, p: 12, f: 8, na: 20, w: 70 },
+  { kw: ['腐竹'], cn: '豆类坚果', toast: '粉类', c: 22, p: 45, f: 22, na: 30, w: 9 },
+  { kw: ['豆浆'], cn: '豆类坚果', toast: '液体', c: 2.4, p: 3, f: 1.6, na: 5, w: 93, liq: true },
+  { kw: ['黄豆', '黑豆'], cn: '豆类坚果', toast: '粉类', c: 30, p: 35, f: 16, na: 2, w: 11 },
+  { kw: ['红豆', '绿豆', '芸豆', '鹰嘴豆'], cn: '豆类坚果', toast: '粉类', c: 60, p: 21, f: 1, na: 3, w: 12 },
+  { kw: ['花生米', '花生'], cn: '豆类坚果', toast: '粉类', c: 16, p: 24, f: 44, na: 5, w: 6 },
+  { kw: ['核桃'], cn: '豆类坚果', toast: '粉类', c: 12, p: 15, f: 59, na: 7, w: 5 },
+  { kw: ['杏仁'], cn: '豆类坚果', toast: '粉类', c: 21, p: 21, f: 50, na: 1, w: 5 },
+  { kw: ['腰果'], cn: '豆类坚果', toast: '粉类', c: 30, p: 18, f: 44, na: 12, w: 5 },
+  { kw: ['芝麻酱', '花生酱', '坚果酱'], cn: '豆类坚果', toast: '粉类', c: 16, p: 25, f: 50, na: 40, w: 2 },
+  { kw: ['芝麻'], cn: '豆类坚果', toast: '粉类', c: 24, p: 17, f: 48, na: 8, w: 4 },
+  { kw: ['土豆', '马铃薯'], cn: '蔬果', toast: '粉类', c: 17.2, p: 2, f: 0.2, na: 5, w: 78 },
+  { kw: ['红薯', '紫薯', '地瓜'], cn: '蔬果', toast: '粉类', c: 23, p: 1.1, f: 0.2, na: 28, w: 77 },
+  { kw: ['芋头', '芋泥'], cn: '蔬果', toast: '粉类', c: 26, p: 2.2, f: 0.2, na: 33, w: 78 },
+  { kw: ['山药'], cn: '蔬果', toast: '粉类', c: 12.4, p: 1.9, f: 0.2, na: 18, w: 84 },
+  { kw: ['玉米粒', '甜玉米', '玉米'], cn: '主食', toast: '粉类', c: 22, p: 4, f: 1.2, na: 1, w: 72 },
+  { kw: ['南瓜'], cn: '蔬果', toast: '粉类', c: 5.3, p: 0.7, f: 0.1, na: 1, w: 92 },
+  { kw: ['胡萝卜'], cn: '蔬果', toast: '粉类', c: 8.8, p: 1, f: 0.2, na: 69, w: 88 },
+  { kw: ['白萝卜', '萝卜'], cn: '蔬果', toast: '粉类', c: 4, p: 0.9, f: 0.1, na: 21, w: 94 },
+  { kw: ['莲藕', '藕'], cn: '蔬果', toast: '粉类', c: 16, p: 1.9, f: 0.2, na: 44, w: 80 },
+  { kw: ['番茄', '西红柿'], cn: '蔬果', toast: '粉类', c: 4, p: 0.9, f: 0.2, na: 5, w: 94 },
+  { kw: ['茄子'], cn: '蔬果', toast: '粉类', c: 4.9, p: 1.1, f: 0.2, na: 5, w: 93 },
+  { kw: ['黄瓜'], cn: '蔬果', toast: '粉类', c: 2.9, p: 0.8, f: 0.2, na: 5, w: 95 },
+  { kw: ['青椒', '彩椒', '尖椒', '辣椒'], cn: '蔬果', toast: '粉类', c: 5, p: 1, f: 0.2, na: 3, w: 93 },
+  { kw: ['洋葱'], cn: '蔬果', toast: '粉类', c: 9, p: 1.1, f: 0.2, na: 4, w: 89 },
+  { kw: ['大蒜', '蒜'], cn: '蔬果', toast: '粉类', c: 28, p: 4.5, f: 0.2, na: 19, w: 66 },
+  { kw: ['生姜', '姜'], cn: '蔬果', toast: '粉类', c: 13, p: 1.3, f: 0.6, na: 14, w: 87 },
+  { kw: ['小葱', '香葱', '大葱', '葱'], cn: '蔬果', toast: '粉类', c: 5, p: 1.8, f: 0.2, na: 5, w: 92 },
+  { kw: ['西兰花', '菜花', '花菜'], cn: '蔬果', toast: '粉类', c: 4.3, p: 4.1, f: 0.6, na: 18, w: 90 },
+  { kw: ['菠菜'], cn: '蔬果', toast: '粉类', c: 2.8, p: 2.6, f: 0.3, na: 85, w: 91 },
+  { kw: ['生菜', '油麦菜'], cn: '蔬果', toast: '粉类', c: 1.3, p: 1.4, f: 0.3, na: 32, w: 96 },
+  { kw: ['小白菜', '青菜', '油菜', '上海青'], cn: '蔬果', toast: '粉类', c: 2, p: 1.5, f: 0.3, na: 74, w: 94 },
+  { kw: ['紫甘蓝', '卷心菜', '圆白菜', '包菜', '甘蓝'], cn: '蔬果', toast: '粉类', c: 4.6, p: 1.5, f: 0.2, na: 27, w: 93 },
+  { kw: ['芥蓝', '芥兰', '菜心'], cn: '蔬果', toast: '粉类', c: 4, p: 2, f: 0.3, na: 50, w: 92 },
+  { kw: ['空心菜', '通菜'], cn: '蔬果', toast: '粉类', c: 2.2, p: 2.2, f: 0.3, na: 94, w: 92.5 },
+  { kw: ['茼蒿'], cn: '蔬果', toast: '粉类', c: 2.9, p: 1.9, f: 0.3, na: 161, w: 93 },
+  { kw: ['莴笋', '莴苣'], cn: '蔬果', toast: '粉类', c: 2.8, p: 1, f: 0.1, na: 36, w: 95 },
+  { kw: ['酸菜', '雪菜', '泡菜', '酸姜'], cn: '蔬果', toast: '粉类', c: 3, p: 1.5, f: 0.2, na: 1200, w: 80, salt: true },
+  { kw: ['娃娃菜', '白菜'], cn: '蔬果', toast: '粉类', c: 1.5, p: 1.5, f: 0.1, na: 58, w: 95 },
+  { kw: ['芹菜'], cn: '蔬果', toast: '粉类', c: 3, p: 0.8, f: 0.1, na: 159, w: 95 },
+  { kw: ['韭菜'], cn: '蔬果', toast: '粉类', c: 3.2, p: 2.4, f: 0.4, na: 8, w: 92 },
+  { kw: ['芦笋'], cn: '蔬果', toast: '粉类', c: 4.9, p: 2.6, f: 0.1, na: 3, w: 93 },
+  { kw: ['豆角', '四季豆', '豇豆'], cn: '蔬果', toast: '粉类', c: 6, p: 2.5, f: 0.2, na: 4, w: 90 },
+  { kw: ['冬瓜'], cn: '蔬果', toast: '粉类', c: 2.6, p: 0.4, f: 0.2, na: 2, w: 96 },
+  { kw: ['丝瓜'], cn: '蔬果', toast: '粉类', c: 3.6, p: 1, f: 0.2, na: 3, w: 94 },
+  { kw: ['苦瓜'], cn: '蔬果', toast: '粉类', c: 3.5, p: 1, f: 0.1, na: 2, w: 94 },
+  { kw: ['香菇', '蘑菇', '口蘑', '金针菇', '杏鲍菇', '菌菇'], cn: '蔬果', toast: '粉类', c: 4.5, p: 2.7, f: 0.3, na: 5, w: 92 },
+  { kw: ['木耳', '银耳'], cn: '蔬果', toast: '粉类', c: 65, p: 12, f: 1.5, na: 48, w: 15 },
+  { kw: ['苹果'], cn: '蔬果', toast: '粉类', c: 13.5, p: 0.2, f: 0.2, na: 1, w: 86 },
+  { kw: ['香蕉'], cn: '蔬果', toast: '粉类', c: 22, p: 1.4, f: 0.2, na: 1, w: 75 },
+  { kw: ['橙子', '橘子', '橙', '橘'], cn: '蔬果', toast: '粉类', c: 11.5, p: 0.8, f: 0.2, na: 1, w: 87 },
+  { kw: ['葡萄'], cn: '蔬果', toast: '粉类', c: 10, p: 0.5, f: 0.2, na: 1, w: 88 },
+  { kw: ['西瓜'], cn: '蔬果', toast: '粉类', c: 7, p: 0.6, f: 0.1, na: 3, w: 92 },
+  { kw: ['雪梨', '梨'], cn: '蔬果', toast: '粉类', c: 13, p: 0.4, f: 0.2, na: 2, w: 86 },
+  { kw: ['桃子', '桃'], cn: '蔬果', toast: '粉类', c: 12, p: 0.9, f: 0.1, na: 1, w: 88 },
+  { kw: ['草莓'], cn: '蔬果', toast: '粉类', c: 7, p: 1, f: 0.2, na: 4, w: 91 },
+  { kw: ['蓝莓'], cn: '蔬果', toast: '粉类', c: 14, p: 0.7, f: 0.3, na: 1, w: 84 },
+  { kw: ['芒果'], cn: '蔬果', toast: '粉类', c: 15, p: 0.6, f: 0.2, na: 1, w: 81 },
+  { kw: ['火龙果'], cn: '蔬果', toast: '粉类', c: 13, p: 1.1, f: 0.2, na: 3, w: 84 },
+  { kw: ['牛油果', '鳄梨'], cn: '蔬果', toast: '粉类', c: 8, p: 2, f: 15, na: 7, w: 73, fat: true },
+  { kw: ['柠檬'], cn: '蔬果', toast: '粉类', c: 6, p: 1.1, f: 1.2, na: 1, w: 91 },
+  { kw: ['生抽', '老抽', '酱油'], cn: '粮油调味', toast: '液体', c: 5.6, p: 5.6, f: 0.1, na: 6000, w: 67, liq: true, salt: true },
+  { kw: ['蚝油'], cn: '粮油调味', toast: '液体', c: 22, p: 4, f: 0.2, na: 4000, w: 60, liq: true, salt: true },
+  { kw: ['豆瓣酱'], cn: '粮油调味', toast: '液体', c: 15, p: 13, f: 6, na: 6000, w: 50, salt: true },
+  { kw: ['甜面酱', '黄豆酱'], cn: '粮油调味', toast: '液体', c: 35, p: 6, f: 1, na: 3000, w: 45, salt: true },
+  { kw: ['番茄酱', '番茄沙司'], cn: '粮油调味', toast: '液体', c: 25, p: 1.5, f: 0.2, na: 1100, w: 70, liq: true, salt: true },
+  { kw: ['食盐', '盐'], cn: '粮油调味', toast: '盐与酵母', c: 0, p: 0, f: 0, na: 39000, w: 0.3, salt: true },
+  { kw: ['味精', '鸡精'], cn: '粮油调味', toast: '盐与酵母', c: 10, p: 10, f: 0, na: 8000, w: 2, salt: true },
+  { kw: ['料酒', '黄酒', '白酒'], cn: '粮油调味', toast: '液体', c: 5, p: 0.6, f: 0, na: 20, w: 90, liq: true },
+  { kw: ['米醋', '陈醋', '香醋', '白醋', '醋'], cn: '粮油调味', toast: '液体', c: 5, p: 2, f: 0.3, na: 30, w: 90, liq: true },
+  { kw: ['胡椒', '花椒', '八角', '孜然', '香叶', '桂皮', '辣椒粉', '五香粉'], cn: '粮油调味', toast: '粉类', c: 50, p: 10, f: 5, na: 40, w: 10 },
+  { kw: ['紫苏叶', '紫苏'], cn: '蔬果', toast: '粉类', c: 3.5, p: 3.5, f: 0.5, na: 10, w: 88 },
+  { kw: ['薄荷叶', '薄荷'], cn: '蔬果', toast: '粉类', c: 6, p: 3.5, f: 0.5, na: 15, w: 85 },
+  { kw: ['迷迭香', '罗勒', '欧芹'], cn: '蔬果', toast: '粉类', c: 4, p: 3, f: 0.6, na: 10, w: 86 },
+  { kw: ['耐高糖酵母', '酵母', '泡打粉', '小苏打'], cn: '其他', toast: '盐与酵母', c: 30, p: 40, f: 2, na: 50, w: 8 },
+  { kw: ['可可粉'], cn: '粮油调味', toast: '粉类', c: 20, p: 20, f: 14, na: 20, w: 4 },
+  { kw: ['黑巧克力', '巧克力'], cn: '粮油调味', toast: '糖与甜味', c: 60, p: 5, f: 30, na: 20, w: 2, sugar: true },
+  { kw: ['椰浆', '椰奶'], cn: '肉蛋奶', toast: '液体', c: 6, p: 3, f: 35, na: 30, w: 60, liq: true, fat: true },
+  { kw: ['椰蓉', '椰粉'], cn: '粮油调味', toast: '粉类', c: 60, p: 6, f: 60, na: 30, w: 5 },
+  { kw: ['魔芋'], cn: '蔬果', toast: '粉类', c: 3, p: 0.1, f: 0, na: 10, w: 97 },
+  { kw: ['乳清蛋白粉', '蛋白粉'], cn: '肉蛋奶', toast: '粉类', c: 8, p: 78, f: 4, na: 200, w: 6 },
+  { kw: ['杏仁粉'], cn: '粮油调味', toast: '粉类', c: 15, p: 21, f: 50, na: 5, w: 5 },
+  { kw: ['高汤', '鸡汤', '骨汤', '汤'], cn: '其他', toast: '液体', c: 1, p: 2, f: 1, na: 400, w: 96, liq: true, salt: true },
+];
+
+// 长关键词优先：「玉米淀粉」不能被「淀粉」以外的短词抢走，「油麦菜」不能被「油」抢走
+const EST_INDEX: { kw: string; r: EstRule }[] = EST_RULES.reduce<{ kw: string; r: EstRule }[]>((acc, r) => {
+  r.kw.forEach((kw) => acc.push({ kw, r }));
+  return acc;
+}, []).sort((a, b) => b.kw.length - a.kw.length);
+
+type EstResult = {
+  name: string;
+  cat: string;
+  c: number;
+  p: number;
+  f: number;
+  na: number;
+  w: number;
+  addedSugar?: number;
+  liq: boolean;
+  salt: boolean;
+  sugar: boolean;
+  flour: boolean;
+  fat: boolean;
+  matched: string;
+};
+
+function estimateIngByName(rawName: string, scene: 'cn' | 'toast'): EstResult {
+  const name = (rawName || '').replace(/\s+/g, '').trim();
+  const hit = name ? EST_INDEX.find((it) => name.indexOf(it.kw) >= 0) : undefined;
+  const r = hit && hit.r ? hit.r : null;
+  const liq = Boolean(r && r.liq);
+  const salt = Boolean(r && r.salt);
+  const sugar = Boolean(r && r.sugar);
+  const flour = Boolean(r && r.flour);
+  const fat = Boolean(r && r.fat);
+  const toastCat = r
+    ? r.toast
+    : flour
+    ? '粉类'
+    : liq
+    ? '液体'
+    : sugar
+    ? '糖与甜味'
+    : fat
+    ? '油脂'
+    : salt
+    ? '盐与酵母'
+    : '粉类';
+  return {
+    name: (rawName || '').trim(),
+    cat: scene === 'cn' ? (r ? r.cn : '其他') : toastCat,
+    c: r ? r.c : 10,
+    p: r ? r.p : 5,
+    f: r ? r.f : 5,
+    na: r ? r.na : 200,
+    w: r ? r.w : 60,
+    addedSugar: r && r.addedSugar !== undefined ? r.addedSugar : undefined,
+    liq,
+    salt,
+    sugar,
+    flour,
+    fat,
+    matched: hit ? hit.kw : '',
+  };
+}
+
 const UNIFIED_CAT_ORDER: string[] = ['主食', '蔬果', '肉蛋奶', '豆类坚果', '粮油调味', '其他'];
 
 // 中餐原有 18 个细分类 → 粗分类
@@ -4752,7 +4970,56 @@ const UNIFIED_NAME_FIX: Record<string, string> = {
   milk: '重百优选纯牛奶4.0',
 };
 
-function PantryRow({ name, kcal, defaultG, isEdited, scene, tag, hint, onAdd, onLongEdit }: PantryRowProps) {
+// 细分类分组顺序：中餐粗分类内按截图那套 17 类排
+const PANTRY_SUB_ORDER: string[] = [
+  // 肉蛋奶
+  '畜肉类', '家禽类', '畜内脏', '禽内脏', '鱼类', '虾蟹类', '螺贝类', '软体及其他水产', '两栖/淡水河鲜', '蛋类', '乳制品',
+  // 蔬果
+  '叶菜', '果菜', '根茎类', '花菜 & 菌菇', '葱蒜类', '水果', '腌菜',
+  // 豆类坚果 / 主食
+  '豆制品', '主食及加工品',
+  // 粮油调味 / 其他
+  '粉与淀粉', '糖与甜味', '调味料', '油脂', '液体', '添加剂',
+];
+// 每个细分类挂在哪个粗分类下（编辑页按当前粗分类给候选）
+const PANTRY_SUB_CAT: Record<string, string> = {
+  畜肉类: '肉蛋奶', 家禽类: '肉蛋奶', 畜内脏: '肉蛋奶', 禽内脏: '肉蛋奶', 鱼类: '肉蛋奶',
+  虾蟹类: '肉蛋奶', 螺贝类: '肉蛋奶', '软体及其他水产': '肉蛋奶', '两栖/淡水河鲜': '肉蛋奶',
+  蛋类: '肉蛋奶', 乳制品: '肉蛋奶',
+  叶菜: '蔬果', 果菜: '蔬果', 根茎类: '蔬果', '花菜 & 菌菇': '蔬果', 葱蒜类: '蔬果', 水果: '蔬果', 腌菜: '蔬果',
+  豆制品: '豆类坚果',
+  主食及加工品: '主食',
+  粉与淀粉: '粮油调味', 糖与甜味: '粮油调味', 调味料: '粮油调味', 油脂: '粮油调味',
+  液体: '其他', 添加剂: '其他',
+};
+const pantrySubOptions = (coarse: string): string[] => PANTRY_SUB_ORDER.filter((t) => PANTRY_SUB_CAT[t] === coarse);
+const pantrySubOf = (prof: unknown): string => String((prof as { sub?: string } | null)?.sub || '');
+const subGroupRank = (prof: unknown): number => {
+  const t = pantrySubOf(prof);
+  if (!t) return 999;
+  const i = PANTRY_SUB_ORDER.indexOf(t);
+  return i < 0 ? 500 : i;
+};
+// 相邻同细分类切段：段首渲染蓝色标题，滑动时在组内吸顶，直到下一段把它顶掉
+function groupRuns<T extends { prof: unknown }>(arr: T[]): { sub?: string; items: T[] }[] {
+  const out: { sub?: string; items: T[] }[] = [];
+  arr.forEach((r) => {
+    const t = pantrySubOf(r.prof) || undefined;
+    const last = out[out.length - 1];
+    if (last && last.sub === t) last.items.push(r);
+    else out.push({ sub: t, items: [r] });
+  });
+  return out;
+}
+function PantrySubHead({ text, stickyTop = 0 }: { text: string; stickyTop?: number }) {
+  return (
+    <div className="sticky z-[2] flex items-center bg-white px-3 pb-1 pt-1" style={{ top: stickyTop }}>
+      <span className="h-3 w-[3px] rounded-full bg-[#2563EB]" />
+      <span className="ml-1.5 text-[10.5px] font-bold leading-none tracking-wide text-[#2563EB]">{text}</span>
+    </div>
+  );
+}
+function PantryRow({ name, kcal, defaultG, isEdited, scene, tag, sub, hint, onAdd, onLongEdit }: PantryRowProps) {
   const timerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const startXRef = useRef(0);
@@ -4816,7 +5083,15 @@ function PantryRow({ name, kcal, defaultG, isEdited, scene, tag, hint, onAdd, on
           {isEdited && <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />}
           <span className="truncate text-[13.5px] font-semibold leading-tight text-[#0F172A]">{name}</span>
           {tag && (
-            <span className="shrink-0 rounded bg-[#F1F5F9] px-1 py-0.5 text-[9px] font-bold leading-none text-[#475569]">{tag}</span>
+            <span
+              className={
+                tag === '估算'
+                  ? 'shrink-0 rounded bg-[#FEF3C7] px-1 py-0.5 text-[9px] font-bold leading-none text-[#B45309]'
+                  : 'shrink-0 rounded bg-[#F1F5F9] px-1 py-0.5 text-[9px] font-bold leading-none text-[#475569]'
+              }
+            >
+              {tag}
+            </span>
           )}
         </span>
         <span className="mt-0.5 flex items-baseline gap-1 tabular-nums">
@@ -6640,15 +6915,19 @@ export default function App() {
       const kVal = ov.k ?? (c * 4 + p * 4 + f * 9);
       const addedSugar = ov.addedSugar ?? base.addedSugar;
       const cat = ov.cat ?? base.cat;
-      return { ...base, c, p, f, na, g, k: kVal, addedSugar, cat, ...micro };
+      const sub = ov.sub === undefined ? base.sub : (ov.sub || undefined);
+      return { ...base, c, p, f, na, g, k: kVal, addedSugar, cat, sub, ...micro };
     };
     for (const [k, base] of Object.entries(CN_LIB_BASE)) {
       // 已转成品熟重的食材仍留在库里：配方里对原 key 的引用（如麻婆豆腐的 meat_saozi）要继续能解析出名称与营养。
       // 它从「食材库 / 选料 / 计数」里隐去，靠各处判断 cat === DISH_ING_CAT（applyCnOv 会把 cat 覆盖成该值）。
       out[k] = applyCnOv(k, base);
     }
+    // 官方库已收录同名食材时，本地自建的同名条目自动让位，避免库里出现两条一样的
+    const officialNames = new Set(Object.values(CN_LIB_BASE).map((b) => b.n));
     cnLibCustom.forEach((base) => {
       if (!base || !base.k_id) return;
+      if (officialNames.has(base.n)) return;
       out[base.k_id] = applyCnOv(base.k_id, base);
     });
     // 成品熟重 → 可当材料选（每 100g 熟重的碳蛋脂/热量/钠与备选营养）
@@ -6813,6 +7092,8 @@ export default function App() {
     mode: 'cn' | 'toast';
     cat: string;
     catBase: string;
+    sub?: string;
+    subBase?: string;
     // 备选营养（每 100g）的输入框文本：fb 纤维 g；ca/fe/zn/kp/mgo/vc mg
     micro: Record<string, string>;
   } | null>(null);
@@ -6820,6 +7101,7 @@ export default function App() {
   const [createIngTarget, setCreateIngTarget] = useState<{
     n: string;
     cat: string;
+    sub?: string;
     c: string;
     p: string;
     f: string;
@@ -6836,6 +7118,9 @@ export default function App() {
     yeast: boolean;
     // 微量元素（每 100g）的输入框文本：fb 纤维 g；ca/fe/zn/kp/mgo/vc mg
     micro: Record<string, string>;
+    // 估算草稿：est = 由离线估算预填；estFlow = 保存后是否直接接上克重录入
+    est?: boolean;
+    estFlow?: 'intake' | 'recipe';
   } | null>(null);
   // 食材库「创建食材/创建原料」整页：横滑返回用
   const createIngRef = useRef<boolean>(false);
@@ -6845,8 +7130,10 @@ export default function App() {
   const [moveStageTarget, setMoveStageTarget] = useState<{ idx: number; name: string; stage: CnStage } | null>(null);
   const [swapMode, setSwapMode] = useState<SwapMode>('weight');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  // 配方页「新建配方」的类型选择弹窗（中餐 / 烘焙）
-  const [showNewRecipePick, setShowNewRecipePick] = useState(false);
+  // 配方页「新建配方」命名弹窗 + 标题行内改名草稿
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [saveAsInput, setSaveAsInput] = useState('');
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [editingCatalogCn, setEditingCatalogCn] = useState<CnRecipe | null>(null);
   const [editingCatalogToast, setEditingCatalogToast] = useState<ToastRecipe | null>(null);
   // 目录编辑页 / 食材库创建页都是整页，横滑或左边缘滑都能返回
@@ -6892,7 +7179,7 @@ export default function App() {
   });
   useBackLayer(swapIdx !== null, () => setSwapIdx(null));
   useBackLayer(Boolean(showCoverModal), () => setShowCoverModal(false));
-  useBackLayer(Boolean(showNewRecipePick), () => setShowNewRecipePick(false));
+  useBackLayer(Boolean(saveAsOpen), () => setSaveAsOpen(false));
   useBackLayer(Boolean(showResetConfirm), () => setShowResetConfirm(false));
   useBackLayer(Boolean(bodyPhotoView), () => setBodyPhotoView(null));
   useBackLayer(Boolean(bodyPhotoWallOpen), () => setBodyPhotoWallOpen(false));
@@ -7917,6 +8204,11 @@ export default function App() {
     // 转成品熟重必须写 cat = DISH_ING_CAT：食材库/选料按这个标记把原食材隐去（删成品卡时再清掉，见 deleteDish）
     if (targetCat === DISH_ING_CAT) ov.cat = DISH_ING_CAT;
     else if (targetCat !== catBaseCompare) ov.cat = targetCat;
+    // 细分类：和原值不同才写覆盖；选空 = 清掉细分类
+    if (editIngTarget.hasNa) {
+      const subNext = (editIngTarget.sub || '').trim();
+      if (subNext !== (editIngTarget.subBase || '')) ov.sub = subNext;
+    }
     if (Object.keys(microNum).length) ov.micro = microNum;
 
     if (targetCat === DISH_ING_CAT) {
@@ -8007,10 +8299,11 @@ export default function App() {
   };
 
   // ===== 食材库：创建自定义食材 / 原料 =====
-  const openCreateIng = () => {
-    const cats = mode === 'cn' ? UNIFIED_CAT_ORDER : TOAST_CAT_ORDER;
+  const openCreateIng = (presetName?: string, scene?: 'cn' | 'toast') => {
+    if (scene && mode !== scene) setMode(scene);
+    const cats = (scene || mode) === 'cn' ? UNIFIED_CAT_ORDER : TOAST_CAT_ORDER;
     setCreateIngTarget({
-      n: '',
+      n: presetName || '',
       cat: cats[0] || '',
       c: '',
       p: '',
@@ -8030,7 +8323,37 @@ export default function App() {
     });
   };
 
-  const saveCreateIng = () => {
+  // 搜不到食材时的离线估算：预填草稿，等用户核对改动后再入库
+  const openEstimateIng = (rawName: string, scene: 'cn' | 'toast', flow?: 'intake' | 'recipe') => {
+    const nm = (rawName || '').trim();
+    if (!nm) return;
+    const e = estimateIngByName(nm, scene);
+    if (mode !== scene) setMode(scene);
+    const one = (v: number) => String(Math.round(v * 10) / 10);
+    setCreateIngTarget({
+      n: e.name,
+      cat: e.cat,
+      c: one(e.c),
+      p: one(e.p),
+      f: one(e.f),
+      na: String(Math.round(e.na)),
+      addedSugar: e.addedSugar === undefined ? '' : one(e.addedSugar),
+      g: '100',
+      w: one(e.w),
+      stage: '主料',
+      liq: e.liq,
+      salt: e.salt,
+      sugar: e.sugar,
+      flour: e.flour,
+      fat: e.fat,
+      yeast: false,
+      micro: {},
+      est: true,
+      estFlow: flow,
+    });
+  };
+
+  const saveCreateIng = (onlyAdd?: boolean) => {
     if (!createIngTarget) return;
     const name = createIngTarget.n.trim();
     if (!name) {
@@ -8060,6 +8383,7 @@ export default function App() {
         k_id: `cn_lib_custom_${ts}`,
         n: name,
         cat: createIngTarget.cat,
+        ...(createIngTarget.sub ? { sub: createIngTarget.sub } : {}),
         w,
         f,
         c,
@@ -8073,6 +8397,7 @@ export default function App() {
         sugar: createIngTarget.sugar,
         liq: createIngTarget.liq,
         addedSugar,
+        ...(createIngTarget.est ? { est: true } : {}),
         ...microNum,
       };
       setCnLibCustom((prev) => [...prev, item]);
@@ -8094,13 +8419,25 @@ export default function App() {
         salt: createIngTarget.salt,
         yeast: createIngTarget.yeast,
         addedSugar,
+        ...(createIngTarget.est ? { est: true } : {}),
         ...microNum,
       };
       setToastLibCustom((prev) => [...prev, item]);
     }
     showToast(`已创建「${name}」，可在食材库点按加入配方`);
+    if (createIngTarget.est) showToast('估算食材「' + name + '」已入库，建议照包装再核一遍');
+    const estKey = mode === 'cn' ? 'cn_lib_custom_' + ts : 'toast_lib_custom_' + ts;
     setCreateIngTarget(null);
     setPantrySearch('');
+    if (onlyAdd && createIngTarget.estFlow) {
+      const grams = String(Math.round(g * 10) / 10);
+      if (createIngTarget.estFlow === 'intake') {
+        setIngGramsTarget({ kind: mode, k_id: estKey, g: grams, meal: pickMeal ?? undefined });
+      } else {
+        setTab('recipe');
+        setAddGramsTarget({ key: estKey, kind: mode, stage: mode === 'cn' ? createIngTarget.stage : undefined, g: grams });
+      }
+    }
   };
 
   const deleteCustomIng = (key: string, name: string) => {
@@ -8294,7 +8631,7 @@ export default function App() {
   };
 
   // 「新建配方」：先选类型，再直接跳进该模式的空白配方页（原草稿进撤销栈）
-  const startNewRecipe = (m: AppMode) => {
+  const startNewRecipe = (m: AppMode, presetName?: string) => {
     if (m === 'cn') {
       pushCnUndo('新建空白中餐');
       setCnName('新建中餐配方');
@@ -8315,12 +8652,16 @@ export default function App() {
       setToastNote('');
       setToastBakedW(0);
     }
+    if (presetName && presetName.trim()) {
+      if (m === 'cn') setCnName(presetName.trim());
+      else setToastName(presetName.trim());
+    }
     setPickerStage(null);
     setMode(m);
     setCatalogFilter('全部');
     setTab('recipe');
     setRecipeSub('recipe');
-    setShowNewRecipePick(false);
+    setSaveAsOpen(false);
     scrollMainToTop();
     showToast(m === 'cn' ? '已新建中餐配方' : '已新建烘焙配方');
   };
@@ -8360,6 +8701,33 @@ export default function App() {
     }
     setCatalogSort('added');
     setCatalogSortDir('desc');
+  };
+
+  // 新建配方：按当前页面的材料新建一份配方，目录里的原配方不动
+  const openSaveAsCopy = () => {
+    const cur = (mode === 'cn' ? cnName : toastName).trim();
+    const placeholderName = cur === '新建中餐配方' || cur === '新建吐司配方' || !cur;
+    setSaveAsInput(placeholderName ? '' : cur + ' 副本');
+    setSaveAsOpen(true);
+  };
+
+  const confirmSaveAsCopy = () => {
+    const clean = saveAsInput.trim() || '新配方';
+    saveRecipeAsNew(clean);
+    setSaveAsOpen(false);
+    setCatalogFilter('全部');
+    showToast('已新建「' + clean + '」');
+  };
+
+  // 标题行内改名：点标题就地改，回车或点别处生效
+  const commitRecipeName = () => {
+    if (titleDraft === null) return;
+    const clean = titleDraft.trim();
+    setTitleDraft(null);
+    if (!clean) { showToast('配方名不能为空'); return; }
+    if (mode === 'cn') setCnName(clean);
+    else setToastName(clean);
+    showToast('配方名已改为「' + clean + '」');
   };
 
   // 覆盖老配方：只按「同名」匹配，不再让用户从全局列表里挑
@@ -10562,9 +10930,30 @@ export default function App() {
                   </button>
                   </div>
                 </div>
-                <h1 className="mt-1 text-xl font-bold tracking-tight">
-                  {mode === 'cn' ? cnName : toastName}
-                </h1>
+                {titleDraft === null ? (
+                  <h1
+                    className="mt-1 cursor-pointer text-xl font-bold tracking-tight"
+                    title="点一下改配方名"
+                    onClick={() => setTitleDraft(mode === 'cn' ? cnName : toastName)}
+                  >
+                    {mode === 'cn' ? cnName : toastName}
+                  </h1>
+                ) : (
+                  <input
+                    autoFocus
+                    value={titleDraft}
+                    placeholder="配方名"
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onBlur={commitRecipeName}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRecipeName();
+                      else if (e.key === 'Escape') setTitleDraft(null);
+                    }}
+                    className="mt-1 w-full rounded-lg px-2 py-1 text-xl font-bold tracking-tight outline-none"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF', caretColor: '#FFFFFF' }}
+                  />
+                )}
                 <p className="mt-1 text-xs text-[#F1F5F9]/85">
                   {mode === 'cn'
                     ? `主料 ${fmtInt(cnStats.mainG)}g · 生料 ${fmtInt(cnStats.rawW)}g · 熟重 ${fmtInt(cnStats.cookedW)}g · ${fmtInt(cnStats.per100Kcal)} kcal/100g`
@@ -10585,7 +10974,7 @@ export default function App() {
 
               {/* Toolbar: Quick Scale + Save / Reset */}
               <div className="rounded-2xl  bg-[#F8FAFC] p-3 space-y-2.5">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={startCoverOldRecipe}
@@ -10596,11 +10985,19 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowNewRecipePick(true)}
+                  onClick={openSaveAsCopy}
                   className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                  title="新建配方：可选新建中餐或烘焙空白配方"
+                  title="新建配方：按当前页面的材料新建一份配方，目录里的原配方不动"
                 >
                   新建配方
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startNewRecipe(mode)}
+                  className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                  title="空白页：清空成一张空白配方（可撤销）"
+                >
+                  空白页
                 </button>
                 <div className="ml-auto flex items-center gap-1.5">
                   <button
@@ -11975,8 +12372,26 @@ export default function App() {
                     </div>
                     <div ref={catalogListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1">
                     {shownList.length === 0 ? (
-                      <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
+                      <div className="rounded-xl bg-[#F8FAFC] px-3 py-6 text-center">
                         <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的配方' : '这个分类下还没配方'}</p>
+                        {q && (
+                          <div className="mt-2.5 flex flex-col gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => startNewRecipe('cn', q)}
+                              className="w-full rounded-lg bg-[#2563EB] px-3 py-2 text-[11.5px] font-bold text-white cursor-pointer"
+                            >
+                              新建中餐配方
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startNewRecipe('toast', q)}
+                              className="w-full rounded-lg bg-white px-3 py-2 text-[11.5px] font-bold text-[#2563EB] cursor-pointer"
+                            >
+                              新建烘焙配方
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="overflow-hidden rounded-xl bg-white">
@@ -17009,6 +17424,10 @@ export default function App() {
                     const shown = (q || activeCat === 'all' ? hit : hit.filter((r) => r.cat === activeCat))
                       .slice()
                       .sort((a, b) => {
+                        // 同一细分类优先聚成一段，才能出「只在首条出现」的分组标题
+                        const sa = subGroupRank(a.prof);
+                        const sb = subGroupRank(b.prof);
+                        if (sa !== sb) return sa - sb;
                         if (pantrySort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
                         // 最近使用：按摄入记录里最后一次吃它/用它（成品看 dish:，食材看 ing:）的时间倒序
                         if (pantrySort === 'used') {
@@ -17073,20 +17492,42 @@ export default function App() {
                             className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1"
                           >
                           {shown.length === 0 ? (
-                            <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
+                            <div className="rounded-xl bg-[#F8FAFC] px-3 py-6 text-center">
                               <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的食材' : '这个分类下还没食材'}</p>
+                              {q && (
+                                <div className="mt-2.5 flex flex-col gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEstimateIng(q, cur, 'recipe')}
+                                    className="w-full rounded-lg bg-[#2563EB] px-3 py-2 text-[11.5px] font-bold text-white cursor-pointer"
+                                  >
+                                    估算「{q}」
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openCreateIng(q, cur)}
+                                    className="w-full rounded-lg bg-white px-3 py-2 text-[11.5px] font-bold text-[#2563EB] cursor-pointer"
+                                  >
+                                    手动填营养
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           ) : (
-                            <div className="overflow-hidden rounded-xl bg-white">
-                              {shown.map((r, idx) => (
-                                <div key={r.u.key} className={idx === 0 ? '' : 'border-t border-[#F1F5F9]'}>
+                            <div className="rounded-xl bg-white">
+                              {groupRuns(shown).map((grp, gi) => (
+                                <div key={grp.sub ? grp.sub + '-' + gi : 'none-' + gi}>
+                                  {grp.sub && <PantrySubHead text={grp.sub} stickyTop={-1} />}
+                                  {grp.items.map((r, ii) => (
+                                <div key={r.u.key} className={gi === 0 && ii === 0 ? '' : 'border-t border-[#F1F5F9]'}>
                                   <PantryRow
                                     name={r.name}
                                     kcal={ingKcalPer100(r.prof)}
                                     defaultG={r.prof.g}
                                     isEdited={r.scene === 'cn' ? Boolean(cnOverrides[r.u.key]) : Boolean(toastOverrides[r.u.key])}
+                                    sub={(r.prof as any)?.sub}
                                     scene={r.scene === cur ? undefined : r.scene}
-                                    tag={r.u.key.startsWith('dish:') ? '成品' : undefined}
+                                    tag={r.u.key.startsWith('dish:') ? '成品' : (r.prof as any)?.est ? '估算' : undefined}
                                     onAdd={() => {
                                       if (pickerStage) {
                                         // 从配方点「+」进来：直接加进当前配方的对应阶段 / 烘焙配方
@@ -17134,6 +17575,8 @@ export default function App() {
                                         mode: r.scene,
                                         cat: r.prof.cat,
                                         catBase: r.prof.cat,
+                                        sub: (r.prof as any)?.sub || '',
+                                        subBase: (r.prof as any)?.sub || '',
                                         micro: (() => {
                                           const m = pickMicro(r.prof) as Record<string, number | undefined>;
                                           const outM: Record<string, string> = {};
@@ -17146,6 +17589,8 @@ export default function App() {
                                       });
                                     }}
                                   />
+                                </div>
+                                  ))}
                                 </div>
                               ))}
                             </div>
@@ -18863,6 +19308,9 @@ export default function App() {
           const shown = (q || activeCat === 'all' ? hit : activeCat === '配方' || activeCat === '套餐' ? [] : hit.filter((r) => r.cat === activeCat))
             .slice()
             .sort((a, b) => {
+              const sa = subGroupRank(a.prof);
+              const sb = subGroupRank(b.prof);
+              if (sa !== sb) return sa - sb;
               if (pickPanelSort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
               if (pickPanelSort === 'used' && a.recent !== b.recent) return b.recent - a.recent;
               if (pickPanelSort === 'added' && a.added !== b.added) return b.added - a.added;
@@ -19023,18 +19471,40 @@ export default function App() {
                         </div>
                       )
                     ) : shown.length === 0 ? (
-                      <div className="rounded-xl bg-[#F8FAFC] px-3 py-7 text-center">
+                      <div className="rounded-xl bg-[#F8FAFC] px-3 py-6 text-center">
                         <p className="text-xs font-semibold text-[#475569]">{q ? '没搜到匹配的食材' : '这个分类下还没食材'}</p>
+                        {q && (
+                          <div className="mt-2.5 flex flex-col gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEstimateIng(q, cur, 'intake')}
+                              className="w-full rounded-lg bg-[#2563EB] px-3 py-2 text-[11.5px] font-bold text-white cursor-pointer"
+                            >
+                              估算「{q}」
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCreateIng(q, cur)}
+                              className="w-full rounded-lg bg-white px-3 py-2 text-[11.5px] font-bold text-[#2563EB] cursor-pointer"
+                            >
+                              手动填营养
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ) : (
-                      <div className="overflow-hidden rounded-xl bg-white">
-                        {shown.map((r, idx) => (
-                          <div key={r.key} className={idx === 0 ? '' : 'border-t border-[#F1F5F9]'}>
+                      <div className="rounded-xl bg-white">
+                        {groupRuns(shown).map((grp, gi) => (
+                          <div key={grp.sub ? grp.sub + '-' + gi : 'none-' + gi}>
+                            {grp.sub && <PantrySubHead text={grp.sub} stickyTop={28} />}
+                            {grp.items.map((r, ii) => (
+                          <div key={r.key} className={gi === 0 && ii === 0 ? '' : 'border-t border-[#F1F5F9]'}>
                             <PantryRow
                               name={r.name}
                               kcal={ingKcalPer100(r.prof)}
                               defaultG={r.prof.g}
-                              tag={r.isDish ? '成品' : undefined}
+                              tag={r.isDish ? '成品' : (r.prof as any)?.est ? '估算' : undefined}
+                              sub={(r.prof as any)?.sub}
                               scene={r.scene === cur ? undefined : r.scene}
                               hint={`点按先填克重再记进${mealLabel || '摄入'}`}
                               onAdd={() => {
@@ -19052,6 +19522,8 @@ export default function App() {
                               }}
                               onLongEdit={() => {}}
                             />
+                          </div>
+                            ))}
                           </div>
                         ))}
                       </div>
@@ -19801,7 +20273,7 @@ export default function App() {
               ] as const);
           const closeCreate = () => setCreateIngTarget(null);
           return (
-            <div className="rm-full-overlay fixed inset-0 z-[60] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
+            <div className="rm-full-overlay fixed inset-0 z-[80] flex flex-col bg-[#F8FAFC]" style={{ marginTop: 0 }}>
               <div className="flex shrink-0 items-center gap-1  bg-white px-2 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top,0px))]">
                 <button
                   type="button"
@@ -19814,6 +20286,11 @@ export default function App() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold text-[#0F172A]">{isCn ? '创建食材' : '创建原料'}</div>
                 </div>
+                {t.est && (
+                  <span className="shrink-0 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                    估算 · 待核对
+                  </span>
+                )}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2.5">
                 <div className="space-y-2.5">
@@ -19836,7 +20313,7 @@ export default function App() {
                           <button
                             key={cat}
                             type="button"
-                            onClick={() => setCreateIngTarget({ ...t, cat })}
+                            onClick={() => setCreateIngTarget({ ...t, cat, sub: '' })}
                             className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                               on ? 'bg-[#0F172A] text-white' : 'bg-white text-[#475569] ring-1 ring-[#E2E8F0]'
                             }`}
@@ -19847,6 +20324,33 @@ export default function App() {
                       })}
                     </div>
                   </div>
+                  {isCn && t.cat !== DISH_ING_CAT && (() => {
+                    const opts = pantrySubOptions(t.cat);
+                    if (!opts.length) return null;
+                    const cur = t.sub || '';
+                    return (
+                      <div>
+                        <span className="text-[10px] font-semibold text-[#475569]">细分类</span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {opts.map((subName) => {
+                            const onSub = cur === subName;
+                            return (
+                              <button
+                                key={subName}
+                                type="button"
+                                onClick={() => setCreateIngTarget({ ...t, sub: onSub ? '' : subName })}
+                                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                  onSub ? 'bg-[#2563EB] text-white' : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                }`}
+                              >
+                                {subName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[10px] font-bold text-[#475569]">每 100g 的营养</span>
                     <span className="text-[9px] font-bold tabular-nums text-[#2563EB]">合计 {fmt01(kcalAuto)} kcal</span>
@@ -20025,12 +20529,21 @@ export default function App() {
                 >
                   取消
                 </button>
+                {t.est && t.estFlow && (
+                  <button
+                    type="button"
+                    onClick={() => saveCreateIng(true)}
+                    className="rounded-lg bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold text-[#1D4ED8] cursor-pointer"
+                  >
+                    只加这次的克重
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={saveCreateIng}
+                  onClick={() => saveCreateIng()}
                   className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                 >
-                  保存并入库
+                  {t.est ? '存进食材库' : '保存并入库'}
                 </button>
               </div>
             </div>
@@ -20098,6 +20611,33 @@ export default function App() {
                       <p className="mt-1 text-[10px] leading-tight text-[#B45309]">保存后该食材会按当前数值生成一份成品（每 100g 熟重），并从食材库隐去</p>
                     )}
                   </div>
+                  {t.mode === 'cn' && t.cat !== DISH_ING_CAT && (() => {
+                    const opts = pantrySubOptions(catCoarseName(t.cat, true));
+                    if (!opts.length) return null;
+                    const cur = t.sub || '';
+                    return (
+                      <div>
+                        <span className="text-[10px] font-semibold text-[#475569]">细分类</span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {opts.map((subName) => {
+                            const onSub = cur === subName;
+                            return (
+                              <button
+                                key={subName}
+                                type="button"
+                                onClick={() => setEditIngTarget({ ...t, sub: onSub ? '' : subName })}
+                                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                  onSub ? 'bg-[#2563EB] text-white' : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                }`}
+                              >
+                                {subName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[10px] font-bold text-[#475569]">每 100g 的营养</span>
                     <span className="text-[9px] font-bold tabular-nums text-[#2563EB]">合计 {fmt01(kcalAuto)} kcal</span>
@@ -20475,56 +21015,39 @@ export default function App() {
           </div>
         )}
 
-        {/* ---------------- MODAL: NEW RECIPE TYPE PICKER ---------------- */}
-        {showNewRecipePick && (
+        {/* ---------------- MODAL: NEW RECIPE FROM CURRENT PAGE ---------------- */}
+        {saveAsOpen && (
           <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowNewRecipePick(false);
-            }}
+            onClick={(e) => { if (e.target === e.currentTarget) setSaveAsOpen(false); }}
             className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
           >
-            <div className="w-full max-w-xs rounded-2xl bg-white p-4 shadow-xl space-y-2.5">
-              <div>
-                <h3 className="text-sm font-bold text-[#0F172A]">新建配方</h3>
-                <p className="mt-1 text-[11px] leading-tight text-[#475569]">
-                  选一个类型，直接进入该模式的空白配方页；当前草稿会清空（可撤销），目录里的已存配方不受影响。
-                </p>
-              </div>
-              {([
-                {
-                  m: 'cn' as AppMode,
-                  label: '中餐配方',
-                  desc: '主料 / 腌料 / 碗汁 / 油',
-                  icon: <Soup className="h-4 w-4" />,
-                },
-                {
-                  m: 'toast' as AppMode,
-                  label: '烘焙配方',
-                  desc: '粉类 / 液体 / 糖与甜味 / 种面',
-                  icon: <Croissant className="h-4 w-4" />,
-                },
-              ]).map((o) => (
+            <div className="w-full max-w-xs rounded-2xl bg-white p-4 shadow-xl space-y-3">
+              <h3 className="text-sm font-bold text-[#0F172A]">新建配方</h3>
+              <input
+                type="text"
+                autoFocus
+                value={saveAsInput}
+                placeholder="配方名"
+                onChange={(e) => setSaveAsInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') confirmSaveAsCopy(); }}
+                className="w-full rounded-xl border-0 bg-[#F1F5F9] px-3 py-2 text-sm text-[#0F172A] focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
                 <button
-                  key={o.m}
                   type="button"
-                  onClick={() => startNewRecipe(o.m)}
-                  className="flex w-full items-center gap-2 rounded-xl  bg-[#F8FAFC] px-3 py-2.5 text-left transition-colors hover:bg-[#F1F5F9] cursor-pointer"
+                  onClick={() => setSaveAsOpen(false)}
+                  className="rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] cursor-pointer"
                 >
-                  <span className="shrink-0 text-[#475569]">{o.icon}</span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-[#0F172A]">{o.label}</span>
-                    <span className="block text-[10px] text-[#475569]">{o.desc}</span>
-                  </span>
-                  <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                  取消
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setShowNewRecipePick(false)}
-                className="w-full rounded-lg bg-[#F1F5F9] py-2 text-xs font-semibold text-[#475569] cursor-pointer"
-              >
-                取消
-              </button>
+                <button
+                  type="button"
+                  onClick={confirmSaveAsCopy}
+                  className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  新建
+                </button>
+              </div>
             </div>
           </div>
         )}
